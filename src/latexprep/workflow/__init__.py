@@ -1,0 +1,106 @@
+"""Workflow orchestration facade: jobs, settings loading, diagnostics and rule metadata.
+
+This package coordinates staging, builds, checks, verification and publication.
+Command-line modules import workflow entry points only from this facade rather than
+reaching into internal workflow submodules. Submodules are loaded lazily through PEP 562
+``__getattr__`` so resolving one top-level export does not import the full workflow graph.
+"""
+
+from __future__ import annotations
+
+import importlib
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .config_loader import load_settings, parse_settings_text
+    from .coverage_hints import not_checked_summary
+    from .doctor import run_doctor
+    from .job_context import DocumentBackends, JobCommand, JobRequest
+    from .job_runner import run_job
+    from .main_selection import candidate_mains
+    from .publication import validate_destination
+    from .review_policy import review_marker
+    from .rule_catalogue import (
+        ALWAYS,
+        DEFAULT,
+        OPT_IN,
+        SUGGESTION,
+        RuleActivation,
+        activation_options,
+        rule_activation,
+    )
+    from .task_findings import TASK_DETAIL, blocked_prerequisites, cancelled_task
+
+__all__ = [
+    "ALWAYS",
+    "DEFAULT",
+    "OPT_IN",
+    "SUGGESTION",
+    "TASK_DETAIL",
+    "DocumentBackends",
+    "JobCommand",
+    "JobRequest",
+    "RuleActivation",
+    "activation_options",
+    "blocked_prerequisites",
+    "cancelled_task",
+    "candidate_mains",
+    "load_settings",
+    "not_checked_summary",
+    "parse_settings_text",
+    "review_marker",
+    "rule_activation",
+    "run_doctor",
+    "run_job",
+    "validate_destination",
+]
+
+_PUBLIC_EXPORTS: dict[str, tuple[str, str]] = {
+    "ALWAYS": ("latexprep.workflow.rule_catalogue", "ALWAYS"),
+    "DEFAULT": ("latexprep.workflow.rule_catalogue", "DEFAULT"),
+    "OPT_IN": ("latexprep.workflow.rule_catalogue", "OPT_IN"),
+    "SUGGESTION": ("latexprep.workflow.rule_catalogue", "SUGGESTION"),
+    "TASK_DETAIL": ("latexprep.workflow.task_findings", "TASK_DETAIL"),
+    "DocumentBackends": ("latexprep.workflow.job_context", "DocumentBackends"),
+    "JobCommand": ("latexprep.workflow.job_context", "JobCommand"),
+    "JobRequest": ("latexprep.workflow.job_context", "JobRequest"),
+    "RuleActivation": ("latexprep.workflow.rule_catalogue", "RuleActivation"),
+    "activation_options": ("latexprep.workflow.rule_catalogue", "activation_options"),
+    "blocked_prerequisites": ("latexprep.workflow.task_findings", "blocked_prerequisites"),
+    "cancelled_task": ("latexprep.workflow.task_findings", "cancelled_task"),
+    "candidate_mains": ("latexprep.workflow.main_selection", "candidate_mains"),
+    "load_settings": ("latexprep.workflow.config_loader", "load_settings"),
+    "not_checked_summary": ("latexprep.workflow.coverage_hints", "not_checked_summary"),
+    "parse_settings_text": ("latexprep.workflow.config_loader", "parse_settings_text"),
+    "review_marker": ("latexprep.workflow.review_policy", "review_marker"),
+    "rule_activation": ("latexprep.workflow.rule_catalogue", "rule_activation"),
+    "run_doctor": ("latexprep.workflow.doctor", "run_doctor"),
+    "run_job": ("latexprep.workflow.job_runner", "run_job"),
+    "validate_destination": ("latexprep.workflow.publication", "validate_destination"),
+}
+
+
+def __getattr__(name: str) -> object:
+    """Resolve curated workflow facade exports lazily on first attribute access.
+
+    Args:
+        name: The attribute requested from :mod:`latexprep.workflow`.
+
+    Returns:
+        The exported symbol.
+
+    Raises:
+        AttributeError: ``name`` is not part of the workflow facade.
+    """
+    target = _PUBLIC_EXPORTS.get(name)
+    if target is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    module_name, attribute = target
+    value = getattr(importlib.import_module(module_name), attribute)
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> list[str]:
+    """Return the sorted public module attributes, including lazy exports."""
+    return sorted({*globals(), *__all__})
