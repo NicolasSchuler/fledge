@@ -21,8 +21,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from latexprep.config import Settings  # noqa: E402
-from latexprep.rule_catalogue import (  # noqa: E402
+from latexprep.core.rules.rule_definition import Rule  # noqa: E402
+from latexprep.core.rules.rules import RULES  # noqa: E402
+from latexprep.core.settings import Settings  # noqa: E402
+from latexprep.workflow.rule_catalogue import (  # noqa: E402
     ALWAYS,
     DEFAULT,
     OPT_IN,
@@ -30,8 +32,6 @@ from latexprep.rule_catalogue import (  # noqa: E402
     activation_options,
     rule_activation,
 )
-from latexprep.rule_definition import Rule  # noqa: E402
-from latexprep.rules import RULES  # noqa: E402
 
 DOCUMENT = ROOT / "docs" / "checks.md"
 BEGIN = "% Begin generated catalogue: run scripts/generate_check_docs.py; do not edit by hand.\n"

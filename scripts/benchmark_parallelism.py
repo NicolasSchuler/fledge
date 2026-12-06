@@ -22,10 +22,10 @@ from typing import Any, cast
 import click
 from rich.console import Console
 
-from latexprep.config import Settings
-from latexprep.core import run_job
-from latexprep.job_context import JobRequest
-from latexprep.report import Report
+from latexprep.core.report import Report
+from latexprep.core.settings import Settings
+from latexprep.workflow.job_context import JobRequest
+from latexprep.workflow.job_runner import run_job
 
 SOURCE_DATE_EPOCH = 1_700_000_000
 CONFIGURATIONS = {"serial": (1, 1), "parallel": (4, 2)}

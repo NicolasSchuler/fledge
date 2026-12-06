@@ -314,7 +314,7 @@ main() {
     fi
     local source_dir
     source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
-    [[ -f "$source_dir/pyproject.toml" && -f "$source_dir/src/latexprep/cli.py" ]] ||
+    [[ -f "$source_dir/pyproject.toml" && -f "$source_dir/src/latexprep/cli/app.py" ]] ||
         fail "Keep install.sh inside the complete checkout or extracted source archive."
     check_destinations
 

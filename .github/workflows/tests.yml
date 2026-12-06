@@ -38,12 +38,9 @@ jobs:
         run: uv run --no-sync ruff check src tests docs/conf.py scripts
       - name: Check formatting
         run: uv run --no-sync ruff format --check src tests docs/conf.py scripts
-      # These shared test modules supply doubles for the package's adapters.
+      # [tool.pyrefly] in pyproject.toml checks both the package and the test suite.
       - name: Check types
-        run: >-
-          uv run --no-sync ty check src/latexprep tests/support.py tests/fakes.py
-          tests/pdf_fakes.py tests/live_support.py tests/page_render_fakes.py
-          tests/online_support.py tests/module_layers.py
+        run: uv run --no-sync pyrefly check
       # Run the same strict Sphinx build as Deploy documentation, without publishing.
       - name: Build documentation with warnings as errors
         run: >-
@@ -189,7 +186,7 @@ jobs:
         env:
           FLEDGE_RUN_INTEGRATION: "1"
           FLEDGE_TEST_ARTIFACT_DIR: ${{ runner.temp }}/fledge-test-reports
-        run: python -m pytest tests/test_live_linux_smoke.py -m live -v -ra -p no:cacheprovider
+        run: python -m pytest tests/live/test_live_linux_smoke.py -m live -v -ra -p no:cacheprovider
       - name: Keep the report if the smoke fails
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -319,7 +316,7 @@ jobs:
             bubblewrap poppler-utils qpdf mupdf-tools
       # Debian-layout TeX Live packages: the Linux sandbox grants only system
       # prefixes such as /usr/share/texlive and /var/lib/texmf (see
-      # _LINUX_SYSTEM_RESOURCES in src/latexprep/sandbox.py). The latex-recommended
+      # _LINUX_SYSTEM_RESOURCES in src/latexprep/runtime/sandbox.py). The latex-recommended
       # package carries etoolbox, which biblatex needs; bibtex-extra carries
       # biblatex itself, and latex-extra the import, subfiles and embedfile packages
       # that the live source and engine tests use. The engines xelatex and lualatex

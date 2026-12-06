@@ -41,7 +41,7 @@ VERSION_ATTRIBUTE = "latexprep.__version__"
 PACKAGED_RESOURCES = ("loaded_options_hook.tex", "report.css")
 
 # The offline example of docs/examples.md, kept here so that this script needs nothing but
-# itself; tests/test_process_boundary.py checks that both copies agree.
+# itself; tests/architecture/test_process_boundary.py checks that both copies agree.
 DEMO_MAIN_TEX = r"""\documentclass{article}
 \title{A small paper}
 \author{Example Author}
@@ -70,7 +70,7 @@ DEMO_TIMEOUT_SECONDS = 300
 # How many trailing lines of the inspection's stdout and stderr a failure shows.
 OUTPUT_TAIL_LINES = 20
 # The tests that run from the extracted source archive; they read files outside the package.
-SDIST_TESTS = ("tests/test_docs.py", "tests/test_packaging.py")
+SDIST_TESTS = ("tests/architecture/test_docs.py", "tests/architecture/test_packaging.py")
 SDIST_TEST_REQUIREMENT = "pytest>=9,<10"
 
 

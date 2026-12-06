@@ -46,7 +46,7 @@ build = ["build>=1.2,<2"]
 # pytest-cov 7 measures the child processes through coverage's own subprocess patch.
 dev = [
     "ruff>=0.9,<1",
-    "ty>=0.0.1,<0.1",
+    "pyrefly>=1.5.2,<2",
     "pytest>=9,<10",
     "pytest-xdist>=3.6,<4",
     "pytest-cov>=7,<8",
@@ -67,13 +67,16 @@ namespaces = false
 [tool.setuptools.package-data]
 # Example presets, the loaded-options TeX hook and the HTML report stylesheet are read
 # through importlib.resources; tests fail if they do not ship.
-latexprep = ["presets/*.toml", "loaded_options_hook.tex", "report.css"]
+latexprep = ["presets/*.toml", "loaded_options_hook.tex", "report.css", "py.typed"]
 
 [tool.pytest.ini_options]
 # The tests are unittest.TestCase classes; pytest collects exactly the same tests as
 # `python -m unittest discover -s tests -t .` and adds parallel runs with pytest-xdist.
 minversion = "9.0"
 testpaths = ["tests"]
+# Pytest's default norecursedirs skips any directory named ``build`` (hiding tests/unit/build
+# and tests/unit/checks/build). Keep standard artifact ignores without excluding test packages.
+norecursedirs = [".*", "*.egg", "CVS", "_darcs", "{arch}", "dist", "_build", "venv", "node_modules", "golden"]
 addopts = ["-ra", "--strict-config", "--strict-markers"]
 markers = [
     "live: drives real TeX, Poppler, Biber or sandbox tools; opt in with FLEDGE_RUN_INTEGRATION=1",
@@ -88,7 +91,7 @@ branch = true
 source = ["latexprep"]
 # Each process writes its own data file and pytest-cov combines them. The patch starts
 # measurement in the children that tests launch (`python -m latexprep` in
-# tests/test_process_boundary.py), whose entry point no in-process test reaches.
+# tests/architecture/test_process_boundary.py), whose entry point no in-process test reaches.
 parallel = true
 patch = ["subprocess"]
 
@@ -104,6 +107,11 @@ skip_covered = true
 [tool.ruff]
 target-version = "py311"
 line-length = 100
+
+[tool.pyrefly]
+python-version = "3.11"
+search-path = ["src", "."]
+project-includes = ["src/latexprep", "tests"]
 
 [tool.ruff.lint]
 select = [
@@ -156,8 +164,8 @@ max-statements = 50
 [tool.ruff.lint.per-file-ignores]
 # Implementations of the sandbox backend and process table interfaces take every argument
 # of the interface even when one backend ignores some of them.
-"src/latexprep/sandbox.py" = ["ARG002"]
-"src/latexprep/process_table.py" = ["ARG002"]
+"src/latexprep/runtime/sandbox.py" = ["ARG002"]
+"src/latexprep/runtime/process_table.py" = ["ARG002"]
 # Command-line scripts report through print. Scripts and the Sphinx configuration are
 # outside the docstring convention.
 "scripts/*" = ["T201", "D"]
@@ -167,10 +175,10 @@ max-statements = 50
 # BaseException on purpose to record what escaped a thread or a cancelled task. Test
 # methods may rely on their name instead of a docstring (D102), as the Google style guide
 # allows; test modules, classes, doubles and helpers are documented like production code.
-"tests/*" = ["ARG", "SIM117", "C408", "BLE001", "D102"]
+"tests/**" = ["ARG", "SIM117", "C408", "BLE001", "D102"]
 # A fixture builder with a keyword for every build field.
 "tests/support.py" = ["PLR0913"]
 # Long live scenarios and a harness that mimics a whole build.
-"tests/test_integration_checks.py" = ["C901", "PLR0915"]
-"tests/test_loaded_options.py" = ["C901", "PLR0912"]
-"tests/test_scheduler_resources.py" = ["PLR0915"]
+"tests/live/test_integration_checks.py" = ["C901", "PLR0915"]
+"tests/unit/build/test_loaded_options.py" = ["C901", "PLR0912"]
+"tests/workflow/test_scheduler_resources.py" = ["PLR0915"]
