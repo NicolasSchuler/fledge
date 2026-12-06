@@ -27,7 +27,7 @@ fledge prepare examples/nested-paper --main main.tex --layout flat \
 `uv tool install .` or another package manager also exposes the `fledge`
 executable.
 
-The `dev` extra provides pytest with pytest-xdist, Ruff and ty; `docs` provides Sphinx and MyST; `build`
+The `dev` extra provides pytest with pytest-xdist, Ruff and pyrefly; `docs` provides Sphinx and MyST; `build`
 provides the Python distribution builder. None installs TeX or PDF tools.
 
 ## Build the documentation
@@ -74,7 +74,7 @@ updating dependencies, not as part of running checks.
 uv sync --locked --python 3.13 --extra dev --extra docs
 uv run --no-sync ruff check src tests docs/conf.py scripts
 uv run --no-sync ruff format --check src tests docs/conf.py scripts
-uv run --no-sync ty check src/latexprep tests/support.py tests/fakes.py tests/pdf_fakes.py tests/live_support.py
+uv run --no-sync pyrefly check
 uv run --no-sync python -m sphinx -n -W --keep-going -b html docs docs/_build/html
 uv run --no-sync python -m pytest tests -m 'not live' -n auto -ra -p no:cacheprovider --cov
 ```
@@ -84,14 +84,14 @@ above and run the same check commands without `uv run --no-sync`; those dependen
 are not pinned by the lockfile.
 
 `pytest --cov` measures branch coverage, including the child processes that
-`tests/test_process_boundary.py` starts, and fails when the total falls below
+`tests/architecture/test_process_boundary.py` starts, and fails when the total falls below
 `fail_under` in `[tool.coverage.report]` of `pyproject.toml`. That number is a ratchet
 that sits a little below the measured total, so a change that leaves new code untested
 fails the quality job. After a change that lifts the total, run the full unit suite with `--cov`
 and set `fail_under` to the whole percentage just below the new total. A run of a few
 test files needs `--cov-fail-under=0`, because it covers little of the package.
-`ty` also checks the shared test support modules, whose doubles stand in for the
-package's adapters; the test modules themselves are not type-checked.
+`pyrefly` checks both `src/latexprep` and `tests` as configured in `[tool.pyrefly]` of
+`pyproject.toml`.
 
 Ruff enforces, besides formatting and import order, the rule families `B`, `UP`, `C4`,
 `PIE`, `PERF`, `PTH`, `SIM`, `RUF`, `PGH`, `T20`, `BLE`, `ARG`, `G`, `LOG`, `W605`
@@ -102,7 +102,7 @@ keyword-only rule for boolean parameters (`FBT001`, `FBT002`) and ceilings on co
 `pyproject.toml` names the few deliberate exceptions and says why. Split a function
 instead of raising a ceiling. A blind `except Exception` is allowed only at a boundary
 that reports the cause, with `# noqa: BLE001 - <reason>`, and a type-checker suppression
-names its code and says why (`# ty: ignore[code]`).
+names its code and says why (`# pyrefly: ignore[code]`).
 
 `tests/__init__.py` puts `src/` first on the import path, so no `PYTHONPATH` is
 needed, and it fails loudly if a stale installed `latexprep` would shadow the
@@ -121,10 +121,10 @@ Every live test carries the `@live_test(...)` decorator from `tests/support.py`,
 which skips it unless the variable is set and applies the registered `live` marker.
 Select them with `-m live`, or leave them out of a run with `-m 'not live'`.
 
-`tests.test_integration_realistic` builds, checks and prepares projects with
+`tests.live.test_integration_realistic` builds, checks and prepares projects with
 constructs found in ordinary papers and journal templates (template classes,
 `[0,1)` intervals, several matching graphics, a spare `.bib`, Biber). The other
-`tests.test_integration_*` modules each run whole commands against real tools for
+`tests.live.test_integration_*` modules each run whole commands against real tools for
 one theme: inputs (ZIP input, debris, awkward paths, identical output across
 execution modes), policies (blocked runs, page limits, presets, `init`),
 comparisons (reference PDFs, accepted exceptions with HTML previews, grayscale
@@ -134,7 +134,7 @@ transformations, `.bbl` inlining), engines (XeLaTeX, LuaLaTeX, mixed-engine
 packages, failing PDF policies) and runtime (timeouts, `fmt` and `doctor`, an
 interrupted build, the documented CI recipe). A test that needs a LaTeX package
 BasicTeX may lack probes for it with `kpsewhich` and skips with a reason.
-`tests/test_process_boundary.py` runs the command as a separate process without
+`tests/architecture/test_process_boundary.py` runs the command as a separate process without
 TeX: exit codes, stream separation and the offline example page.
 
 Tests distinguish component and workflow tests with controlled tool doubles from
@@ -213,7 +213,7 @@ def read_regular_file(path: Path, limit: int) -> bytes:
 
 Tests are `unittest.TestCase` classes, run by pytest. Shared fixtures live in four
 support modules, never in a test module: a rule in
-`tests/test_module_boundaries.py` rejects every way of importing one test module from
+`tests/architecture/test_module_boundaries.py` rejects every way of importing one test module from
 another (`from tests.test_x import ...`, `from tests import ...` naming a test module, and
 `import tests.test_x`).
 
@@ -241,29 +241,29 @@ another (`from tests.test_x import ...`, `from tests import ...` naming a test m
   code, rule name, stage, status, message and `details.uncertainty`. When the environment
   variable `FLEDGE_TEST_ARTIFACT_DIR` names a directory, it first saves the whole report
   there as `<test id>.json`, so a CI job can upload what a failed live test saw.
-  `tests/test_live_support.py` checks the message and the artifact without TeX.
+  `tests/live/test_live_support.py` checks the message and the artifact without TeX.
 
 Three more test modules keep the suite honest about what it proves:
 
-- `tests/test_rules.py` runs the test linked to every check in the catalogue and fails
+- `tests/architecture/test_rules.py` runs the test linked to every check in the catalogue and fails
   when that test builds no finding of the check, so a stale link cannot pass. It also
   asks for a clean case for every check: a test marked `@clean_case("CODE")` (from
   `tests/support.py`) that runs the check on input it must accept, or a linked test that
   builds a passed result. `CHECKS_WITHOUT_CLEAN_CASE` lists the checks that have neither
   yet; the list can only shrink, because the test also fails for a listed check that now
-  has one. The clean cases live in `tests/test_clean_cases.py`; a new check starts with
+  has one. The clean cases live in `tests/workflow/test_clean_cases.py`; a new check starts with
   its clean case instead of an entry in that list.
-- `tests/test_generated_inputs.py` feeds the readers of untrusted project content inputs
+- `tests/unit/checks/submission/test_generated_inputs.py` feeds the readers of untrusted project content inputs
   drawn from a seeded `random.Random`: damaged ZIP archives, PNG and JPEG metadata, text
   for the TeX lexer, edit lists and paths. It asserts invariants (only the documented
   errors, nothing left behind, offsets and containment kept), not exact results. A seed
   is fixed so that a failure repeats; raise a count locally to look for a defect.
-- `tests/test_ci_workflows.py` guards the locked quality and coverage gate, the PR
+- `tests/architecture/test_ci_workflows.py` guards the locked quality and coverage gate, the PR
   smoke and scheduled live suites, the scheduled failure alert, the tests before
   a release and the lowest-dependency run.
 
 A test that checks speed compares the processor time of two input sizes and asserts a
-bound on the growth, as `tests/test_literal_text.py` and `tests/test_bbl_checks.py` do;
+bound on the growth, as `tests/unit/tex/test_literal_text.py` and `tests/unit/checks/submission/test_bbl_checks.py` do;
 it never asserts an absolute time, which a loaded runner turns into a failure.
 
 A job that would run TeX or the PDF tools takes its tool-driven operations from a
@@ -277,7 +277,7 @@ module-wide limit.
 
 ## Golden outputs
 
-`tests/test_golden_outputs.py` compares outputs with files in `tests/golden/`:
+`tests/cli/test_golden_outputs.py` compares outputs with files in `tests/golden/`:
 the `--help` text of every command (at width 100, without colour), and the JSON
 report of a `check` run with controlled backends together with its terminal
 summary and its compact, CI-annotation and HTML renderings. The JSON report and
@@ -290,7 +290,7 @@ After an intended change of an option, a message or the report, regenerate the
 files and review the diff before committing:
 
 ```sh
-FLEDGE_UPDATE_GOLDEN=1 python -m pytest tests/test_golden_outputs.py
+FLEDGE_UPDATE_GOLDEN=1 python -m pytest tests/cli/test_golden_outputs.py
 git diff tests/golden
 ```
 
@@ -298,7 +298,7 @@ The help goldens follow the installed Click and Rich versions. When a dependency
 update changes them, first decide whether the new output is right before
 regenerating: Click 8.5.1 began to give arguments a help record, which put a bare
 `INPUT` row among the options of six commands until the help formatter skipped
-arguments. `tests/test_cli_help.py` checks that case independently of the installed
+arguments. `tests/cli/test_cli_help.py` checks that case independently of the installed
 Click.
 
 ## Continuous integration
@@ -307,13 +307,13 @@ The [Tests workflow](https://github.com/NicolasSchuler/fledge/actions/workflows/
 runs on pushes to `main`, pull requests, manual dispatch and weekly. Every run:
 
 - runs the [locked quality gate](#run-checks) on a fresh Ubuntu runner with Python 3.13:
-  Ruff, ty, the strict Sphinx build and unit tests with branch coverage. It writes the
+  Ruff, pyrefly, the strict Sphinx build and unit tests with branch coverage. It writes the
   coverage report to the job summary;
 - lints `install.sh` with ShellCheck;
 - builds the source archive and wheel, installs the wheel into a fresh
   environment, runs `fledge --version` from another directory, inspects the
   [offline example](examples.md) with that installation, and runs
-  `tests/test_docs.py` and `tests/test_packaging.py` from the extracted source
+  `tests/architecture/test_docs.py` and `tests/architecture/test_packaging.py` from the extracted source
   archive, so a file missing from either distribution fails the pull request;
 - runs the unit tests on macOS and Ubuntu with Python 3.11 to 3.15 using floating
   dependencies: each cell installs the `dev` extra with pip, without the lockfile;
@@ -332,7 +332,7 @@ could miss changes to shared code. To run it locally on Linux with those tools a
 working Bubblewrap sandbox:
 
 ```sh
-FLEDGE_RUN_INTEGRATION=1 uv run --no-sync python -m pytest tests/test_live_linux_smoke.py -m live -v
+FLEDGE_RUN_INTEGRATION=1 uv run --no-sync python -m pytest tests/live/test_live_linux_smoke.py -m live -v
 ```
 
 Manual and weekly runs add the comprehensive live jobs. Both use
@@ -438,7 +438,7 @@ tag they name with every release until then.
    `main`. It builds the source archive and wheel, installs the wheel into a fresh
    environment and checks `fledge --version`, the offline example and the packaged
    presets (`python scripts/release_checks.py wheel dist`). It then unpacks the
-   source archive and runs `tests/test_docs.py` and `tests/test_packaging.py` from it
+   source archive and runs `tests/architecture/test_docs.py` and `tests/architecture/test_packaging.py` from it
    (`python scripts/release_checks.py sdist dist`). It uploads the files as the
    `python-distributions` artifact, but never publishes.
 4. Create a GitHub release: choose or create the tag `vX.Y.Z` (for the current
@@ -501,22 +501,24 @@ records: they explain why Fledge is built as it is, were written on 6 to
 ## Extend an implemented check
 
 Follow the current option and dispatch paths rather than treating the design
-documents as an implemented plugin API. A check usually needs its typed options,
-family rule metadata, execution dispatch, and selection policy in
-{download}`check_policy.py <../src/latexprep/check_policy.py>` to agree. The
-per-rule facts are fields of the rule itself: `mandatory` for a guard that check
-selection never removes, `reviewable` when a reviewed exception may target it, and
-`not_checked_area` for an opt-in area that a run reports as not checked. Only the
-mapping from an opt-in code to its option fields stays in `check_policy.py`.
+documents as an implemented plugin API. A check usually needs its typed options in
+`core/options/`, family rule metadata in `core/rules/`, and execution dispatch to agree.
+The per-rule facts are fields of the rule itself: `mandatory` for a guard that check
+selection never removes, `reviewable` when a reviewed exception may target it,
+`not_checked_area` for an opt-in area that a run reports as not checked, and `triggers`
+(`SettingTrigger` entries) declaring which option fields activate an opt-in check.
+{download}`workflow/check_policy.py <../src/latexprep/workflow/check_policy.py>` and
+{download}`workflow/rule_catalogue.py <../src/latexprep/workflow/rule_catalogue.py>` derive
+check-selection projection and catalogue activation directly from `Rule.triggers`.
 
 Add an explicit code, descriptive title, scope and fix text to the applicable
 data-only `*_rules.py` module, registered by
-{download}`rules.py <../src/latexprep/rules.py>`. Codes are never reused. A name that a finding
+{download}`core/rules/rules.py <../src/latexprep/core/rules/rules.py>`. Codes are never reused. A name that a finding
 carries but that describes the run or the tool environment rather than the manuscript
 belongs in `OPERATIONAL_RULE_NAMES` instead; a test fails for an emitted name that is
 neither catalogued nor operational. Link
 the rule to a unit test that runs the actual checker on a meaningful fixture and
-asserts both the code and the intended behavior; `tests/test_rules.py` runs every linked
+asserts both the code and the intended behavior; `tests/architecture/test_rules.py` runs every linked
 test and fails when it builds no finding of the rule. Include a valid counterpart, a
 violating case, and an unavailable or ambiguous evidence case when applicable. The valid
 counterpart is the clean case: mark the test `@clean_case("CODE")` (see "Test structure
@@ -529,40 +531,42 @@ equivalence separately from rule behavior.
 
 After changing a rule, regenerate the catalogue with
 `python scripts/generate_check_docs.py`. It derives each code's group (on by
-default, opt-in or always enforced) and its enabling settings from
-`check_policy.py`, and shows the rule's fix text. A test fails while
+default, opt-in or always enforced) and its enabling settings from `Rule.triggers`
+via `workflow/rule_catalogue.py`, and shows the rule's fix text. A test fails while
 `docs/checks.md` is stale; the generated tables are never edited by hand.
 
-The package is flat but layered, and [the module map](modules.md) assigns each of its
-modules to one layer with a one-line responsibility. A module imports from its own layer and
-the layers below it, and only the presentation layer imports `click` or `rich`;
-`tests/test_module_boundaries.py` reads every import and fails on an upward import, on a
-cycle, and when `tests/module_layers.py` and the tables of the module map disagree. Add a
-new module to both.
+`latexprep` is organized into a two-dimensional subpackage hierarchy, and
+[the module map](modules.md) assigns each module to its vertical layer and horizontal slice
+with a one-line responsibility. A module imports from its own layer and the layers below it,
+`workspace`/`tex`/`runtime` never cross-import, the eight `checks/*` slices are isolated,
+only `cli` imports `click` or `rich`, and `cli` calls `workflow` only through its facade;
+`tests/architecture/test_module_boundaries.py` reads every import and fails on boundary
+violations, cycles, and when `tests/module_layers.py` and the tables of the module map
+disagree. Add a new module to both.
 
 The job workflow starts at `run_job` in
-{download}`core.py <../src/latexprep/core.py>`, which validates the request,
+{download}`workflow/job_runner.py <../src/latexprep/workflow/job_runner.py>`, which validates the request,
 dispatches the command and publishes the result.
-{download}`document_run.py <../src/latexprep/document_run.py>` carries one
+{download}`workflow/document_run.py <../src/latexprep/workflow/document_run.py>` carries one
 document through analysis, baseline, staged transformations and verification;
-{download}`document_tasks.py <../src/latexprep/document_tasks.py>` builds its
-scheduled tasks; {download}`documents.py <../src/latexprep/documents.py>` runs
+{download}`workflow/document_tasks.py <../src/latexprep/workflow/document_tasks.py>` builds its
+scheduled tasks; {download}`workflow/multi_document.py <../src/latexprep/workflow/multi_document.py>` runs
 configured `workflow.documents`; and
-{download}`publication.py <../src/latexprep/publication.py>` writes verified
+{download}`workflow/publication.py <../src/latexprep/workflow/publication.py>` writes verified
 outputs. Around them,
-{download}`task_reporting.py <../src/latexprep/task_reporting.py>` writes task
+{download}`workflow/task_reporting.py <../src/latexprep/workflow/task_reporting.py>` writes task
 results, builds and selections into the report,
-{download}`document_builds.py <../src/latexprep/document_builds.py>` runs the
+{download}`workflow/document_builds.py <../src/latexprep/workflow/document_builds.py>` runs the
 staged rebuilds and repeat baselines,
-{download}`package_verification.py <../src/latexprep/package_verification.py>`
+{download}`workflow/package_verification.py <../src/latexprep/workflow/package_verification.py>`
 archives, re-extracts and re-checks the package, and
-{download}`main_selection.py <../src/latexprep/main_selection.py>` chooses the
-main file. A new check of the document's sources is one entry in `_SOURCE_CHECKS`
+{download}`workflow/main_selection.py <../src/latexprep/workflow/main_selection.py>` chooses the
+main file. A new check of the document's sources is one entry in `SOURCE_CHECK_SPECS`
 and one in `TaskName`, both in `document_tasks.py`; it then runs on the original
 sources and again on the final extraction.
 
 Small modules under the job workflow each own one concern and import nothing
-above them. {download}`errors.py <../src/latexprep/errors.py>` defines the
+above them. {download}`core/errors.py <../src/latexprep/core/errors.py>` defines the
 expected failures: `PreparationError`, `RequestError`, and the kinds callers act
 on, `ToolUnavailableError` (the missing `tool`), `SettingsError` (the `settings`
 at fault) and `SandboxRefusedError`. Branch on these types and attributes, never
@@ -575,19 +579,20 @@ continues. An exception that a module uses to stop its own work, such as the
 BibTeX parser's, the transport's `NetworkFailure` or a bibliography proposal's
 `ProposalBlocked`, is not a `PreparationError`: it never leaves its feature's
 modules and is turned into a finding at their boundary.
-{download}`findings.py <../src/latexprep/findings.py>` defines `Finding`,
-{download}`report.py <../src/latexprep/report.py>` the `Report` with its
-`Outcome` and exit codes, and
-{download}`setting_choices.py <../src/latexprep/setting_choices.py>` the closed
+{download}`core/findings.py <../src/latexprep/core/findings.py>` defines `Finding`,
+{download}`core/report.py <../src/latexprep/core/report.py>` the `Report`, `RedactedReport`
+and `Outcome` (with CLI process exit codes mapped separately in
+{download}`cli/exit_codes.py <../src/latexprep/cli/exit_codes.py>`), and
+{download}`core/setting_choices.py <../src/latexprep/core/setting_choices.py>` the closed
 values that settings accept. For concurrency,
-{download}`cancellation.py <../src/latexprep/cancellation.py>` holds the
+{download}`core/cancellation.py <../src/latexprep/core/cancellation.py>` holds the
 cooperative-cancellation helpers (modules that parse files import it, never the
 scheduler),
-{download}`resource_budget.py <../src/latexprep/resource_budget.py>` the shared
+{download}`core/resource_budget.py <../src/latexprep/core/resource_budget.py>` the shared
 CPU, memory and tool-class reservations,
-{download}`scheduler.py <../src/latexprep/scheduler.py>` the dependency
+{download}`workflow/scheduler.py <../src/latexprep/workflow/scheduler.py>` the dependency
 scheduling of tasks, and
-{download}`process_control.py <../src/latexprep/process_control.py>` the start
+{download}`runtime/process_control.py <../src/latexprep/runtime/process_control.py>` the start
 and kill helpers for child processes.
 
 Diagnostic output goes through `logging`, never `print`. A module that reports its progress
@@ -599,13 +604,13 @@ or a contact address, and never an exception's text when that may contain one. T
 library configures nothing: `latexprep/__init__.py` gives the package logger a
 `NullHandler`, and the command line attaches one stderr handler for the length of a
 command when `--debug` or `FLEDGE_DEBUG=1` asks for it
-({download}`diagnostic_logging.py <../src/latexprep/diagnostic_logging.py>`). That handler
+({download}`cli/diagnostic_logging.py <../src/latexprep/cli/diagnostic_logging.py>`). That handler
 prints the time since start, the module name and the message, replaces the home and
 temporary directories as reports do, and leaves stdout to the report. See the
 [diagnostic log](troubleshooting.md#diagnostic-log) for the user's side.
 
 Option dataclasses validate in `__post_init__` with the kit in
-{download}`option_config.py <../src/latexprep/option_config.py>`, which also
+{download}`core/options/option_config.py <../src/latexprep/core/options/option_config.py>`, which also
 converts TOML tables into those classes. `validate_scalars` checks every boolean,
 integer, number and `Literal` field against its annotation and the limits in the
 class's `FIELD_BOUNDS`; `require_unique_strings`, `require_text`, `require_pairs`
@@ -624,12 +629,12 @@ descriptors and a structured progress-event schema are not implemented as
 described there. Current execution uses progress strings and a shared whole-job
 deadline alongside per-tool limits. PDF measurements are still parsed by each check
 that reads them. Checkers that read TeX source share three public modules:
-{download}`tex_lexer.py <../src/latexprep/tex_lexer.py>` provides the bounded
+{download}`tex/tex_lexer.py <../src/latexprep/tex/tex_lexer.py>` provides the bounded
 lexical subset (commands and their argument groups, comment and verbatim
 masking),
-{download}`tex_spans.py <../src/latexprep/tex_spans.py>` the spans of definitions
+{download}`tex/tex_spans.py <../src/latexprep/tex/tex_spans.py>` the spans of definitions
 and conditionals and whether a command runs where it stands, and
-{download}`source_graph.py <../src/latexprep/source_graph.py>` builds the literal
+{download}`tex/source_graph.py <../src/latexprep/tex/source_graph.py>` builds the literal
 dependency graph of one selected main file with `SourceGraph.build`. The graph
 is split by concern: `source_loading.py` reads and lexes a file within the byte and
 command budgets, `source_command_checks.py` judges its commands,
@@ -639,19 +644,19 @@ that a bare name may mean, and
 `source_file_commands.py` holds the command tables they share. Reports about a graph
 are in `source_analysis.py` (roots, dependencies, lint) and `flat_layout.py` (flat-layout
 plans).
-{download}`expanded_document.py <../src/latexprep/expanded_document.py>` splices
+{download}`tex/expanded_document.py <../src/latexprep/tex/expanded_document.py>` splices
 that graph into one document whose offsets map back to file and line
 (`expand_document`), and
-{download}`literal_text.py <../src/latexprep/literal_text.py>` holds the shared
+{download}`tex/literal_text.py <../src/latexprep/tex/literal_text.py>` holds the shared
 command tables and plain-text reading used by manuscript, author-record and
 submission-text checks. The vocabularies those readers have in common (TeX file
 suffixes, math markers, macro-definition and citation commands) are in
-{download}`tex_commands.py <../src/latexprep/tex_commands.py>`, and the wording of
+{download}`tex/tex_commands.py <../src/latexprep/tex/tex_commands.py>`, and the wording of
 unfinished-work and private-note markers is in
-{download}`comment_markers.py <../src/latexprep/comment_markers.py>`. Add a command
+{download}`tex/comment_markers.py <../src/latexprep/tex/comment_markers.py>`. Add a command
 or phrase there, not as a private list in a check.
 The checks of one job do not each read the project again:
-{download}`analysed_source.py <../src/latexprep/analysed_source.py>` holds the graph
+{download}`tex/analysed_source.py <../src/latexprep/tex/analysed_source.py>` holds the graph
 and expanded document of one project root and main file (`AnalysedSource`), builds
 each on first use, and `JobContext.sources` hands the same one to every task that
 reads that root, however many threads ask. A check accepts it as an optional
@@ -659,39 +664,39 @@ reads that root, however many threads ask. A check accepts it as an optional
 another root or main file is refused. It is read-only, so the transformations that
 plan each edit on a staged copy that earlier edits changed (`source_transform`,
 `bibliography_transform`, `flat_layout`) build their own graph.
-{download}`text_safety.py <../src/latexprep/text_safety.py>` escapes untrusted text
+{download}`core/text_safety.py <../src/latexprep/core/text_safety.py>` escapes untrusted text
 for the terminal, HTML reports, CI annotations and one-line messages. Checks that
 scan every supplied file use the bounded inventory and per-scan byte budget in
-{download}`file_scan.py <../src/latexprep/file_scan.py>`, comment extraction in
-{download}`tex_comments.py <../src/latexprep/tex_comments.py>`, and bounded redaction
-in {download}`redaction.py <../src/latexprep/redaction.py>` and
-{download}`finding_text.py <../src/latexprep/finding_text.py>`. Every read of a
+{download}`core/file_scan.py <../src/latexprep/core/file_scan.py>`, comment extraction in
+{download}`tex/tex_comments.py <../src/latexprep/tex/tex_comments.py>`, and bounded redaction
+in {download}`core/redaction.py <../src/latexprep/core/redaction.py>` and
+{download}`core/finding_text.py <../src/latexprep/core/finding_text.py>`. Every read of a
 project, build or bibliography file goes through `read_regular_file` or
-`read_file_prefix` in {download}`file_safety.py <../src/latexprep/file_safety.py>`,
+`read_file_prefix` in {download}`core/file_safety.py <../src/latexprep/core/file_safety.py>`,
 which opens the file without following a final link, checks the opened
 descriptor and never reads past its limit; do not reopen a file with
 `Path.read_bytes` after checking its size. Path rules live in
-{download}`path_safety.py <../src/latexprep/path_safety.py>`:
+{download}`core/path_safety.py <../src/latexprep/core/path_safety.py>`:
 `is_relative_posix_path` validates a project-relative name with explicit options
 (normalized spelling, whether `.` is allowed, how unusual characters are treated,
 a per-segment pattern), and `is_contained` and `is_link_free_regular_file` decide
 containment. The byte units and the few limits that several modules share are in
-{download}`limits.py <../src/latexprep/limits.py>`; a limit that one module uses
+{download}`core/limits.py <../src/latexprep/core/limits.py>`; a limit that one module uses
 stays beside its code. Bibliography checks,
 transformations and online lookups share the bounded BibTeX reader in
-{download}`bibtex_syntax.py <../src/latexprep/bibtex_syntax.py>`, the one loader
+{download}`tex/bibtex_syntax.py <../src/latexprep/tex/bibtex_syntax.py>`, the one loader
 of declared .bib files (`read_declared_bibliographies`, with typed problems and
 byte budgets) in
-{download}`bibliography_files.py <../src/latexprep/bibliography_files.py>`, which
+{download}`tex/bibliography_files.py <../src/latexprep/tex/bibliography_files.py>`, which
 reuses the parses kept by a shared analysis (`AnalysedSource.bib_files`), so that each
 file is parsed once for every check of a job that reads the same tree, the
 index of entries and their reach in
-{download}`bibliography_index.py <../src/latexprep/bibliography_index.py>` and the
+{download}`checks/bibliography/index.py <../src/latexprep/checks/bibliography/index.py>` and the
 literal citation graph of the selected main file in
-{download}`citation_graph.py <../src/latexprep/citation_graph.py>`
+{download}`tex/citation_graph.py <../src/latexprep/tex/citation_graph.py>`
 (`build_citation_graph`). The offline preprint suggestion and the online
 published-version check ask the same preprint detector, in
-{download}`bibliography_preprints.py <../src/latexprep/bibliography_preprints.py>`.
+{download}`tex/bibliography_preprints.py <../src/latexprep/tex/bibliography_preprints.py>`.
 The online checks are layered, each module importing only those before it: `online_options` (settings and outcomes), `public_url`
 (which addresses may be requested), `pinned_dns` (resolution in a disposable
 child), `online_http_wire` (the HTTP/1.1 bytes, testable on a `StreamReader`),
@@ -699,25 +704,25 @@ child), `online_http_wire` (the HTTP/1.1 bytes, testable on a `StreamReader`),
 tests replace), `crossref` (typed replies), `online_inputs`, `online_findings` (the
 wording of findings and next steps) and `online_checks` (the checks). No test needs a
 network.
-PDF checkers share a few modules. {download}`pdf_tools.py <../src/latexprep/pdf_tools.py>`
+PDF checkers share a few modules. {download}`checks/pdf/tools.py <../src/latexprep/checks/pdf/tools.py>`
 holds the tool session that freezes the inputs and runs each Poppler, qpdf or MuPDF
 command in its own directory, the one argument builder for each tool command, the
 preflight (document, properties and page count) that marks every configured rule
 unavailable when it fails, and `ToolMeasurement`, the one way a command's output becomes
 findings or, when it cannot be read, inconclusive ones. The parsers for Poppler and
-MuPDF output are in {download}`pdf_tool_output.py <../src/latexprep/pdf_tool_output.py>`,
-the qpdf object graph is {download}`pdf_qpdf_graph.py <../src/latexprep/pdf_qpdf_graph.py>`,
+MuPDF output are in {download}`checks/pdf/tool_output.py <../src/latexprep/checks/pdf/tool_output.py>`,
+the qpdf object graph is {download}`checks/pdf/qpdf_graph.py <../src/latexprep/checks/pdf/qpdf_graph.py>`,
 page, color and render-size arithmetic is
-{download}`pdf_geometry.py <../src/latexprep/pdf_geometry.py>`, and the builders for
+{download}`checks/pdf/geometry.py <../src/latexprep/checks/pdf/geometry.py>`, and the builders for
 measurement and unavailable-evidence findings are
-{download}`measurement_findings.py <../src/latexprep/measurement_findings.py>`. The
+{download}`core/measurement_findings.py <../src/latexprep/core/measurement_findings.py>`. The
 option schema of the configured measurements is
-{download}`pdf_check_options.py <../src/latexprep/pdf_check_options.py>`, and the
+{download}`core/options/pdf_check_options.py <../src/latexprep/core/options/pdf_check_options.py>`, and the
 `pdf.*` rule names are the `PdfRule` enum in
-{download}`pdf_rule_names.py <../src/latexprep/pdf_rule_names.py>`. A session remembers
+{download}`core/rules/pdf_rule_names.py <../src/latexprep/core/rules/pdf_rule_names.py>`. A session remembers
 each completed read-only measurement by its arguments, so two checks that need the same
 output run the tool once. The check groups of one PDF in a pipeline run
-({download}`pdf_check_pipeline.py <../src/latexprep/pdf_check_pipeline.py>`) go further:
+({download}`workflow/pdf_pipeline.py <../src/latexprep/workflow/pdf_pipeline.py>`) go further:
 they share one `SharedPdfSession`, which freezes the PDF on first use and hands each group
 a view with its own working directory and its own tool record over one shared memo, so a
 read-only measurement runs once per PDF for the whole run. The memo keeps the output of
@@ -729,9 +734,9 @@ configured checks (`required_pdf_check_tools`, `required_artwork_tools`,
 `fledge doctor` unions them.
 Binary image handling sits in two leaf modules that import no tool, runtime or
 scheduler code:
-{download}`png_support.py <../src/latexprep/png_support.py>` (the PNG encoder,
+{download}`core/png_support.py <../src/latexprep/core/png_support.py>` (the PNG encoder,
 validator, strict chunk walker and header reader) and
-{download}`raster_pixels.py <../src/latexprep/raster_pixels.py>` (the bounded PNM
+{download}`core/raster_pixels.py <../src/latexprep/core/raster_pixels.py>` (the bounded PNM
 reader and the ink, extrema and changed-pixel analysis, which use only
 C-speed byte operations). Sharing further parsed
 evidence between checkers is a future maintenance tradeoff; extending a check does

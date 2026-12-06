@@ -37,10 +37,10 @@ come from explicit user settings. An inventory is not a policy pass. Determinist
 observations and derived measurements must remain separate from heuristic
 suspicions and semantic advice. Missing tools or uncertain interpretation must
 produce an incomplete result, not a pass. Current settings are defined in
-{download}`Settings <../src/latexprep/config.py>`,
-{download}`ManuscriptOptions <../src/latexprep/manuscript.py>`,
-{download}`PdfInspectionOptions <../src/latexprep/pdf_inspection.py>`, and the typed
-options in the additional `*_checks.py` modules. The {download}`additional-check example <../examples/checks.toml>`
+{download}`Settings <../src/latexprep/core/settings.py>`,
+{download}`ManuscriptConstraintOptions <../src/latexprep/core/options/manuscript_constraint_options.py>`,
+{download}`PdfInspectionOptions <../src/latexprep/core/options/pdf_inspection_options.py>`, and the typed
+option schemas in `src/latexprep/core/options/`. The {download}`additional-check example <../examples/checks.toml>`
 shows the nested tables. No template registry, package policy or publisher limit
 is maintained by the application. Online checks require both selection and
 network permission; unavailable providers are not passes.
@@ -193,22 +193,22 @@ violating and unavailable/ambiguous evidence. The implementation/test pairs are:
 
 | Scope | Implementation | Behavioral tests |
 | --- | --- | --- |
-| Bibliography use and fields | {download}`bibliography_checks.py <../src/latexprep/bibliography_checks.py>` | {download}`test_bibliography_checks.py <../tests/test_bibliography_checks.py>` |
-| Build tolerance and package policy | {download}`build_checks.py <../src/latexprep/build_checks.py>` | {download}`test_build_checks.py <../tests/test_build_checks.py>` |
-| Actual loaded option registers | {download}`loaded_options.py <../src/latexprep/loaded_options.py>` | {download}`test_loaded_options.py <../tests/test_loaded_options.py>` |
-| Manuscript, metadata and floats | {download}`manuscript_checks.py <../src/latexprep/manuscript_checks.py>` | {download}`test_manuscript_checks.py <../tests/test_manuscript_checks.py>` |
-| Privacy and submission policies | {download}`submission_checks.py <../src/latexprep/submission_checks.py>` | {download}`test_submission_checks.py <../tests/test_submission_checks.py>` |
-| PDF measurements and object policies | {download}`pdf_checks.py <../src/latexprep/pdf_checks.py>` | {download}`test_pdf_checks.py <../tests/test_pdf_checks.py>` |
-| Optional online references | {download}`online_checks.py <../src/latexprep/online_checks.py>` | {download}`test_online_checks.py <../tests/test_online_checks.py>` |
-| Source transformations | {download}`source_transform.py <../src/latexprep/source_transform.py>` | {download}`test_source_transform.py <../tests/test_source_transform.py>` |
-| Bibliography transformations | {download}`bibliography_transform.py <../src/latexprep/bibliography_transform.py>` | {download}`test_bibliography_transform.py <../tests/test_bibliography_transform.py>` |
-| Artwork geometry, pixels and glyph programs | {download}`pdf_artwork.py <../src/latexprep/pdf_artwork.py>`, {download}`pdf_artwork_options.py <../src/latexprep/pdf_artwork_options.py>`, {download}`pdf_artwork_trace.py <../src/latexprep/pdf_artwork_trace.py>`, {download}`pdf_artwork_drawings.py <../src/latexprep/pdf_artwork_drawings.py>`, {download}`pdf_printer_marks.py <../src/latexprep/pdf_printer_marks.py>`, {download}`pdf_type3_glyphs.py <../src/latexprep/pdf_type3_glyphs.py>`, {download}`pdf_artwork_rendered.py <../src/latexprep/pdf_artwork_rendered.py>` | {download}`test_pdf_artwork.py <../tests/test_pdf_artwork.py>` |
-| Metadata edits and image metadata | {download}`metadata_privacy.py <../src/latexprep/metadata_privacy.py>`, {download}`metadata_source_edits.py <../src/latexprep/metadata_source_edits.py>`, {download}`image_metadata.py <../src/latexprep/image_metadata.py>` | {download}`test_metadata_privacy.py <../tests/test_metadata_privacy.py>` |
-| Author records | {download}`author_records.py <../src/latexprep/author_records.py>` | {download}`test_structure_checks.py <../tests/test_structure_checks.py>` |
-| PDF structure | {download}`pdf_structure_checks.py <../src/latexprep/pdf_structure_checks.py>` | {download}`test_structure_checks.py <../tests/test_structure_checks.py>` |
-| Review decisions and offline outputs | {download}`review_policy.py <../src/latexprep/review_policy.py>`, {download}`html_report.py <../src/latexprep/html_report.py>`, {download}`ci_annotations.py <../src/latexprep/ci_annotations.py>`, {download}`diagnostic_bundle.py <../src/latexprep/diagnostic_bundle.py>` | {download}`test_review_policy.py <../tests/test_review_policy.py>`, {download}`test_reporting.py <../tests/test_reporting.py>`, {download}`test_diagnostic_bundle.py <../tests/test_diagnostic_bundle.py>` |
-| Independent packages and repeated baselines | {download}`documents.py <../src/latexprep/documents.py>`, {download}`document_run.py <../src/latexprep/document_run.py>`, {download}`workflow_options.py <../src/latexprep/workflow_options.py>` | {download}`test_multi_document.py <../tests/test_multi_document.py>`, {download}`test_workflow_review.py <../tests/test_workflow_review.py>` |
-| Linux command construction and bibliography backend | {download}`sandbox.py <../src/latexprep/sandbox.py>`, {download}`latexmk_build.py <../src/latexprep/latexmk_build.py>` | {download}`test_runtime_backends.py <../tests/test_runtime_backends.py>` |
+| Bibliography use and fields | {download}`checks/bibliography/checks.py <../src/latexprep/checks/bibliography/checks.py>` | {download}`test_bibliography_checks.py <../tests/unit/checks/bibliography/test_bibliography_checks.py>` |
+| Build tolerance and package policy | {download}`checks/build/build_checks.py <../src/latexprep/checks/build/build_checks.py>` | {download}`test_build_checks.py <../tests/unit/checks/build/test_build_checks.py>` |
+| Actual loaded option registers | {download}`build/loaded_options.py <../src/latexprep/build/loaded_options.py>` | {download}`test_loaded_options.py <../tests/unit/build/test_loaded_options.py>` |
+| Manuscript, metadata and floats | {download}`checks/manuscript/structure_checks.py <../src/latexprep/checks/manuscript/structure_checks.py>` | {download}`test_manuscript_checks.py <../tests/unit/checks/manuscript/test_manuscript_checks.py>` |
+| Privacy and submission policies | {download}`checks/submission/bundle_checks.py <../src/latexprep/checks/submission/bundle_checks.py>` | {download}`test_submission_checks.py <../tests/unit/checks/submission/test_submission_checks.py>` |
+| PDF measurements and object policies | {download}`checks/pdf/measurements.py <../src/latexprep/checks/pdf/measurements.py>` | {download}`test_pdf_checks.py <../tests/unit/checks/pdf/test_pdf_checks.py>` |
+| Optional online references | {download}`checks/online/checks.py <../src/latexprep/checks/online/checks.py>` | {download}`test_online_checks.py <../tests/unit/checks/online/test_online_checks.py>` |
+| Source transformations | {download}`transforms/source_transform.py <../src/latexprep/transforms/source_transform.py>` | {download}`test_source_transform.py <../tests/unit/transforms/test_source_transform.py>` |
+| Bibliography transformations | {download}`transforms/bibliography_transform.py <../src/latexprep/transforms/bibliography_transform.py>` | {download}`test_bibliography_transform.py <../tests/unit/transforms/test_bibliography_transform.py>` |
+| Artwork geometry, pixels and glyph programs | {download}`checks/pdf/artwork.py <../src/latexprep/checks/pdf/artwork.py>`, {download}`core/options/pdf_artwork_options.py <../src/latexprep/core/options/pdf_artwork_options.py>`, {download}`checks/pdf/_artwork_trace.py <../src/latexprep/checks/pdf/_artwork_trace.py>`, {download}`checks/pdf/_artwork_drawings.py <../src/latexprep/checks/pdf/_artwork_drawings.py>`, {download}`checks/pdf/_printer_marks.py <../src/latexprep/checks/pdf/_printer_marks.py>`, {download}`checks/pdf/_type3_glyphs.py <../src/latexprep/checks/pdf/_type3_glyphs.py>`, {download}`checks/pdf/_artwork_rendered.py <../src/latexprep/checks/pdf/_artwork_rendered.py>` | {download}`test_pdf_artwork.py <../tests/unit/checks/pdf/test_pdf_artwork.py>` |
+| Metadata edits and image metadata | {download}`core/options/metadata_privacy.py <../src/latexprep/core/options/metadata_privacy.py>`, {download}`transforms/metadata_source_edits.py <../src/latexprep/transforms/metadata_source_edits.py>`, {download}`checks/submission/image_metadata.py <../src/latexprep/checks/submission/image_metadata.py>` | {download}`test_metadata_privacy.py <../tests/unit/checks/submission/test_metadata_privacy.py>` |
+| Author records | {download}`checks/manuscript/author_records.py <../src/latexprep/checks/manuscript/author_records.py>` | {download}`test_structure_checks.py <../tests/unit/checks/pdf/test_structure_checks.py>` |
+| PDF structure | {download}`checks/pdf/structure_checks.py <../src/latexprep/checks/pdf/structure_checks.py>` | {download}`test_structure_checks.py <../tests/unit/checks/pdf/test_structure_checks.py>` |
+| Review decisions and offline outputs | {download}`workflow/review_policy.py <../src/latexprep/workflow/review_policy.py>`, {download}`cli/html_report.py <../src/latexprep/cli/html_report.py>`, {download}`cli/ci_annotations.py <../src/latexprep/cli/ci_annotations.py>`, {download}`cli/diagnostic_bundle.py <../src/latexprep/cli/diagnostic_bundle.py>` | {download}`test_review_policy.py <../tests/workflow/test_review_policy.py>`, {download}`test_reporting.py <../tests/cli/test_reporting.py>`, {download}`test_diagnostic_bundle.py <../tests/cli/test_diagnostic_bundle.py>` |
+| Independent packages and repeated baselines | {download}`workflow/multi_document.py <../src/latexprep/workflow/multi_document.py>`, {download}`workflow/document_run.py <../src/latexprep/workflow/document_run.py>`, {download}`core/options/workflow_options.py <../src/latexprep/core/options/workflow_options.py>` | {download}`test_multi_document.py <../tests/workflow/test_multi_document.py>`, {download}`test_workflow_review.py <../tests/workflow/test_workflow_review.py>` |
+| Linux command construction and bibliography backend | {download}`runtime/sandbox.py <../src/latexprep/runtime/sandbox.py>`, {download}`build/latexmk_build.py <../src/latexprep/build/latexmk_build.py>` | {download}`test_runtime_backends.py <../tests/unit/runtime/test_runtime_backends.py>` |
 
 Online tests use fake transports, not live provider requests. Tool-output fixtures
 exercise Poppler/qpdf/MuPDF interpretation without claiming that each optional
@@ -230,27 +230,27 @@ preparation test pass on macOS with the sealed Biber copy; they run only with
 
 ### Build evidence
 
-{download}`build_project <../src/latexprep/latexmk_build.py>` and
-{download}`log_findings <../src/latexprep/build_log.py>` are exercised by
-{download}`BuildTests <../tests/test_runtime.py>`:
+{download}`build_project <../src/latexprep/build/latexmk_build.py>` and
+{download}`log_findings <../src/latexprep/build/build_log.py>` are exercised by
+{download}`BuildTests <../tests/unit/runtime/test_runtime.py>`:
 `test_failed_tool_never_accepts_partial_pdf`,
 `test_final_rerun_request_blocks_success`,
 `test_build_copy_has_fresh_output_and_safe_main`,
 `test_external_recorder_dependency_blocks_success`, and
 `test_build_log_check_codes_match_diagnostics`.
 `RuntimeTests.test_missing_backend_never_runs_command` covers unavailable isolation.
-{download}`LiveIntegrationTests <../tests/test_integration.py>` has separate
+{download}`LiveIntegrationTests <../tests/live/test_integration.py>` has separate
 `test_confined_process_cannot_read_or_write_outside_its_workspace` and
 `test_confined_process_cannot_connect_to_network` tests.
 
 ### Source evidence
 
-{download}`SourceGraph <../src/latexprep/source_graph.py>` and
-{download}`plan_flatten <../src/latexprep/flat_layout.py>` are exercised by
-the source tests ({download}`test_source_analysis.py <../tests/test_source_analysis.py>`,
-{download}`test_source_search_paths.py <../tests/test_source_search_paths.py>`,
-{download}`test_flat_layout.py <../tests/test_flat_layout.py>` and
-{download}`test_source_commands.py <../tests/test_source_commands.py>`):
+{download}`SourceGraph <../src/latexprep/tex/source_graph.py>` and
+{download}`plan_flatten <../src/latexprep/transforms/flat_layout.py>` are exercised by
+the source tests ({download}`test_source_analysis.py <../tests/unit/tex/test_source_analysis.py>`,
+{download}`test_source_search_paths.py <../tests/unit/tex/test_source_search_paths.py>`,
+{download}`test_flat_layout.py <../tests/unit/transforms/test_flat_layout.py>` and
+{download}`test_source_commands.py <../tests/unit/tex/test_source_commands.py>`):
 `test_markers_labels_and_refs_are_heuristics_not_blockers`,
 `test_nested_paths_and_collisions_are_rewritten_not_globally_replaced`,
 `test_dynamic_and_unsupported_commands_are_flat_blockers`,
@@ -269,8 +269,8 @@ inlining.
 
 ### Manuscript evidence
 
-{download}`check_manuscript <../src/latexprep/manuscript.py>` is exercised by
-{download}`ManuscriptTests <../tests/test_manuscript.py>`:
+{download}`check_manuscript <../src/latexprep/checks/manuscript/constraints.py>` is exercised by
+{download}`ManuscriptTests <../tests/unit/checks/manuscript/test_manuscript.py>`:
 `test_expected_document_class_matches_and_mismatch_blocks`,
 `test_class_options_report_missing_and_forbidden_values`,
 `test_forbidden_packages_check_direct_local_graph_declarations`,
@@ -282,8 +282,8 @@ inlining.
 
 ### PDF evidence
 
-{download}`inspect_pdf <../src/latexprep/pdf_inspection.py>` is exercised by
-{download}`PdfConstraintTests <../tests/test_pdf.py>`:
+{download}`inspect_pdf <../src/latexprep/checks/pdf/inventory.py>` is exercised by
+{download}`PdfConstraintTests <../tests/unit/checks/pdf/test_pdf.py>`:
 `test_page_limit_boundary_and_overflow`,
 `test_expected_dimensions_measure_every_page_with_pdf_point_tolerance`,
 `test_page_consistency_uses_full_range_not_just_first_page`,
@@ -299,9 +299,9 @@ inlining.
 
 ### Bibliography evidence
 
-{download}`check_bibliography_integrity <../src/latexprep/bibliography_integrity.py>` and
-{download}`normalize_dois <../src/latexprep/bibliography_transform.py>` are
-exercised by {download}`BibliographyTests <../tests/test_bibliography.py>`:
+{download}`check_bibliography_integrity <../src/latexprep/checks/bibliography/integrity.py>` and
+{download}`normalize_dois <../src/latexprep/transforms/bibliography_transform.py>` are
+exercised by {download}`BibliographyTests <../tests/unit/checks/bibliography/test_bibliography.py>`:
 `test_duplicate_keys_and_dois_include_conflicts_without_merging`,
 `test_literal_relationships_and_builtin_months_are_checked`,
 `test_invalid_plain_dois_and_ambiguous_markup_are_distinct`,
@@ -311,8 +311,8 @@ exercised by {download}`BibliographyTests <../tests/test_bibliography.py>`:
 
 ### Packaging evidence
 
-{download}`import_project, plan_cleanup and create_archive <../src/latexprep/project.py>`
-are exercised by {download}`ProjectTests <../tests/test_project.py>`:
+{download}`import_project, plan_cleanup and create_archive <../src/latexprep/workspace/project.py>`
+are exercised by {download}`ProjectTests <../tests/unit/workspace/test_project.py>`:
 `test_unsafe_zip_names_are_rejected`,
 `test_normalized_case_and_unicode_collisions_are_rejected`,
 `test_zip_symlinks_and_special_files_are_rejected`,
@@ -327,8 +327,8 @@ only the preliminary pass.
 
 ### Formatting evidence
 
-{download}`format_project <../src/latexprep/formatting.py>` is exercised by
-{download}`FormattingTests <../tests/test_formatting.py>`:
+{download}`format_project <../src/latexprep/build/formatting.py>` is exercised by
+{download}`FormattingTests <../tests/unit/build/test_formatting.py>`:
 `test_only_idempotent_output_is_proposed`,
 `test_formatting_differences_preserve_original`, and
 `test_resource_and_output_limits_block_even_with_zero_return_code`.
@@ -338,18 +338,18 @@ These are adapter-level checks, not proof that arbitrary TeX can be formatted.
 
 ### Workflow evidence
 
-{download}`run_job <../src/latexprep/core.py>` is exercised by
-{download}`WorkflowTests <../tests/test_workflow.py>`:
+{download}`run_job <../src/latexprep/workflow/job_runner.py>` is exercised by
+{download}`WorkflowTests <../tests/workflow/test_workflow.py>`:
 `test_flat_bundle_from_exact_extraction_and_serial_equivalence` and
 `test_failed_final_build_never_releases_output`.
-{download}`compare_pdfs <../src/latexprep/pdf_comparison.py>` is exercised by
-{download}`PdfTests <../tests/test_pdf.py>`:
+{download}`compare_pdfs <../src/latexprep/checks/pdf/comparison.py>` is exercised by
+{download}`PdfTests <../tests/unit/checks/pdf/test_pdf.py>`:
 `test_rendered_change_is_detected_when_text_matches`,
 `test_extracted_text_change_is_detected_when_raster_matches`,
 `test_page_count_difference_identifies_missing_pages`, and
 `test_missing_renderer_is_inconclusive_and_blocking`.
 The separate live acceptance test is
-{download}`LiveIntegrationTests.test_nested_sources_bibliography_images_formatting_and_zip_rebuild <../tests/test_integration.py>`.
+{download}`LiveIntegrationTests.test_nested_sources_bibliography_images_formatting_and_zip_rebuild <../tests/live/test_integration.py>`.
 
 Before closing a backlog row, implement the stated generic behavior, expose any
 required explicit settings, and add meaningful valid/violating/uncertain fixtures.
