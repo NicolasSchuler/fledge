@@ -14,18 +14,26 @@ import tempfile
 import unittest
 import zlib
 from collections import Counter
-from collections.abc import Awaitable, Callable, Generator, Iterable, Mapping
+from collections.abc import Callable, Generator, Iterable, Mapping
 from pathlib import Path
-from typing import Any, TypeVar, cast
+from typing import Any, TypeVar, Unpack, cast
 from unittest.mock import patch
 
-from latexprep.build_result import BuildResult, BuildTools
-from latexprep.command_runner import CommandRunner
-from latexprep.config import Settings
-from latexprep.findings import Finding
-from latexprep.formatting import FormattingResult, format_project
-from latexprep.job_context import DocumentBackends
-from latexprep.package_headers import LoadedPackage
+from latexprep.build.build_result import BuildResult, BuildTools
+from latexprep.build.formatting import FormattingResult, format_project
+from latexprep.build.latexmk_build import BuildOptions
+from latexprep.core.findings import Finding
+from latexprep.core.setting_choices import EngineSetting
+from latexprep.core.settings import Settings
+from latexprep.runtime.command_runner import CommandRunner
+from latexprep.runtime.runner import ToolRunner
+from latexprep.tex.package_headers import LoadedPackage
+from latexprep.workflow.job_context import (
+    BuildBackend,
+    DocumentBackends,
+    PdfComparator,
+    PdfInspector,
+)
 
 try:
     import pytest
@@ -152,7 +160,7 @@ def fake_build_result(
     command: Iterable[str] = (),
     log: str = "",
 ) -> BuildResult:
-    """Return a ``BuildResult`` as ``latexprep.latexmk_build.build_project`` would after a build.
+    """Return a ``BuildResult`` as ``latexprep.build.latexmk_build.build_project`` would.
 
     Like the controlled builders in the existing tests, this writes ``work/built.pdf`` (creating
     ``work``) and reports ``main`` as both the only dependency and the only submission input,
@@ -192,7 +200,14 @@ def fake_build_result(
     )
 
 
-async def fake_build(tree, main, work, engine, runner, **_options) -> BuildResult:
+async def fake_build(
+    tree: Path,
+    main: str,
+    work: Path,
+    engine: EngineSetting,
+    runner: ToolRunner,
+    **_options: Unpack[BuildOptions],
+) -> BuildResult:
     """Act as a controlled build backend that succeeds with ``main`` as the only dependency.
 
     It writes the PDF through :func:`fake_build_result` into ``work``; the other arguments
@@ -201,7 +216,7 @@ async def fake_build(tree, main, work, engine, runner, **_options) -> BuildResul
     return fake_build_result(work, main)
 
 
-def _backend(behaviour: object) -> Callable[..., Awaitable[Any]]:
+def _backend(behaviour: object) -> Any:
     """Return an async backend that does what ``behaviour`` says.
 
     A callable is the backend itself (an async function or an ``AsyncMock``), an exception
@@ -209,7 +224,7 @@ def _backend(behaviour: object) -> Callable[..., Awaitable[Any]]:
     are copied so one job cannot change what the next receives.
     """
     if callable(behaviour):
-        return cast("Callable[..., Awaitable[Any]]", behaviour)
+        return behaviour
 
     async def backend(*_arguments: object, **_options: object) -> Any:
         """Raise or return ``behaviour``, whatever the arguments."""
@@ -242,9 +257,9 @@ def controlled_backends(
         The document backends.
     """
     return DocumentBackends(
-        build=_backend(build),
-        inspect_pdf=_backend(inspect_pdf),
-        compare_pdfs=_backend(compare_pdfs),
+        build=cast("BuildBackend", _backend(build)),
+        inspect_pdf=cast("PdfInspector", _backend(inspect_pdf)),
+        compare_pdfs=cast("PdfComparator", _backend(compare_pdfs)),
     )
 
 
@@ -284,7 +299,14 @@ def single_file_project(root: Path, body: str = "Body.", preamble: str = "") -> 
     )
 
 
-async def build_with_loaded_class(tree, main, work, engine, runner, **_options):
+async def build_with_loaded_class(
+    tree: Path,
+    main: str,
+    work: Path,
+    engine: EngineSetting,
+    runner: ToolRunner,
+    **_options: Unpack[BuildOptions],
+) -> BuildResult:
     """Write ``work/paper.pdf`` and report a build that loaded ``article.cls`` from the toolchain.
 
     Orchestration double only; live TeX evidence belongs to opt-in integration tests. ``main``
@@ -366,7 +388,15 @@ class RecordedBuild:
         self.counts: Counter[str] = Counter()
         self.visits: list[tuple[str, str, dict[str, bytes]]] = []
 
-    async def __call__(self, tree, main, work, _engine, _runner, **_kwargs):
+    async def __call__(
+        self,
+        tree: Path,
+        main: str,
+        work: Path,
+        _engine: EngineSetting,
+        _runner: ToolRunner,
+        **_kwargs: Unpack[BuildOptions],
+    ) -> BuildResult:
         index = self.counts[main]
         self.counts[main] += 1
         self.visits.append((main, work.name, directory_contents(tree)))
@@ -801,7 +831,8 @@ def recorded_findings() -> Generator[list[tuple[str, str]]]:
     """Record the rule and status of every ``Finding`` that code builds inside the block.
 
     Findings built in any thread count, and so do copies made with ``dataclasses.replace``.
-    The catalogue checks of ``tests/test_rules.py`` use it to see which rules a test reaches.
+    The catalogue checks of ``tests/architecture/test_rules.py`` use it to see which rules a
+    test reaches.
 
     Yields:
         The (rule name, status) of each finding built so far, in order of construction.
@@ -822,8 +853,8 @@ def clean_case(*codes: str) -> Callable[[_T], _T]:
 
     The check runs on input that is allowed, such as a matching case, a closed construct or
     a value inside its limit, and the test asserts that no finding of the check appears. The
-    catalogue check in ``tests/test_rules.py`` reads this decorator from the source, so it
-    must be written as ``@clean_case("TEX007")``, and it runs the test to confirm that no
+    catalogue check in ``tests/architecture/test_rules.py`` reads this decorator from the source,
+    so it must be written as ``@clean_case("TEX007")``, and it runs the test to confirm that no
     finding of those checks fails.
 
     Args:

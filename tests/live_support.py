@@ -1,8 +1,8 @@
 """Shared support for the opt-in live tests, which run Fledge with the real tools.
 
-Every ``tests/test_integration_*.py`` module imports from here instead of defining its own
+Every ``tests/live/test_integration_*.py`` module imports from here instead of defining its own
 settings, report summaries, PNG builder, tool probes and temporary base directory. The
-module holds no test of its own and runs no tool at import time; ``tests/test_live_support.py``
+module holds no test of its own and runs no tool at import time; ``tests/live/test_live_support.py``
 checks the TeX-free parts.
 
 A live outcome assertion is :meth:`LiveCaseSupport.assert_outcome`. When it fails, its message
@@ -31,10 +31,10 @@ from collections.abc import Collection, Mapping
 from pathlib import Path
 from typing import Any, Literal
 
-from latexprep.config import Settings
-from latexprep.core import run_job
-from latexprep.job_context import JobCommand, JobRequest
-from latexprep.report import Outcome, Report
+from latexprep.core.report import Outcome, RedactedReport, Report
+from latexprep.core.settings import Settings
+from latexprep.workflow.job_context import JobCommand, JobRequest
+from latexprep.workflow.job_runner import run_job
 
 # The fixed build date of every live job, so that PDFs and archives repeat byte for byte.
 LIVE_BUILD_EPOCH = 1_700_000_000
@@ -78,7 +78,7 @@ def live_settings(**options: Any) -> Settings:
     return Settings(**values)
 
 
-def run_job_sync(request: JobRequest) -> Report:
+def run_job_sync(request: JobRequest) -> RedactedReport:
     """Run one job to its end on a new event loop, as the command line does.
 
     Args:
@@ -90,7 +90,7 @@ def run_job_sync(request: JobRequest) -> Report:
     return asyncio.run(run_job(request))
 
 
-def _report_data(report: Report | Mapping[str, Any]) -> Mapping[str, Any]:
+def _report_data(report: Report | RedactedReport | Mapping[str, Any]) -> Mapping[str, Any]:
     """Return a report in its JSON layout, whether it is a ``Report`` or already parsed JSON."""
     return report if isinstance(report, Mapping) else report.to_dict()
 
@@ -138,7 +138,7 @@ def _finding_lines(finding: Mapping[str, Any]) -> list[str]:
     return lines
 
 
-def blocking_summary(report: Report | Mapping[str, Any]) -> str:
+def blocking_summary(report: Report | RedactedReport | Mapping[str, Any]) -> str:
     """Describe the findings that keep a run from passing, for an assertion message.
 
     Args:
@@ -160,7 +160,9 @@ def blocking_summary(report: Report | Mapping[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def finding_statuses(report: Report, code: str, stage: str | None = None) -> list[str]:
+def finding_statuses(
+    report: Report | RedactedReport, code: str, stage: str | None = None
+) -> list[str]:
     """List the status of every finding with ``code``; only those of ``stage`` when one is given.
 
     Args:
@@ -192,7 +194,9 @@ def artifact_file_name(test_id: str) -> str:
     return f"{stem[:_MAX_FILE_NAME_CHARACTERS] or 'test'}.json"
 
 
-def save_report_artifact(test_id: str, report: Report | Mapping[str, Any]) -> Path | None:
+def save_report_artifact(
+    test_id: str, report: Report | RedactedReport | Mapping[str, Any]
+) -> Path | None:
     """Write the whole report to the artifact directory, if the environment names one.
 
     The file is ``$FLEDGE_TEST_ARTIFACT_DIR/<test id>.json``, with the directory created as
@@ -361,7 +365,7 @@ class LiveCaseSupport(unittest.TestCase):
 
     def assert_outcome(
         self,
-        report: Report | Mapping[str, Any],
+        report: Report | RedactedReport | Mapping[str, Any],
         expected: Outcome | str | Collection[Outcome | str] = PASSING_OUTCOMES,
     ) -> None:
         """Assert that the outcome of ``report`` is one of ``expected``, and explain a failure.
@@ -409,7 +413,7 @@ class LiveProjectTestCase(LiveCaseSupport):
         output_name: str = "prepared",
         *,
         expect: Outcome | str | Collection[Outcome | str] | None = PASSING_OUTCOMES,
-    ) -> Report:
+    ) -> RedactedReport:
         """Run ``prepare`` on ``source`` into the new directory ``output_name``.
 
         Args:
@@ -440,7 +444,7 @@ class AsyncLiveProjectTestCase(LiveCaseSupport, unittest.IsolatedAsyncioTestCase
         output_name: str = "prepared",
         *,
         expect: Outcome | str | Collection[Outcome | str] | None = PASSING_OUTCOMES,
-    ) -> Report:
+    ) -> RedactedReport:
         """Run ``prepare`` on ``source`` into the new directory ``output_name``.
 
         Args:

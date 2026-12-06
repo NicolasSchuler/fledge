@@ -11,9 +11,9 @@ import json
 from collections.abc import Callable, Iterable
 from typing import Any
 
-from latexprep.online_http_session import ExchangeRequest
-from latexprep.online_http_wire import Response
-from latexprep.online_options import OnlineOptions
+from latexprep.checks.online.http_session import ExchangeRequest
+from latexprep.checks.online.http_wire import Response
+from latexprep.core.options.online_options import OnlineOptions
 
 PUBLIC_ADDRESS = "93.184.216.34"
 PUBLIC_IPV6_ADDRESS = "2606:2800:220:1:248:1893:25c8:1946"

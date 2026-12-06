@@ -16,19 +16,19 @@ from __future__ import annotations
 import asyncio
 import shutil
 import tempfile
-from collections.abc import Awaitable, Callable, Collection, Iterable, Iterator, Mapping
+from collections.abc import Awaitable, Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from latexprep.biber_toolchain import BiberToolchain
-from latexprep.command_runner import CommandResult, RuntimeLimits, ToolVersion
-from latexprep.errors import PreparationError
-from latexprep.process_table import GroupProcessTable, ProcessSample, ProcessTable
-from latexprep.resource_budget import ResourceBudget
-from latexprep.resource_monitor import JobScope, ResourceMonitor, ResourceStatistics
-from latexprep.runtime import ToolRunner
-from latexprep.toolchain import Toolchain, ToolContext
+from latexprep.core.errors import PreparationError
+from latexprep.core.resource_budget import ResourceBudget
+from latexprep.runtime.command_runner import CommandResult, RuntimeLimits, ToolVersion
+from latexprep.runtime.process_table import GroupProcessTable, ProcessSample, ProcessTable
+from latexprep.runtime.resource_monitor import JobScope, ResourceMonitor, ResourceStatistics
+from latexprep.runtime.runner import ToolRunner
+from latexprep.runtime.sandbox import SealedExecutable
+from latexprep.runtime.toolchain import Toolchain, ToolContext
 
 VERSION_FLAGS = frozenset({"-v", "--version"})
 # The ceiling on version lines a runner keeps, as the real runner does.
@@ -315,13 +315,14 @@ class UnconfinedSandbox(GroupProcessTable):
 
     Attributes:
         description: The name of the backend.
-        requires_sealed_biber: ``False``: the backend needs no sealed Biber copy.
-        supports_font_cache: ``False``: no sealed font cache is prepared.
+        allows_workspace_exec: ``True``: commands run unwrapped and may execute in the
+            workspace.
+        supports_readonly_trees: ``False``: no shared read-only tree is prepared.
     """
 
     description = "unconfined test backend"
-    requires_sealed_biber = False
-    supports_font_cache = False
+    allows_workspace_exec = True
+    supports_readonly_trees = False
 
     def system_roots(self) -> frozenset[Path]:
         """Return no system roots."""
@@ -341,8 +342,8 @@ class UnconfinedSandbox(GroupProcessTable):
         *,
         context: ToolContext,
         readonly_inputs: tuple[Path, ...],
-        biber: BiberToolchain | None,
-        readonly_trees: tuple[Path, ...] = (),
+        sealed_executables: Sequence[SealedExecutable] = (),
+        readonly_trees: Sequence[Path] = (),
     ) -> list[str]:
         """Return ``command`` unwrapped.
 
@@ -429,23 +430,20 @@ class LifecycleRunner(ToolRunner):
 class FakeBuildRunner(ToolRunner):
     """A runner that fakes the output of latexmk, so builds run without TeX.
 
-    It never runs Biber, so automatic builds behave alike on every host.
+    It uses :class:`UnconfinedSandbox`, so automatic builds behave alike on every host
+    without preparing a sealed Biber copy or a LuaTeX font cache.
 
     Args:
         resource_roots: The toolchain directories a build may report as the origin of
             loaded packages.
 
     Attributes:
-        biber_needs_preparation: ``False``: no Biber copy is ever prepared.
         returncode: The exit status of every latexmk run.
         log: The text of the ``.log`` file each run writes.
         trace: The text of the ``.fls`` recorder file, or ``None`` for one that records the
             main file as input and the primary output.
         commands: The command line of every call, version probes included.
-        biber_preparations: How often :meth:`prepare_biber` was called.
     """
-
-    biber_needs_preparation = False
 
     def __init__(
         self,
@@ -455,31 +453,14 @@ class FakeBuildRunner(ToolRunner):
         *,
         resource_roots: Iterable[Path] = (),
     ) -> None:
-        super().__init__(toolchain=FixtureToolchain(Path("/tools"), resource_roots))
+        super().__init__(
+            sandbox=UnconfinedSandbox(),
+            toolchain=FixtureToolchain(Path("/tools"), resource_roots),
+        )
         self.returncode = returncode
         self.log = log
         self.trace = trace
         self.commands: list[list[str]] = []
-        self.biber_preparations = 0
-
-    async def prepare_biber(self, root: Path) -> Path | None:
-        """Count the call and prepare nothing.
-
-        Fake builds never launch a real tool, so no toolchain copy is prepared.
-
-        Returns:
-            ``None``, which keeps the plain tool.
-        """
-        self.biber_preparations += 1
-        return None
-
-    async def prepare_font_cache(self, root: Path) -> Path | None:
-        """Prepare nothing: fake builds never run LuaLaTeX, so no font cache is warmed.
-
-        Returns:
-            ``None``, which builds without a sealed font cache.
-        """
-        return None
 
     async def run(
         self,

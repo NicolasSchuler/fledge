@@ -8,7 +8,7 @@ real PDF for the live tests.
 
 from __future__ import annotations
 
-from latexprep.pdf_geometry import measurement_raster_size
+from latexprep.checks.pdf.geometry import measurement_raster_size
 from tests.fakes import FakeCommandRunner, Reply, ToolCall
 from tests.pdf_fakes import COMPARISON_PAGE_SIZE_PT, comparison_ppm, geometry
 

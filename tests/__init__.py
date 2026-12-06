@@ -11,7 +11,9 @@ import importlib.util
 import sys
 from pathlib import Path
 
-SOURCE_ROOT = Path(__file__).resolve().parents[1] / "src"
+TESTS_ROOT = Path(__file__).resolve().parent
+REPO_ROOT = TESTS_ROOT.parent
+SOURCE_ROOT = REPO_ROOT / "src"
 
 if str(SOURCE_ROOT) not in sys.path[:1]:
     sys.path.insert(0, str(SOURCE_ROOT))

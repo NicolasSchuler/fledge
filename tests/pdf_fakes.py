@@ -12,10 +12,10 @@ import json
 from pathlib import Path
 from typing import ClassVar
 
-from latexprep.command_runner import CommandResult
-from latexprep.pdf_artwork_options import PdfContrastSample
-from latexprep.pdf_check_options import PdfRegion
-from latexprep.pdf_geometry import measurement_raster_size
+from latexprep.checks.pdf.geometry import measurement_raster_size
+from latexprep.core.options.pdf_artwork_options import PdfContrastSample
+from latexprep.core.options.pdf_check_options import PdfRegion
+from latexprep.runtime.command_runner import CommandResult
 from tests.fakes import FakeCommandRunner, Reply, ToolCall
 
 # What ``pdfimages -list`` (Poppler 26.11) printed for the six-page PDF of TeX Live 2026's
