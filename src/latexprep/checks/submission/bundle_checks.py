@@ -44,6 +44,7 @@ from ...core.redaction import redact_secrets
 from ...tex.analysed_source import AnalysedSource
 from ...tex.source_analysis import analyze_sources
 from ...tex.tex_lexer import MAX_SOURCE_BYTES, mask_literals
+from ._dead_regions import dead_regions_finding
 from ._scan_findings import (
     DEFAULT_SCAN_LIMITS,
     MAX_LISTED,
@@ -245,6 +246,8 @@ def check_bundle_policies(
         cancellation_point()
         content.scan(name, path)
     findings.extend(content.findings())
+    if options.scan_dead_regions:
+        findings.append(dead_regions_finding(files, inventory_issues, options, limits))
     if options.required_deliverables:
         findings.append(_deliverables(files, inventory_issues, options, limits))
     if options.template_references:
@@ -624,6 +627,9 @@ class _PdfEvidence:
             return
         for index, (key, value) in enumerate(metadata.items(), 1):
             cancellation_point()
+            if key == "__fledge_xmp_unavailable__":
+                self.issues.append("PDF XMP metadata could not be extracted.")
+                continue
             if index > _MAX_PDF_METADATA_ENTRIES:
                 self.issues.append("PDF metadata exceeds the entry limit.")
                 return

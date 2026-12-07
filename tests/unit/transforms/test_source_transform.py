@@ -337,6 +337,25 @@ class SuppressionTests(ProjectTestCase):
         self.assertTrue(has_blockers(unreadable.findings))
         self.assertEqual((unreadable.contents, unreadable.changes), ({}, []))
 
+    def test_line_follows_document_metadata_declaration_without_shifting_lines(self) -> None:
+        source = (
+            "% leading comment\n"
+            "\\DocumentMetadata{\n"
+            "  lang=en,\n"
+            "  tagging=on,\n"
+            "}\n"
+            "\\documentclass{article}\n"
+            "\\begin{document}Text.\\end{document}\n"
+        )
+        self.write("main.tex", source)
+        plan = self.plan()
+        result = plan.contents["main.tex"].decode()
+        self.assertTrue(result.startswith("% leading comment\n\\DocumentMetadata{\n"))
+        self.assertIn(SUPPRESS_INCLUDED_PDF_INFORMATION + "\\documentclass{article}\n", result)
+        self.assertEqual(result.count("\n"), source.count("\n"))
+        (finding,) = [item for item in plan.findings if item.code == "TEX204"]
+        self.assertEqual((finding.status, finding.line), ("passed", 6))
+
     def test_anonymous_review_preset_suppresses_included_pdf_information(self) -> None:
         review = load_settings(None, {}, preset="anonymous-review")
         self.assertTrue(review.source_transforms.suppress_included_pdf_information)

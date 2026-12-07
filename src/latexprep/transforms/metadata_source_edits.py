@@ -22,6 +22,7 @@ from typing import Final, NamedTuple
 
 from ..core.cancellation import cancellation_point
 from ..core.errors import PreparationError
+from ..core.extra_image_metadata import strip_jpeg_metadata, strip_png_metadata
 from ..core.file_safety import read_regular_file
 from ..core.file_scan import inventory_files
 from ..core.findings import Finding, has_blockers
@@ -435,27 +436,79 @@ def _rejected_finding(name: str, selected: Sequence[MetadataEdit], error: Except
     )
 
 
+def _plan_image_stripping(files: Mapping[str, Path], plan: MetadataSanitizationPlan) -> None:
+    """Losslessly strip PNG/JPEG metadata chunks from copied figure files (``PRV106``)."""
+    stripped_files: list[str] = []
+    removed_total = 0
+    for name, path in sorted(files.items()):
+        suffix = Path(name).suffix.lower()
+        if suffix not in {".png", ".jpg", ".jpeg"}:
+            continue
+        cancellation_point()
+        try:
+            original = read_regular_file(path, MAX_SOURCE_BYTES * 8)
+            cleaned, removed = (
+                strip_png_metadata(original) if suffix == ".png" else strip_jpeg_metadata(original)
+            )
+        except (OSError, PreparationError) as error:
+            plan.findings.append(
+                Finding(
+                    "privacy.strip_image_metadata",
+                    f"Could not strip metadata from {name}: {error}",
+                    severity="error",
+                    status="inconclusive",
+                    path=name,
+                )
+            )
+            continue
+        if removed > 0 and cleaned != original:
+            stripped_files.append(name)
+            removed_total += removed
+            plan.planned[name] = PlannedEdit(
+                original=original,
+                content=cleaned,
+                change=Change(
+                    name,
+                    kind=ChangeKind.REWRITE,
+                    reason=f"Stripped {removed} metadata block(s) from image copy.",
+                ),
+            )
+    if not has_blockers(plan.findings):
+        plan.findings.append(
+            Finding(
+                "privacy.strip_image_metadata",
+                f"Planned lossless metadata stripping for {len(stripped_files)} image(s) "
+                f"({removed_total} block(s) removed).",
+                severity="info",
+                status="passed",
+                details={"stripped_files": stripped_files, "removed_blocks": removed_total},
+            )
+        )
+
+
 def plan_metadata_sanitization(
     root: Path, options: MetadataPrivacyOptions
 ) -> MetadataSanitizationPlan:
-    """Return all-or-nothing source proposals; never modify the source directory.
+    """Return all-or-nothing source/image proposals; never modify the source directory.
 
     Args:
         root: The source directory.
-        options: The selected edits.
+        options: The selected edits and image metadata stripping flag.
 
     Returns:
-        The proposals and one finding per selected file; when any finding blocks, or the
-        source inventory is incomplete, nothing is proposed.
+        The proposals and findings; when any finding blocks, or the source inventory is
+        incomplete, nothing is proposed.
     """
     plan = MetadataSanitizationPlan()
-    if not options.edits:
+    if not options.edits and not options.strip_image_metadata:
         return plan
     files, issues = inventory_files(root)
     if issues:
         plan.findings.append(
             Finding(
-                "privacy.metadata_sanitization",
+                "privacy.metadata_sanitization"
+                if options.edits
+                else "privacy.strip_image_metadata",
                 "Source inventory is incomplete; no metadata changes are proposed.",
                 severity="error",
                 status="inconclusive",
@@ -479,6 +532,8 @@ def plan_metadata_sanitization(
             plan.findings.append(_matched_finding(name, selected))
         except (OSError, UnicodeError, PreparationError) as error:
             plan.findings.append(_rejected_finding(name, selected, error))
+    if options.strip_image_metadata and not has_blockers(plan.findings):
+        _plan_image_stripping(files, plan)
     if has_blockers(plan.findings):
         plan.planned.clear()
     return plan

@@ -40,18 +40,56 @@ _EDIT_MARKER = marker_pattern(
     MarkerCategory.EDIT_MARKER, MarkerCategory.UNCERTAINTY_MARK, ignore_case=False
 )
 # Ordinary formatting such as \textcolor is not an editing marker.
-_EDIT_COMMANDS = {
-    "todo",
-    "TODO",
-    "hl",
-    "added",
-    "deleted",
-    "replaced",
-    "showframe",
-    "linenumbers",
-    "SetWatermarkText",
-    "draftwatermark",
+_EDIT_COMMANDS = frozenset(
+    {
+        "todo",
+        "TODO",
+        "hl",
+        "added",
+        "deleted",
+        "replaced",
+        "showframe",
+        "linenumbers",
+        "SetWatermarkText",
+        "draftwatermark",
+        # latexdiff markup commands
+        "DIFadd",
+        "DIFdel",
+        "DIFaddbegin",
+        "DIFdelbegin",
+        "DIFmodbegin",
+        "DIFaddFL",
+        "DIFdelFL",
+        "DIFaddtex",
+        "DIFdeltex",
+        # fixme / todonotes / changes / strikeout / placeholder / partial compilation
+        "fxnote",
+        "fxwarning",
+        "fxerror",
+        "fxfatal",
+        "listoffixmes",
+        "missingfigure",
+        "listoftodos",
+        "sout",
+        "xout",
+        "st",
+        "lipsum",
+        "blindtext",
+        "Blindtext",
+        "blinddocument",
+        "chcomment",
+        "listofchanges",
+        "includeonly",
+    }
+)
+# Review packages that leave visible markup unless disabled (fixme defaults to final and is
+# only active when passed draft; todonotes is disabled only by the disable option).
+_ACTIVE_REVIEW_PACKAGES = frozenset({"todonotes", "changes"})
+_REVIEW_DISABLE_OPTIONS: dict[str, frozenset[str]] = {
+    "todonotes": frozenset({"disable"}),
+    "changes": frozenset({"final", "disable"}),
 }
+_DUMMY_FIGURE_PREFIXES = ("example-image", "example-grid-")
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,6 +152,82 @@ def _manuscript_sources(graph: SourceGraph) -> Iterator[tuple[str, ParsedSource]
             yield name, source
 
 
+def _package_edit_findings(name: str, command: Command) -> list[Finding]:
+    r"""Report draft/demo graphics, mwe, or active review packages loaded via ``\usepackage``."""
+    if command.name not in {"usepackage", "RequirePackage"} or not command.arguments:
+        return []
+    packages = [item.strip() for item in command.arguments[0].value.split(",") if item.strip()]
+    options = {
+        opt.split("=", 1)[0].strip().lower()
+        for group in command.options
+        for opt in group.value.split(",")
+        if opt.strip()
+    }
+    findings: list[Finding] = []
+    for pkg in packages:
+        if pkg == "mwe":
+            findings.append(
+                Finding(
+                    "source.edit_command",
+                    "\\usepackage{mwe} loads placeholder example figures for drafts.",
+                    path=name,
+                    line=command.line,
+                    evidence_kind=EvidenceKind.HEURISTIC,
+                )
+            )
+        elif pkg in {"graphicx", "graphics"} and (bad := sorted(options & {"demo", "draft"})):
+            findings.append(
+                Finding(
+                    "source.edit_command",
+                    f"\\usepackage[{', '.join(bad)}]{{{pkg}}} replaces figures with "
+                    "placeholder boxes.",
+                    path=name,
+                    line=command.line,
+                    evidence_kind=EvidenceKind.HEURISTIC,
+                )
+            )
+        elif pkg == "fixme" and "draft" in options:
+            findings.append(
+                Finding(
+                    "source.edit_command",
+                    "\\usepackage[draft]{fixme} is loaded in draft mode and may produce "
+                    "visible editing markup.",
+                    path=name,
+                    line=command.line,
+                    evidence_kind=EvidenceKind.HEURISTIC,
+                )
+            )
+        elif pkg in _ACTIVE_REVIEW_PACKAGES and not (options & _REVIEW_DISABLE_OPTIONS[pkg]):
+            findings.append(
+                Finding(
+                    "source.edit_command",
+                    f"\\usepackage{{{pkg}}} is loaded without a disable/final option and may "
+                    "produce visible editing markup.",
+                    path=name,
+                    line=command.line,
+                    evidence_kind=EvidenceKind.HEURISTIC,
+                )
+            )
+    return findings
+
+
+def _dummy_figure_finding(name: str, command: Command) -> Finding | None:
+    r"""Report ``\includegraphics`` referencing a TeX Live ``example-image*`` placeholder."""
+    if command.name != "includegraphics" or not command.arguments:
+        return None
+    target = Path(command.arguments[0].value.strip()).stem.lower()
+    if any(target == prefix or target.startswith(prefix) for prefix in _DUMMY_FIGURE_PREFIXES):
+        return Finding(
+            "source.edit_command",
+            f"\\includegraphics{{{command.arguments[0].value.strip()}}} references a "
+            "placeholder example image.",
+            path=name,
+            line=command.line,
+            evidence_kind=EvidenceKind.HEURISTIC,
+        )
+    return None
+
+
 def _edit_findings(name: str, source: ParsedSource) -> list[Finding]:
     """Report editing markers in the active text and commands that print editing markup.
 
@@ -134,17 +248,20 @@ def _edit_findings(name: str, source: ParsedSource) -> list[Finding]:
         )
         for match in _EDIT_MARKER.finditer(source.masked)
     ]
-    findings.extend(
-        Finding(
-            "source.edit_command",
-            f"\\{command.name} may produce visible editing markup or layout diagnostics.",
-            path=name,
-            line=command.line,
-            evidence_kind=EvidenceKind.HEURISTIC,
-        )
-        for command in source.commands
-        if command.name in _EDIT_COMMANDS
-    )
+    for command in source.commands:
+        if command.name in _EDIT_COMMANDS:
+            findings.append(
+                Finding(
+                    "source.edit_command",
+                    f"\\{command.name} may produce visible editing markup or layout diagnostics.",
+                    path=name,
+                    line=command.line,
+                    evidence_kind=EvidenceKind.HEURISTIC,
+                )
+            )
+        findings.extend(_package_edit_findings(name, command))
+        if (dummy := _dummy_figure_finding(name, command)) is not None:
+            findings.append(dummy)
     return findings
 
 

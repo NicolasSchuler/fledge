@@ -757,7 +757,7 @@ class ImageMetadataTests(unittest.TestCase):
         clean = self.scan(png(), terms=("Bob Author",))
         self.assertEqual(clean.status, "passed")
         self.assertIn("metadata of 1 PNG/JPEG image.", clean.message)
-        for unscanned in ("PDF", "EPS", "SVG", "TIFF"):
+        for unscanned in ("PDF", "GIF", "image pixels"):
             self.assertIn(unscanned, clean.message)
         with tempfile.TemporaryDirectory() as directory:
             (finding,) = check_image_metadata(

@@ -31,6 +31,7 @@ from ..core.options.source_transform_options import (
 from ..core.report import Change, ChangeKind
 from ..core.text_edits import TextEdit, apply_text_edits, unified_diff_text
 from ..tex.comment_markers import MarkerCategory, marker_pattern
+from ..tex.dead_regions import dead_region_removal_spans, find_dead_regions
 from ..tex.source_analysis import lint_sources
 from ..tex.source_findings import listed_names
 from ..tex.source_graph import ArgumentLocation, SourceGraph
@@ -737,12 +738,53 @@ def _after_leading_comments(text: str) -> int:
     return offset
 
 
+def _skip_document_metadata(text: str, offset: int) -> int:
+    r"""Return the offset past a leading ``\DocumentMetadata{...}`` declaration, if present.
+
+    LaTeX requires ``\DocumentMetadata`` to appear before every other command (including
+    ``\pdfsuppressptexinfo``). When it stands at ``offset``, advance past its balanced
+    brace argument and any following comment or blank lines so the suppression line sits
+    in front of ``\documentclass`` without shifting any line number.
+    """
+    prefix = "\\DocumentMetadata"
+    tail = text[offset:]
+    leading = len(tail) - len(tail.lstrip(" \t"))
+    start = offset + leading
+    if not text.startswith(prefix, start):
+        return offset
+    pos = start + len(prefix)
+    while pos < len(text) and text[pos] in " \t\r\n":
+        pos += 1
+    if pos >= len(text) or text[pos] != "{":
+        return offset
+    depth = 0
+    while pos < len(text):
+        char = text[pos]
+        if char == "\\":
+            pos += 2
+            continue
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                pos += 1
+                break
+        pos += 1
+    else:
+        return offset
+    line_end = text.find("\n", pos)
+    after = len(text) if line_end == -1 else line_end + 1
+    return after + _after_leading_comments(text[after:])
+
+
 def _plan_suppression(main: str, texts: dict[str, str], plan: SourceTransformPlan) -> None:
     r"""Plan the suppression at the start of the main source's first line after its comments.
 
-    It goes in front of that line, usually ``\documentclass``, rather than on a line of
-    its own, so that every line keeps its number: findings about the prepared copy then
-    name the same lines as findings about the original.
+    It goes in front of that line, usually ``\documentclass`` (and after any leading
+    ``\DocumentMetadata{...}`` declaration), rather than on a line of its own, so that
+    every line keeps its number: findings about the prepared copy then name the same lines
+    as findings about the original.
 
     A main source that already sets either suppression mask outside comments and literal
     regions is left unchanged, and the finding says so.
@@ -776,7 +818,7 @@ def _plan_suppression(main: str, texts: dict[str, str], plan: SourceTransformPla
             )
         )
         return
-    offset = _after_leading_comments(text)
+    offset = _skip_document_metadata(text, _after_leading_comments(text))
     newline = "\r\n" if "\r\n" in text else "\n"
     # A last comment line without a line end would otherwise swallow the inserted line.
     before = newline if offset and text[offset - 1] not in "\r\n" else ""
@@ -841,6 +883,62 @@ def _materialize(graph: SourceGraph, texts: dict[str, str], plan: SourceTransfor
         )
 
 
+def _plan_dead_region_removal(
+    texts: dict[str, str], options: SourceTransformOptions, plan: SourceTransformPlan
+) -> None:
+    """Strip dead TeX regions from ``texts`` in place and record informational findings."""
+    for name in list(texts):
+        if PurePosixPath(name).suffix.lower() not in ROOT_SUFFIXES:
+            continue
+        text = texts[name]
+        dead = find_dead_regions(text, if_exceptions=options.dead_region_if_exceptions)
+        if not dead:
+            continue
+        edits = [TextEdit(start, end, "") for start, end in dead_region_removal_spans(text, dead)]
+        texts[name] = apply_text_edits(text, edits)
+        plan.findings.append(
+            Finding(
+                _COMMENT_RULE,
+                f"Planned removal of {len(dead)} dead region(s) in {name}.",
+                severity="info",
+                status="passed",
+                path=name,
+                details={"removed_dead_regions": len(dead)},
+            )
+        )
+
+
+def _has_selected_transform(options: SourceTransformOptions) -> bool:
+    """Return whether ``options`` requests at least one copy-only source transformation."""
+    return (
+        options.comment_policy != "retain"
+        or options.strip_dead_regions
+        or options.merge_inputs
+        or options.inline_bibliography is not None
+        or options.suppress_included_pdf_information
+    )
+
+
+def _plan_structural_transforms(
+    graph: SourceGraph,
+    texts: dict[str, str],
+    options: SourceTransformOptions,
+    plan: SourceTransformPlan,
+) -> None:
+    """Run merge-inputs and inline-bibliography transformations within bounded parse limits."""
+    try:
+        if options.merge_inputs:
+            _merge_inputs(graph, texts, plan)
+        if options.inline_bibliography:
+            _inline_bibliography(graph, texts, options.inline_bibliography, plan)
+    except (ParseLimitExceeded, RecursionError):
+        _problem(
+            plan,
+            _MERGE_RULE if options.merge_inputs else _INLINE_RULE,
+            "Transformation exceeded the bounded literal parsing limits.",
+        )
+
+
 def plan_source_transforms(
     root: Path,
     main: str,
@@ -863,12 +961,7 @@ def plan_source_transforms(
         The plan; it is empty when no transformation is selected.
     """
     plan = SourceTransformPlan()
-    if (
-        options.comment_policy == "retain"
-        and not options.merge_inputs
-        and not options.inline_bibliography
-        and not options.suppress_included_pdf_information
-    ):
+    if not _has_selected_transform(options):
         return plan
     graph = SourceGraph.build(root, main, installed=installed)
     if graph.main is None:
@@ -880,17 +973,9 @@ def plan_source_transforms(
     texts = {name: source.text for name, source in graph.sources.items() if not source.foreign}
     if options.comment_policy != "retain":
         _plan_comment_removal(graph, texts, options.comment_policy, plan)
-    try:
-        if options.merge_inputs:
-            _merge_inputs(graph, texts, plan)
-        if options.inline_bibliography:
-            _inline_bibliography(graph, texts, options.inline_bibliography, plan)
-    except (ParseLimitExceeded, RecursionError):
-        _problem(
-            plan,
-            _MERGE_RULE if options.merge_inputs else _INLINE_RULE,
-            "Transformation exceeded the bounded literal parsing limits.",
-        )
+    _plan_structural_transforms(graph, texts, options, plan)
+    if options.strip_dead_regions and not has_blockers(plan.findings):
+        _plan_dead_region_removal(texts, options, plan)
     if options.suppress_included_pdf_information and not has_blockers(plan.findings):
         _plan_suppression(graph.main, texts, plan)
     if not has_blockers(plan.findings):

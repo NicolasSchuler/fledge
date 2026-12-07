@@ -40,7 +40,17 @@ from ...tex.tex_commands import ROOT_SUFFIXES
 from ...tex.tex_comments import marked_comments, tex_comments
 from ...tex.tex_lexer import split_argument_items
 from ...tex.tex_spans import definition_spans, in_conditional, in_half_open_span
+from ._source_hygiene import (
+    distorted_includegraphics_findings,
+    extra_editing_command_findings,
+    footnote_in_tabular_findings,
+    invisible_unicode_findings,
+    package_conflict_findings,
+    unnumbered_label_findings,
+    url_hygiene_findings,
+)
 from .bbl_checks import BblOptions, check_bbl
+from .cross_doc_and_arxiv import arxiv_readme_findings, external_document_findings
 from .figure_color_space import FIGURE_COLOR_SPACES, color_space_finding
 from .generated_file_checks import check_generated_lists
 
@@ -66,6 +76,17 @@ _AFTER_HYPERREF = {
     "bookmark": "loads hyperref itself, so later hyperref options clash",
     "glossaries": "creates hyperlinks only when hyperref is already loaded",
     "glossaries-extra": "creates hyperlinks only when hyperref is already loaded",
+    "algorithm": "must be loaded after hyperref so algorithm anchors work",
+    "arydshln": "patches table internals that conflict if loaded before hyperref",
+    "autonum": "patches hyperref and cleveref equation numbering hooks",
+    "ellipsis": "patches text-mode commands after hyperref",
+}
+_BEFORE_HYPERREF = {
+    "float": "must be loaded before hyperref so custom float anchors work",
+    "footmisc": "patches footnotes that hyperref must wrap afterwards",
+    "xr-hyper": "must be loaded before hyperref for external cross-document hyperlinks",
+    "amsmath": "must be loaded before hyperref so equation anchors patch cleanly",
+    "setspace": "must be loaded before hyperref to avoid footnote anchor clashes",
 }
 
 # Packages that stop with an error under every engine but the ones listed, as their
@@ -189,18 +210,19 @@ def _package_positions(document: ExpandedDocument) -> dict[str, tuple[int, Locat
 
 
 def _hyperref_order(document: ExpandedDocument) -> list[Finding]:
-    """Report packages declared before hyperref that must be loaded after it.
+    """Report packages loaded in the wrong order relative to hyperref.
 
     Args:
         document: The expanded document whose preamble is scanned.
 
     Returns:
-        One failed finding per package declared too early, one passed finding when every
-        such package follows hyperref, or no finding when hyperref or all of those packages
-        are absent.
+        One failed finding per misordered package, one passed finding when every checked
+        package is in the documented order, or no finding when hyperref or all checked
+        packages are absent.
     """
     positions = _package_positions(document)
-    if "hyperref" not in positions or not set(_AFTER_HYPERREF) & set(positions):
+    relevant = (set(_AFTER_HYPERREF) | set(_BEFORE_HYPERREF)) & set(positions)
+    if "hyperref" not in positions or not relevant:
         return []
     hyperref_offset, hyperref_location = positions["hyperref"]
     early = sorted(
@@ -208,39 +230,65 @@ def _hyperref_order(document: ExpandedDocument) -> list[Finding]:
         for name, (offset, location) in positions.items()
         if name in _AFTER_HYPERREF and offset < hyperref_offset
     )
-    if not early:
-        checked = sorted(set(_AFTER_HYPERREF) & set(positions))
+    late = sorted(
+        (offset, name, location)
+        for name, (offset, location) in positions.items()
+        if name in _BEFORE_HYPERREF and offset > hyperref_offset
+    )
+    if not early and not late:
+        checked = sorted(relevant)
         return [
             Finding(
                 "source.hyperref_load_order",
-                f"{', '.join(checked)} declared after hyperref.",
+                f"{', '.join(checked)} declared in documented order relative to hyperref.",
                 severity=_HYPERREF_WEIGHT.severity("passed"),
                 status="passed",
                 path=hyperref_location.path,
                 details={"checked_packages": checked},
             )
         ]
-    findings = []
-    for _, name, location in early:
-        findings.append(
-            Finding(
-                "source.hyperref_load_order",
-                f"{name} is loaded at {_label(location)} before hyperref "
-                f"({_label(hyperref_location)}); {name} {_AFTER_HYPERREF[name]}.",
-                severity=_HYPERREF_WEIGHT.severity("failed"),
-                status="failed",
-                path=location.path,
-                line=location.line,
-                evidence_kind=EvidenceKind.DERIVED,
-                suggestion=f"Load {name} after \\usepackage{{hyperref}}.",
-                details={
-                    "package": name,
-                    "hyperref": hyperref_location.as_dict(),
-                    "scope": "First unconditional literal declarations in the expanded "
-                    "preamble; packages loaded inside local style files are not inspected.",
-                },
-            )
+    scope = (
+        "First unconditional literal declarations in the expanded preamble; packages "
+        "loaded inside local style files are not inspected."
+    )
+    findings = [
+        Finding(
+            "source.hyperref_load_order",
+            f"{name} is loaded at {_label(location)} before hyperref "
+            f"({_label(hyperref_location)}); {name} {_AFTER_HYPERREF[name]}.",
+            severity=_HYPERREF_WEIGHT.severity("failed"),
+            status="failed",
+            path=location.path,
+            line=location.line,
+            evidence_kind=EvidenceKind.DERIVED,
+            suggestion=f"Load {name} after \\usepackage{{hyperref}}.",
+            details={
+                "package": name,
+                "hyperref": hyperref_location.as_dict(),
+                "scope": scope,
+            },
         )
+        for _, name, location in early
+    ]
+    findings.extend(
+        Finding(
+            "source.hyperref_load_order",
+            f"{name} is loaded at {_label(location)} after hyperref "
+            f"({_label(hyperref_location)}); {name} {_BEFORE_HYPERREF[name]}.",
+            severity=_HYPERREF_WEIGHT.severity("failed"),
+            status="failed",
+            path=location.path,
+            line=location.line,
+            evidence_kind=EvidenceKind.DERIVED,
+            suggestion=f"Load {name} before \\usepackage{{hyperref}}.",
+            details={
+                "package": name,
+                "hyperref": hyperref_location.as_dict(),
+                "scope": scope,
+            },
+        )
+        for _, name, location in late
+    )
     return findings
 
 
@@ -602,6 +650,17 @@ def check_submission_readiness(
         )
     )
     findings.extend(_hyperref_order(document))
+    findings.extend(package_conflict_findings(document, engine))
+    findings.extend(distorted_includegraphics_findings(document))
+    findings.extend(unnumbered_label_findings(document))
+    findings.extend(footnote_in_tabular_findings(document))
+    findings.extend(invisible_unicode_findings(root, graph, selected))
+    findings.extend(url_hygiene_findings(graph, selected))
+    findings.extend(external_document_findings(root, document))
+    findings.extend(arxiv_readme_findings(root, graph.main, engine))
+    findings.extend(
+        extra_editing_command_findings(graph, selected, bbl_options.extra_editing_commands)
+    )
     figures = _figures(graph, selected)
     findings.extend(_eps_finding(figures, set(graph.files), graph.main))
     findings.extend(_engine_packages(document, engine, graph.main))

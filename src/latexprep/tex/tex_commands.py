@@ -326,6 +326,8 @@ OBSOLETE_FONT_SWITCHES = {
 # (l2tabu 2.1.2), and \centerline is incompatible with packages such as color (2.1.3).
 OBSOLETE_COMMANDS = {
     "over": r"\frac{...}{...}",
+    "choose": r"\binom{...}{...} (amsmath)",
+    "atop": r"\genfrac{}{}{0pt}{}{...}{...} (amsmath)",
     "centerline": r"{\centering ...}",
 }
 # eqnarray spaces its relation symbols inconsistently and lets equation numbers overprint
@@ -352,6 +354,12 @@ OBSOLETE_PACKAGES = {
     # fixltx2e only issues a warning in current LaTeX releases, whose kernel includes its
     # fixes since 2015 (https://ctan.org/pkg/fixltx2e).
     "fixltx2e": "remove it, since the LaTeX kernel includes its fixes",
+    # Additional l2tabu obsolete packages.
+    "doublespace": "use setspace",
+    "mathptm": "use newtxtext and newtxmath, or mathptmx",
+    "palatino": "use newpxtext and newpxmath, or mathpazo",
+    "ae": r"use lmodern and \usepackage[T1]{fontenc}",
+    "t1enc": r"use \usepackage[T1]{fontenc}",
 }
 # Packages that detect their output driver themselves, so a driver option only ties the
 # document to one engine (grfguide and the hyperref manual on CTAN).

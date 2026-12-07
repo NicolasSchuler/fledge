@@ -301,6 +301,7 @@ class SubmissionTests(ProjectTestCase):
             "scan_identity_hints": SubmissionOptions(scan_identity_hints=True),
             "scan_secrets": SubmissionOptions(scan_secrets=True),
             "scan_private_comments": SubmissionOptions(scan_private_comments=True),
+            "scan_dead_regions": SubmissionOptions(scan_dead_regions=True),
             "check_shell_escape": SubmissionOptions(check_shell_escape=True),
             "filename_max_length": SubmissionOptions(filename_max_length=1),
             "filename_allowed_characters": SubmissionOptions(filename_allowed_characters="a"),

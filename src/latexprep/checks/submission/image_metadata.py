@@ -37,6 +37,7 @@ from typing import Final, NamedTuple
 
 from ...core.cancellation import cancellation_point
 from ...core.errors import PreparationError
+from ...core.extra_image_metadata import eps_metadata, svg_metadata, tiff_metadata, webp_metadata
 from ...core.file_safety import read_regular_file
 from ...core.file_scan import inventory_files
 from ...core.finding_text import check_status, plural
@@ -59,10 +60,12 @@ from ...core.redaction import redact_secrets
 from ...tex.analysed_source import AnalysedSource, reuse_or_analyse
 from ...tex.expanded_document import reachable_sources
 
-_SCANNED_IMAGE_SUFFIXES: Final = frozenset({".png", ".jpg", ".jpeg"})
+_SCANNED_IMAGE_SUFFIXES: Final = frozenset(
+    {".png", ".jpg", ".jpeg", ".svg", ".eps", ".tif", ".tiff", ".webp"}
+)
 _FIGURE_SUFFIXES: Final = _SCANNED_IMAGE_SUFFIXES | {".pdf"}
 # Figure formats the scan does not read, named in the result so a pass is not over-read.
-_UNSCANNED_FIGURE_FORMATS: Final = "EPS, SVG, TIFF, GIF and WebP figures"
+_UNSCANNED_FIGURE_FORMATS: Final = "GIF and other unsupported figure formats"
 # The commands that include a figure or a PDF page; pdfTeX and LuaTeX embed a PDF target as
 # a form XObject.
 _FIGURE_COMMANDS: Final = frozenset({"includegraphics", "includepdf"})
@@ -237,6 +240,14 @@ class _ProjectScan:
             return png_metadata(data, self.limits)
         if suffix == ".pdf":
             return self._pdf_text(data)
+        if suffix == ".svg":
+            return svg_metadata(data, self.limits)
+        if suffix == ".eps":
+            return eps_metadata(data, self.limits)
+        if suffix in {".tif", ".tiff"}:
+            return tiff_metadata(data, self.limits)
+        if suffix == ".webp":
+            return webp_metadata(data, self.limits)
         return jpeg_metadata(data, self.limits)
 
     def _pdf_text(self, data: bytes) -> MetadataText:
@@ -280,6 +291,11 @@ class _ProjectScan:
             else:
                 self.match_output_limited = True
         kind = home_folder_path_kind(decoded) if self.find_home_paths else None
+        if kind is None and self.find_home_paths:
+            if channel.endswith("EXIF GPS"):
+                kind = "exif_gps"
+            elif channel.endswith("EXIF Thumbnail"):
+                kind = "exif_thumbnail"
         if kind is None:
             return
         if len(self.home_paths) < self.limits.max_matches:
