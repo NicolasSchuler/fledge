@@ -72,6 +72,38 @@ class PresetContentTests(unittest.TestCase):
                 self.assertIn("Venue-specific additions", text)
                 self.assertIn("Venue-specific top-level settings", text)
 
+    def _assert_camera_ready_preset(self) -> None:
+        final = load_settings(None, {}, preset="camera-ready")
+        self.assertTrue(final.pdf.forbid_type3_fonts and final.pdf.require_consistent_page_size)
+        self.assertTrue(final.pdf.forbid_forms)
+        self.assertEqual(final.missing_optional_tools, "warn")
+        self.assertEqual(final.manuscript_checks.required_metadata, ("title", "author"))
+        self.assertTrue(final.manuscript_checks.require_float_references)
+        self.assertFalse(final.manuscript_checks.check_float_reference_order)
+        self.assertEqual(final.checks.advisory, ("MAN012", "MAN014", "MAN017"))
+        self.assertTrue(final.manuscript_checks.forbid_line_numbers)
+        self.assertTrue(final.manuscript_checks.forbid_output_drivers)
+        self.assertTrue(final.manuscript_checks.check_template_boilerplate)
+        self.assertTrue(final.manuscript_checks.check_revision_colors)
+        self.assertTrue(final.submission_checks.scan_dead_regions)
+        self.assertTrue(final.bibliography_checks.check_tex_escapes)
+        self.assertTrue(final.bibliography_checks.check_author_syntax)
+        self.assertTrue(final.bibliography_checks.check_identifiers)
+        self.assertTrue(final.bibliography_checks.check_field_hygiene)
+        self.assertTrue(final.bibliography_checks.check_bibtex_ordering)
+        self.assertTrue(final.build_checks.check_local_package_shadows)
+        self.assertTrue(final.pdf_checks.require_embedded_figure_fonts)
+        self.assertTrue(final.pdf_checks.forbid_type3_figure_fonts)
+        self.assertTrue(final.pdf_checks.forbidden_annotation_types)
+        self.assertTrue(final.pdf_checks.forbidden_action_types)
+        self.assertTrue(final.pdf_checks.check_link_destinations)
+        self.assertTrue(final.pdf_checks.forbid_link_borders)
+        self.assertTrue(final.pdf_checks.check_pdf_structure_integrity)
+        self.assertTrue(final.pdf_checks.detect_invisible_text)
+        self.assertIsNone(final.included_figure_artwork.required_color_space)
+        self.assertIsNone(final.rendered_pdf_artwork.required_color_space)
+        self.assertIsNone(final.build_checks.expected_texlive_year)
+
     def test_presets_enable_their_documented_generic_checks(self):
         arxiv = load_settings(None, {}, preset="arxiv")
         self.assertTrue(arxiv.pdf.require_embedded_fonts)
@@ -99,16 +131,7 @@ class PresetContentTests(unittest.TestCase):
         self.assertEqual(review.source_transforms.comment_policy, "retain")
         self.assertFalse(review.manuscript_checks.require_line_numbers)
         self.assertFalse(review.bbl_checks.require_bbl)
-        final = load_settings(None, {}, preset="camera-ready")
-        self.assertTrue(final.pdf.forbid_type3_fonts and final.pdf.require_consistent_page_size)
-        self.assertEqual(final.manuscript_checks.required_metadata, ("title", "author"))
-        self.assertTrue(final.manuscript_checks.require_float_references)
-        self.assertFalse(final.manuscript_checks.check_float_reference_order)
-        self.assertEqual(final.checks.advisory, ("MAN012", "MAN014"))
-        self.assertFalse(final.manuscript_checks.forbid_line_numbers)
-        self.assertIsNone(final.included_figure_artwork.required_color_space)
-        self.assertIsNone(final.rendered_pdf_artwork.required_color_space)
-        self.assertIsNone(final.build_checks.expected_texlive_year)
+        self._assert_camera_ready_preset()
 
     def test_venue_value_placeholders_are_commented_out_with_their_codes(self):
         expected = {
@@ -120,7 +143,7 @@ class PresetContentTests(unittest.TestCase):
                 "MAN015",
             ),
             "camera-ready": (
-                "# forbid_line_numbers = true",
+                "forbid_line_numbers = true",
                 "MAN017",
                 "# check_float_reference_order = true",
                 "MAN015",
@@ -258,6 +281,41 @@ class PresetPrecedenceTests(ProjectTestCase):
                 result = CliRunner().invoke(cli, [command, str(self.root), "--preset", "nope"])
                 self.assertEqual(result.exit_code, 64, result.output)
                 self.assertIn("'anonymous-review', 'arxiv', 'camera-ready'", result.output)
+
+    def test_repeatable_presets_layer_left_to_right_beneath_config(self):
+        composed = load_settings(None, {}, preset=("camera-ready", "arxiv"))
+        # Kept from camera-ready:
+        self.assertTrue(composed.pdf.forbid_type3_fonts)
+        self.assertEqual(composed.missing_optional_tools, "warn")
+        # Added/overridden by arxiv:
+        self.assertTrue(composed.submission_checks.scan_private_comments)
+        self.assertEqual(composed.bbl_checks.venue_engines, ("pdflatex", "xelatex"))
+        # CLI repeatable --preset records both names and layers both presets.
+        project = self.root / "paper-composed"
+        project.mkdir()
+        (project / "main.tex").write_text(
+            "\\documentclass{article}\n\\title{A Paper}\n\\author{Ada}\n"
+            "\\begin{document}\nHello. % TODO note\n\\end{document}\n"
+        )
+        result = CliRunner().invoke(
+            cli,
+            [
+                "inspect",
+                str(project),
+                "--preset",
+                "camera-ready",
+                "--preset",
+                "arxiv",
+                "--isolated",
+                "--json",
+                "--quiet",
+            ],
+        )
+        self.assertEqual(result.exit_code, 1, result.output)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["execution"]["preset"], "camera-ready,arxiv")
+        self.assertTrue(report["settings"]["forbid_type3_fonts"])
+        self.assertTrue(report["settings"]["submission_checks"]["scan_private_comments"])
 
 
 if __name__ == "__main__":

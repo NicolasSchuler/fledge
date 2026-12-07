@@ -43,7 +43,7 @@ The top-level package marker: version metadata, silent library logger and lazy p
 
 ## Core domain, options and rules
 
-Pure domain vocabulary, findings, reports, validated settings and option schemas, rule catalogues, limits, safety helpers and binary media readers. Imports only itself and the package root. (72 modules)
+Pure domain vocabulary, findings, reports, validated settings and option schemas, rule catalogues, limits, safety helpers and binary media readers. Imports only itself and the package root. (73 modules)
 
 | Module | Responsibility |
 | --- | --- |
@@ -54,6 +54,7 @@ Pure domain vocabulary, findings, reports, validated settings and option schemas
 | `core.documentation_links` | Where the hosted documentation lives, for messages that send a researcher to it |
 | `core.errors` | Expected failures that carry an actionable message, and the kinds callers tell apart |
 | `core.execution_records` | Typed records of the `Report.execution` entries that jobs write and renderers show |
+| `core.extra_image_metadata` | Native Python metadata decoders for SVG, EPS, TIFF, WebP, EXIF GPS/thumbnails and PNG/JPEG stripping |
 | `core.file_safety` | Safe file reads and writes shared by the build and output paths |
 | `core.file_scan` | Bounded scans of supplied project files: an inventory and a byte budget for reading them |
 | `core.finding_text` | Wording and bookkeeping shared by the checks that build findings |
@@ -138,7 +139,7 @@ Project discovery, bounded snapshot import, ZIP validation, reproducible archive
 
 ## TeX and BibTeX source analysis
 
-Bounded TeX and BibTeX lexers, literal source graph, expanded document view, citation graph, literal metadata readers and shared `.bib` readers. Depends only on `core` (isolated from `workspace` and `runtime`). (30 modules)
+Bounded TeX and BibTeX lexers, literal source graph, expanded document view, citation graph, literal metadata readers and shared `.bib` readers. Depends only on `core` (isolated from `workspace` and `runtime`). (31 modules)
 
 | Module | Responsibility |
 | --- | --- |
@@ -152,6 +153,7 @@ Bounded TeX and BibTeX lexers, literal source graph, expanded document view, cit
 | `tex.bibtex_syntax` | Bounded BibTeX syntax reader shared by bibliography checks, transformations and lookups |
 | `tex.citation_graph` | Literal citations, bibliography declarations and styles of one selected manuscript |
 | `tex.comment_markers` | Words that mark unfinished work or a private note in manuscript text and comments |
+| `tex.dead_regions` | Locate dead TeX regions (`\begin{comment}`, `\iffalse...\fi`, trailing text) for scanning and stripping |
 | `tex.expanded_document` | The selected literal source graph read as one expanded document |
 | `tex.inline_suppressions` | Suggestions silenced in the sources by a `% fledge: ignore CODE` comment |
 | `tex.literal_metadata` | Literal manuscript metadata and `\DocumentMetadata` extraction from expanded TeX |
@@ -219,7 +221,7 @@ Isolated `latexmk` builds, engine selection, Biber and LuaLaTeX font-cache prepa
 
 ## Isolated check slices
 
-Eight horizontally isolated check slices (`bibliography`, `manuscript`, `pdf`, `submission`, `online`, `style`, `chktex`, `build`). No slice may import from any sibling check slice, and `_private` modules are confined to their own subpackage. (81 modules)
+Eight horizontally isolated check slices (`bibliography`, `manuscript`, `pdf`, `submission`, `online`, `style`, `chktex`, `build`). No slice may import from any sibling check slice, and `_private` modules are confined to their own subpackage. (92 modules)
 
 | Module | Responsibility |
 | --- | --- |
@@ -227,7 +229,9 @@ Eight horizontally isolated check slices (`bibliography`, `manuscript`, `pdf`, `
 | `checks.bibliography.__init__` | Bibliography integrity, citation matching, duplicate and style checks |
 | `checks.bibliography._duplicates` | Search for entries that probably describe the same work |
 | `checks.bibliography._field_checks` | Checks of the fields inside each bibliography entry |
+| `checks.bibliography._hygiene` | Deterministic `.bib` hygiene checks: TeX escapes, authors, ISBN/ISSN, fields and BibTeX ordering |
 | `checks.bibliography._results` | How the offline bibliography checks word and order their findings |
+| `checks.bibliography.biber_datamodel` | Opt-in sandboxed `biber --tool --validate-datamodel` checks (`BIB119`) |
 | `checks.bibliography.checks` | Offline citation coverage and field checks over a manuscript's declared bibliography |
 | `checks.bibliography.index` | The entries of a set of .bib documents: their keys, aliases, relationships and reach |
 | `checks.bibliography.integrity` | Offline integrity checks of the .bib files themselves |
@@ -242,6 +246,7 @@ Eight horizontally isolated check slices (`bibliography`, `manuscript`, `pdf`, `
 | `checks.manuscript.__init__` | Manuscript structure, constraint, metadata, float and author-record checks |
 | `checks.manuscript._abstract_checks` | Citations and uppercase abbreviations in the abstract (`MAN003`, `MAN004`) |
 | `checks.manuscript._built_names` | The names that a definition builds at run time instead of writing them out |
+| `checks.manuscript._camera_ready_checks` | Camera-ready manuscript policies: boilerplate (`MAN020`), revision colors (`MAN021`), commands (`MAN022`) |
 | `checks.manuscript._float_checks` | Captions, labels, references and descriptions of figures and tables (`MAN011` to `MAN016`) |
 | `checks.manuscript._float_parts` | The spans inside a float whose captions and labels are not the float's own |
 | `checks.manuscript._float_references` | The references to figures and tables, and the text a float check could not read |
@@ -255,6 +260,7 @@ Eight horizontally isolated check slices (`bibliography`, `manuscript`, `pdf`, `
 | `checks.manuscript.policy_kernel` | What every opt-in manuscript policy shares: the reading, the outcome and the finding |
 | `checks.manuscript.scan` | Literal declarations collected from the selected source graph, and the counts made of them |
 | `checks.manuscript.structure_checks` | Opt-in, publisher-neutral checks of literal manuscript structures |
+| `checks.manuscript.word_count` | Opt-in sandboxed TeXcount manuscript word-count checks (`MAN023`) |
 | `checks.online.__init__` | Opt-in online citation, URL and Crossref verification checks |
 | `checks.online.checks` | Explicit, bounded online reference checks; no rewriting or implicit networking |
 | `checks.online.comparison` | Comparing a bibliography entry with the Crossref record of its DOI |
@@ -264,12 +270,17 @@ Eight horizontally isolated check slices (`bibliography`, `manuscript`, `pdf`, `
 | `checks.online.http_wire` | The HTTP/1.1 bytes of one request and its bounded response |
 | `checks.online.inputs` | What an online check may send: bibliography entries and source links, bounded |
 | `checks.online.pinned_dns` | Resolving a host name to public addresses without letting a slow resolver stall a job |
+| `checks.online.providers` | Multi-provider remote metadata adapters (DBLP, OpenAlex, DataCite) and DOI-less citation grounding |
 | `checks.online.public_url` | Which URLs and network addresses an online check may request, and how they are shown |
 | `checks.pdf.__init__` | Built-PDF inventory, geometry, artwork, structure and visual comparison checks |
 | `checks.pdf._artwork_drawings` | Artwork findings measured from the MuPDF trace of painted drawings |
 | `checks.pdf._artwork_rendered` | Rendered-pixel artwork measurements: figure whitespace, edge ink, previews and contrast |
 | `checks.pdf._artwork_trace` | MuPDF trace geometry: painted drawings with their placement, extent and active clip |
+| `checks.pdf._inventory_policies` | Additional Poppler-inventory policies over metadata, fonts, extracted text and images |
+| `checks.pdf._object_policies` | Bookmarks, transparency, OCGs, signatures, link integrity/borders, qpdf --check and XMP sync |
+| `checks.pdf._print_and_conformance` | Optional veraPDF conformance, Ghostscript ink coverage/color pages, rich-black text and overprint |
 | `checks.pdf._printer_marks` | Printer-mark candidates: short crop and registration strokes outside a trim region |
+| `checks.pdf._rendered_margin_checks` | Rendered full-page margin-bleed detection with optional header/footer band exemptions |
 | `checks.pdf._structure_tree` | The tagged structure tree of a PDF, read from qpdf's object data |
 | `checks.pdf._type3_glyphs` | Type 3 glyph programs: do declared glyphs paint images, vector shapes, or both? |
 | `checks.pdf.artwork` | Opt-in advisory artwork measurements of one PDF, composed from the artwork modules |
@@ -288,26 +299,32 @@ Eight horizontally isolated check slices (`bibliography`, `manuscript`, `pdf`, `
 | `checks.pdf.tool_output` | Parsers for the text and XML that Poppler and MuPDF print about a PDF |
 | `checks.pdf.tools` | Running PDF tools: argument builders, frozen inputs, sessions and measurements |
 | `checks.style.__init__` | Opt-in LaTeX style suggestions for obsolete macros, references and typography |
+| `checks.style.editorial` | Editorial polish style suggestions (`STY204`, `STY308`-`STY315`) |
 | `checks.style.obsolete` | Obsolete packages, package options and commands (`STY101`, `STY102`) |
+| `checks.style.prose_lint` | Opt-in sandboxed `typos`, `vale`, or `harper-cli` prose linting over `StyleContext.prose` (`STY402`) |
 | `checks.style.references` | Cross-reference suggestions: unused labels, doubled names, `\ref` to equations (`STY2xx`) |
 | `checks.style.suggestions` | Optional style suggestions about the manuscript sources: the `STY` family |
 | `checks.style.support` | What the style suggestions share: the prose view of a document and the finding per occurrence |
 | `checks.style.typography` | Typography suggestions over the prose of the document body (`STY301` to `STY307`) |
 | `checks.submission.__init__` | Submission bundle, privacy, readiness, BBL and figure metadata checks |
+| `checks.submission._dead_regions` | Dead-region privacy scan over `\begin{comment}`, `\iffalse...\fi` and trailing text (`PRV008`) |
 | `checks.submission._definitions` | The definitions of a project that may change what a submission field says |
 | `checks.submission._scan_findings` | Findings for the matches of a submission scan, and the wording they share |
+| `checks.submission._source_hygiene` | Package conflicts, distorted graphics, unnumbered labels, tabular footnotes and invisible Unicode |
 | `checks.submission.bbl_checks` | Shipped generated bibliography (.bbl): presence, citation coverage and biblatex format |
 | `checks.submission.bundle_checks` | Bounded, local submission-policy checks; never edit sources or execute TeX |
 | `checks.submission.content_scan` | The single pass over every supplied file that finds identity terms, secrets and notes |
+| `checks.submission.cross_doc_and_arxiv` | Cross-document `xr`/`xr-hyper` checks (`TEX021`) and arXiv `00README` validation/emission (`PKG009`) |
 | `checks.submission.figure_color_space` | The colour space of raster figures against the family a venue requires (`PDF313`) |
 | `checks.submission.generated_file_checks` | Shipped generated index, glossary and nomenclature files, and lists a build never got |
 | `checks.submission.image_metadata` | Bounded scan of figure metadata for identity terms and home-folder paths |
+| `checks.submission.metadata_compare` | Compare extracted manuscript submission fields against a portal metadata JSON file |
 | `checks.submission.readiness_checks` | Cheap, deterministic submission-readiness checks over the literal source graph |
 | `checks.submission.submission_text` | Bounded, source-only submission fields; unresolved content remains visible |
 
 ## Copy-only transformations
 
-Copy-only source, bibliography, metadata, flat-layout and cleanup transformations over staged project copies. (9 modules)
+Copy-only source, bibliography, metadata, flat-layout and cleanup transformations over staged project copies. (10 modules)
 
 | Module | Responsibility |
 | --- | --- |
@@ -316,6 +333,7 @@ Copy-only source, bibliography, metadata, flat-layout and cleanup transformation
 | `transforms._keys` | Operations of a bibliography proposal that depend on the manuscript's citations |
 | `transforms._proposal` | What a bibliography proposal is, and the helpers that its operations share |
 | `transforms.bibliography_transform` | Explicit, atomic bibliography proposals for a supported literal source graph |
+| `transforms.figure_optimization` | Copy-only figure optimization, SVG export and TikZ externalization in staging copies |
 | `transforms.flat_layout` | Planning a flat layout: every shipped file at the top level, references rewritten to match |
 | `transforms.metadata_source_edits` | Explicit literal metadata edits in copied TeX sources, and the final PDF recheck |
 | `transforms.project_cleanup` | Propose the debris of a staged project that a submission should not contain |
@@ -323,7 +341,7 @@ Copy-only source, bibliography, metadata, flat-layout and cleanup transformation
 
 ## Workflow orchestration
 
-Job lifecycle, task scheduler, multi-document runs, PDF pipeline, staging, verification, publication, settings loading, check/review policies and `doctor` diagnostics. Exposes a public package facade for `cli`. (26 modules)
+Job lifecycle, task scheduler, multi-document runs, PDF pipeline, staging, verification, publication, settings loading, check/review policies and `doctor` diagnostics. Exposes a public package facade for `cli`. (27 modules)
 
 | Module | Responsibility |
 | --- | --- |
@@ -341,6 +359,7 @@ Job lifecycle, task scheduler, multi-document runs, PDF pipeline, staging, verif
 | `workflow.job_runner` | Application workflow entry point. Interfaces submit jobs; the job owns mutations and release |
 | `workflow.main_selection` | Choosing the main file of a project: the configured one, else the only candidate root |
 | `workflow.multi_document` | Several explicitly selected documents of one project, each checked and packaged independently |
+| `workflow.optional_tool_tasks` | Optional external source-analysis tool tasks (`chktex`, `biber`, `texcount`, prose linters) |
 | `workflow.package_inputs` | Select project inputs for one observed build, without modifying the source tree |
 | `workflow.package_inventory` | Reconcile selection evidence with observed package files and existing ZIP sizes |
 | `workflow.package_verification` | The last steps of preparation: archive the sources, rebuild from the ZIP, run final checks |
@@ -356,7 +375,7 @@ Job lifecycle, task scheduler, multi-document runs, PDF pipeline, staging, verif
 
 ## Command line and report renderers
 
-The `fledge` CLI entry points, exit codes, option helpers, terminal/compact/HTML/CI renderers, diagnostic bundles and logging. The only layer that may import `click` or `rich`, calling `workflow` solely through its public facade. (27 modules)
+The `fledge` CLI entry points, exit codes, option helpers, terminal/compact/HTML/CI renderers, diagnostic bundles and logging. The only layer that may import `click` or `rich`, calling `workflow` solely through its public facade. (28 modules)
 
 | Module | Responsibility |
 | --- | --- |
@@ -366,6 +385,7 @@ The `fledge` CLI entry points, exit codes, option helpers, terminal/compact/HTML
 | `cli._regions` | SVG diagrams of the page regions a PDF finding reports, for the HTML report |
 | `cli._text` | Escaping of report values for the HTML renderers |
 | `cli.app` | The `fledge` command line: commands, options, settings layering and exit codes |
+| `cli.bib_edits_export` | Export reviewable `[[bibliography_transform.field_edits]]` TOML drafts from online findings |
 | `cli.ci_annotations` | GitHub Actions workflow annotations for a report, one escaped command per line |
 | `cli.cli_completion` | Shell completion of check codes and main files for the `fledge` command line |
 | `cli.cli_inputs` | Common command-line mistakes, turned into what was meant or into a clear usage error |

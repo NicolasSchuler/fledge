@@ -24,13 +24,11 @@ direct. No Fledge result guarantees that a venue will accept a submission.
 - **No unsandboxed fallback exists.** If the sandbox cannot start, for example
   inside another sandbox or under a restrictive host policy, builds cannot run
   and the run ends with exit code 4.
-- **Optional `qpdf` and MuPDF checks are mostly tested against recorded tool
-  output.** The weekly live tests on macOS and Linux install both tools and run
-  four of their checks against them: the catalog language (`PDF209`), forbidden
-  annotations (`PDF210`), stroke width (`PDF213`) and color spaces (`PDF214`).
-  The other checks that read `qpdf` or MuPDF output, such as the tagged-structure
-  and artwork checks, are not tested against the live tools. If either tool is
-  missing, its checks are reported as incomplete.
+- **Optional `qpdf`, MuPDF, Ghostscript, TeXcount and Biber checks** are covered
+  by both recorded-output unit tests and live sandbox integration tests on macOS
+  and Linux (`tests/live/test_integration_pdf_tools.py`). Optional tools that are
+  not installed on a host (such as `verapdf` or `vale`) remain mock-tested and
+  behave according to `missing_optional_tools` (`fail`, `warn`, or `skip`).
 - **The chktex lint (`CHK001`) is only lightly tested on Linux.** It has run live
   under the macOS sandbox; its Bubblewrap configuration on Linux has not yet been
   confirmed in a live run. See [lint with chktex](chktex.md).
@@ -113,24 +111,28 @@ These questions need a person, even when a related check passes:
   lower one, down to 36 DPI, which the report names. Details below the resolution
   used and differences inside PDF internals can go unnoticed. Rendering stops at 300
   pages.
-- Figure metadata is reported, never removed. Fledge does not rewrite figure
-  files, and `suppress_included_pdf_information` (`TEX204`) keeps only the
-  information dictionary and file name of included PDFs out of the built PDF:
-  pdfLaTeX and LuaLaTeX still copy each included page's XMP and application data
-  (PieceInfo). Re-export a figure whose metadata must not be shared.
+- Figure metadata (PNG, JPEG, TIFF, WebP, SVG, EPS, EXIF GPS/thumbnails and
+  included PDFs) is reported by default and never removed from originals. During
+  `prepare`, opt-in `metadata_privacy.strip_image_metadata` (`PRV106`) performs
+  lossless metadata stripping on copied PNG/JPEG assets, and
+  `suppress_included_pdf_information` (`TEX204`) keeps included PDF
+  information dictionaries out of the built PDF (re-export PDF figures carrying
+  page-level XMP or `PieceInfo` data).
 - HTML captures at most eight affected page pairs and 12 MiB of PNG data.
   Visual previews explain recorded differences, not every page or PDF object.
 - Submission-text export supports literal declarations and common formatting.
   Custom macros, citations, references and complex math remain unresolved and
   require manual conversion; no TeX macro expansion is attempted.
-- Drawing checks handle a limited subset of PDF graphics; curves, complex clips,
-  masks, OCR and automatic figure segmentation are not covered.
+- Drawing checks compute exact cubic Bezier bounds and flag `0 w` device
+  hairlines; complex non-rectangular clips, transparency masks, OCR and automatic
+  figure segmentation are not covered.
 - Online checks depend on the services' current data. Their tests use simulated
   responses, so provider availability and coverage are not verified.
 
 ## Not yet implemented
 
-Image optimization, externalized-figure preparation, annotated PDF output,
-Windows isolation and a web interface. The
+Annotated PDF output, Windows isolation and a web interface. Opt-in copy-only
+figure optimization, SVG export and TikZ externalization (`PKG203`) are
+available under `[source_transforms]`. The
 [check backlog](check-backlog.md) separates partial implementations, missing
 validation and intentional exclusions in detail.

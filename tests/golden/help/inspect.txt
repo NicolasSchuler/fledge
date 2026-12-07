@@ -7,13 +7,15 @@ Common options:
                                   INPUT holds several documents.
   --preset [anonymous-review|arxiv|camera-ready]
                                   Apply an example preset beneath the settings file and command-line
-                                  options; a starting point, not a compliance certification (fledge
-                                  init --list).
+                                  options (repeatable, applied left to right); a starting point, not
+                                  a compliance certification (fledge init --list).
   --select CODE_OR_PREFIX         Run only these checks: a check code (TEX001), a code prefix (TEX,
                                   BIB1) or ALL, in any case. Repeatable; replaces checks.select from
                                   configuration.
   --ignore CODE_OR_PREFIX         Skip these checks; same syntax as --select. Repeatable; adds to
                                   checks.ignore from configuration.
+  --suggest                       Also run optional style, bibliography and build-log suggestions
+                                  (never changes the exit code).
   --online / --offline            Allow configured DOI/URL checks to send public queries; offline by
                                   default.
   --config PATH                   Use this TOML settings file instead of discovering project

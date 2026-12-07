@@ -8,8 +8,9 @@
 #
 # `fledge init --preset camera-ready` copies this file to fledge.toml for
 # editing. `--preset camera-ready` on any command that accepts it applies it as
-# the lowest layer: your settings file overrides it and command-line options
-# override both. Codes such as PDF104 are explained by `fledge rule PDF104`.
+# the lowest layer (and may be repeated to compose presets): your settings file
+# overrides it and command-line options override both. Codes such as PDF104 are
+# explained by `fledge rule PDF104`.
 
 # PDF001: page limit for the whole PDF, including references and appendices.
 # Copy the publisher's current rule; no limit is assumed.
@@ -20,29 +21,39 @@
 # expected_page_height_pt = 0
 require_consistent_page_size = true # PDF102: every page has the same size.
 
+# Optional external tools (qpdf, mutool, pdftohtml, gs, verapdf, etc.) warn when not
+# installed instead of failing the run; set "fail" (exit 4) or "skip" to override.
+missing_optional_tools = "warn"
+
 # TEX101/TEX102: the publisher's class and any required options, if specified.
 # expected_document_class = ""
 # required_class_options = []
-forbidden_class_options = ["draft"] # TEX102: draft mode replaces figures with boxes.
-forbidden_packages = ["showframe"] # TEX103: page-frame debugging overlay.
+forbidden_class_options = ["draft", "anonymous"] # TEX102: draft boxes or review anonymity.
+forbidden_packages = ["showframe", "draftwatermark"] # TEX103: draft/debug overlays.
 
-# Generic PDF production checks.
+# Generic PDF production checks (Poppler).
 require_embedded_fonts = true # PDF104: every font is embedded.
 forbid_type3_fonts = true # PDF105: no Type 3 fonts, often bitmap fonts from figures.
 forbid_encryption = true # PDF106: no password or permission restrictions.
+forbid_forms = true # PDF107: no interactive PDF form fields.
 forbid_javascript = true # PDF108: no document JavaScript.
 forbid_attachments = true # PDF109: no embedded files.
 # PDF103: minimum effective raster image resolution, if the publisher sets one.
 # min_image_dpi = 0
+# PDF110: require ToUnicode CMaps on every PDF font (enable when venue requires copyable text).
+# require_unicode_maps = true
+# PDF113: PDF compatibility version range, e.g. min_pdf_version = "1.4", max_pdf_version = "1.7".
+# min_pdf_version = ""
+# max_pdf_version = ""
 
 # Venue-specific top-level settings: add them here, above the first [table].
 
 [checks]
-# MAN012 and MAN014 are reported as warnings and never block: a teaser figure without a
-# label, an appendix figure the text does not cite, or a figure cited as a typed
-# "Fig. 2(b)" is common in published papers. Remove a code from this list to make its
-# check block.
-advisory = ["MAN012", "MAN014"]
+# MAN012, MAN014 and MAN017 are reported as warnings and never block: a teaser figure
+# without a label, an appendix figure the text does not cite, or a document with
+# non-literal constructs is common in published papers. Remove a code from this list to
+# make its check block.
+advisory = ["MAN012", "MAN014", "MAN017"]
 
 [manuscript_checks]
 required_metadata = ["title", "author"] # MAN008: literal title and author commands.
@@ -52,7 +63,7 @@ check_empty_sections = true # MAN006: headings without content (advisory).
 check_hardcoded_references = true # MAN007: "Figure 2" typed instead of a reference (advisory).
 require_float_captions = true # MAN011: every figure and table has a caption.
 require_float_labels = true # MAN012: every figure and table has a label (a warning).
-check_float_label_order = true # MAN013: labels follow captions.
+check_float_label_order = true # MAN013: labels follow captions (figures, tables, algorithms).
 require_float_references = true # MAN014: every labelled float is referenced (a warning).
 # MAN015: floats first referenced in source order. Off in this preset: an introduction
 # that previews a results figure, or appendix tables cited in another order, is common
@@ -60,16 +71,31 @@ require_float_references = true # MAN014: every labelled float is referenced (a 
 # check_float_reference_order = true
 # MAN010: statements the publisher requires, by heading.
 # required_declarations = ["Data Availability", "Competing Interests"]
-# MAN017: reject line numbers left over from the review version.
-# forbid_line_numbers = true
+forbid_line_numbers = true # MAN017: reject line numbers left over from review (a warning).
+forbid_output_drivers = true # MAN018: no fixed output drivers ([pdftex]/[dvips]) or psfig.
 # MAN019: \DocumentMetadata with the document language and tagging, for publishers that
 # require an accessible (tagged) PDF.
 # require_document_metadata = true
+check_template_boilerplate = true # MAN020: unfilled template/anonymization placeholders (advisory).
+check_revision_colors = true # MAN021: leftover rebuttal \textcolor/\color highlights (advisory).
+# MAN022: required TeX command names (without backslash), e.g. ["ccsdesc", "keywords"].
+# required_commands = []
+# MAN023: manuscript word limits via optional TeXcount.
+# manuscript_min_words = 0
+# manuscript_max_words = 0
+# MAN024: generic figure/table/float count caps.
+# max_figures = 0
+# max_tables = 0
+# max_floats = 0
+# STY402: optional prose typo/grammar linting via typos, vale, or harper-cli.
+# check_prose_typos = true
+# prose_linter = "typos"
 
 [submission_checks]
 scan_private_comments = true # PRV005: TODO and private notes inside TeX comments.
 scan_secrets = true # PRV004: credential-shaped tokens and private-key headers.
 check_shell_escape = true # PRV006: write18 and shell-escape constructs.
+scan_dead_regions = true # PRV008: private notes or secrets hidden in \begin{comment}/\iffalse.
 report_unused_assets = true # PKG106: files outside the selected dependency graph.
 # PKG105: compressed size of the final ZIP in bytes, if the publisher limits it.
 # max_archive_bytes = 0
@@ -78,14 +104,45 @@ report_unused_assets = true # PKG106: files outside the selected dependency grap
 doi_entry_types = ["article", "inproceedings"] # BIB104: DOIs where they exist (advisory).
 check_capitalization = true # BIB107: capitals in titles protected from the style (advisory).
 check_fuzzy_duplicates = true # BIB108: one work cited twice, such as preprint and article (advisory).
+check_tex_escapes = true # BIB114: unescaped &, %, #, _ in .bib fields and non-ASCII under BibTeX.
+check_author_syntax = true # BIB115: literal "et al.", ;/& separators, unbraced organizations.
+check_identifiers = true # BIB116: ISBN-10, ISBN-13, and ISSN check-digit validation.
+check_field_hygiene = true # BIB117: placeholder years, quoted months, single-hyphen pages, manager bloat.
+check_bibtex_ordering = true # BIB118: classic BibTeX crossref/@string order (skipped for biblatex).
+# BIB119: Biber --validate-datamodel check on selected .bib files.
+# validate_biber_datamodel = true
+# BIB120: maximum cited/included reference count.
+# max_references = 0
 
 [pdf_checks]
 # PDF206: PDF properties the publisher requires, typically set with hyperref. The Title is
 # what viewers and screen readers show instead of the file name.
 required_metadata = ["Title"]
 # required_metadata = ["Title", "Author"]
+# PDF212: embedded and outline fonts inside each included PDF figure.
+require_embedded_figure_fonts = true
+forbid_type3_figure_fonts = true
+# PDF210/PDF211/PDF221-PDF223/PDF226 (use optional qpdf/mutool; warn if absent):
+forbidden_annotation_types = ["Text", "FreeText", "Popup", "Highlight", "StrikeOut", "Underline", "Squiggly", "Stamp", "Ink", "FileAttachment", "RichMedia"]
+forbidden_action_types = ["JavaScript", "Launch", "SubmitForm", "ImportData", "Sound", "Movie"]
+check_link_destinations = true # PDF221: broken internal link destinations and local file:// URIs.
+forbid_link_borders = true # PDF222: visible default hyperref border boxes (advisory).
+check_pdf_structure_integrity = true # PDF223: qpdf --check structural verification.
+detect_invisible_text = true # PDF226: hidden/invisible/micro-font text candidates (advisory).
+# PDF406: ISO PDF/UA or PDF/A conformance via optional veraPDF ("ua2", "ua1", "2b", "4", etc.).
+# verapdf_profile = "ua2"
+# PDF227/PDF228: CMYK ink coverage limit and color page inventory via optional Ghostscript.
+# max_ink_coverage_pct = 300.0
+# report_color_pages = true
+# PDF229/PDF230: CMYK rich-black text and ExtGState overprint hazards.
+# forbid_rich_black_text = true
+# forbid_white_overprint = true
+# PDF231: stranded headings isolated at column/page bottoms (Poppler pdftohtml).
+# check_stranded_headings = true
 
 [build_checks]
+# BLD104: warn when a local .cls/.sty file shadows a system TeX Live copy.
+check_local_package_shadows = true
 # BLD105: TeX Live year the publisher compiles with; warns if yours differs.
 # expected_texlive_year = 0
 

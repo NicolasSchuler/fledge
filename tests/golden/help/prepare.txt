@@ -13,13 +13,15 @@ Common options:
                                   INPUT holds several documents.
   --preset [anonymous-review|arxiv|camera-ready]
                                   Apply an example preset beneath the settings file and command-line
-                                  options; a starting point, not a compliance certification (fledge
-                                  init --list).
+                                  options (repeatable, applied left to right); a starting point, not
+                                  a compliance certification (fledge init --list).
   --select CODE_OR_PREFIX         Run only these checks: a check code (TEX001), a code prefix (TEX,
                                   BIB1) or ALL, in any case. Repeatable; replaces checks.select from
                                   configuration.
   --ignore CODE_OR_PREFIX         Skip these checks; same syntax as --select. Repeatable; adds to
                                   checks.ignore from configuration.
+  --suggest                       Also run optional style, bibliography and build-log suggestions
+                                  (never changes the exit code).
   --engine [auto|pdflatex|xelatex|lualatex]
                                   TeX engine that builds the PDF; auto follows the engine comment in
                                   the main file, else uses pdflatex (default auto).
@@ -70,6 +72,9 @@ Advanced options:
   --bibliography-backend [auto|bibtex|biber]
                                   Bibliography tool: bibtex, biber, or auto to detect it from the
                                   sources (default auto).
+  --missing-optional-tools [fail|warn|skip]
+                                  How to treat checks whose optional tool (such as qpdf or mutool)
+                                  is missing: fail (exit 4), warn, or skip (default fail).
   --normalize-doi / --no-normalize-doi
                                   Normalize literal DOI prefixes.
   --cleanup / --no-cleanup        Remove known build debris from the copy before editing; files the
