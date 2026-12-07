@@ -81,6 +81,13 @@ def _tex_error(text: str) -> bool:
     return "error" in rest or "undefined control sequence" in rest
 
 
+def _undefined_reference(text: str) -> bool:
+    """Match LaTeX undefined-reference diagnostics without double-matching cleveref formats."""
+    if "cref reference format" in text:
+        return False
+    return _in_order("reference ", " undefined")(text) or "there were undefined references" in text
+
+
 def _obsolete_package(text: str) -> bool:
     """Return whether ``text`` is a class or package warning naming something obsolete."""
     warning = text.find(" warning: ")
@@ -108,13 +115,7 @@ LOG_RULES = (
         _either(_in_order("citation ", " undefined"), _contains("there were undefined citations")),
         "error",
     ),
-    LogRule(
-        "build.undefined_reference",
-        _either(
-            _in_order("reference ", " undefined"), _contains("there were undefined references")
-        ),
-        "error",
-    ),
+    LogRule("build.undefined_reference", _undefined_reference, "error"),
     LogRule(
         "build.duplicate_label",
         _either(_in_order("label ", " multiply defined"), _contains("multiply-defined labels")),
@@ -142,6 +143,61 @@ LOG_RULES = (
         "info",
     ),
     LogRule("build.obsolete_package", _obsolete_package, "info"),
+    LogRule(
+        "build.duplicate_destination",
+        _contains("destination with the same identifier"),
+        "warning",
+    ),
+    LogRule(
+        "build.included_pdf_version",
+        _in_order("pdf inclusion: found pdf version", "allowed"),
+        "warning",
+    ),
+    LogRule(
+        "build.undefined_cref_format",
+        _contains("cref reference format"),
+        "warning",
+    ),
+    LogRule(
+        "build.empty_bibliography",
+        _contains(
+            "empty `thebibliography' environment",
+            "empty 'thebibliography' environment",
+            "empty bibliography",
+        ),
+        "warning",
+    ),
+    LogRule(
+        "build.hyperref_draft_mode",
+        _contains("package hyperref warning: draft mode on"),
+        "warning",
+    ),
+    LogRule(
+        "build.amsmath_label_warning",
+        _contains(
+            "package amsmath error: multiple \\label's",
+            "package amsmath warning: multiple \\label's",
+            "package amsmath error: cannot use \\label here",
+            "package amsmath warning: cannot use \\label here",
+            "\\label cannot be used here",
+        ),
+        "warning",
+    ),
+    LogRule(
+        "build.lost_float",
+        _contains(
+            "latex error: float(s) lost",
+            "latex warning: float(s) lost",
+            "latex error: too many unprocessed floats",
+            "too many unprocessed floats",
+        ),
+        "warning",
+    ),
+    LogRule(
+        "build.multiple_page_groups",
+        _contains("multiple pdfs with page group included in a single page"),
+        "info",
+    ),
 )
 _TEX_ERROR_RULE = "build.tex_error"
 _RERUN_RULE = "build.rerun_required"
@@ -294,6 +350,15 @@ def _log_finding(
             source_line = int(location[2])
     if overflow := _OVERFLOW.search(message):
         details.update({"overflow_pt": float(overflow[1]), "direction": overflow[2]})
+    suggestion = explain_build_message(message) if rule.severity == "error" else None
+    if (
+        suggestion is None
+        and rule.rule == "build.overfull_box"
+        and any(marker in message.lower() for marker in ("http://", "https://", "www.", "doi.org"))
+    ):
+        suggestion = (
+            r"Load \usepackage{xurl} (before hyperref) so long URLs can break across lines."
+        )
     return Finding(
         rule.rule,
         message[:_MAX_MESSAGE_CHARS],
@@ -301,7 +366,7 @@ def _log_finding(
         path=source_path,
         line=source_line,
         details=details,
-        suggestion=explain_build_message(message) if rule.severity == "error" else None,
+        suggestion=suggestion,
     )
 
 

@@ -20,7 +20,7 @@ from typing import NamedTuple
 from ..checks.bibliography.index import LocatedEntry
 from ..core.cancellation import cancellation_point
 from ..core.findings import Status
-from ..core.options.bibliography_transform_options import FieldEdit
+from ..core.options.bibliography_transform_options import FieldEdit, is_manager_bloat_field
 from ..core.text_edits import TextEdit
 from ..tex.bibtex_layout import (
     EntrySpan,
@@ -123,12 +123,18 @@ def format_entries(documents: dict[str, BibDocument]) -> int:
     return replace_documents(documents, edits)
 
 
-def remove_selected_fields(documents: dict[str, BibDocument], names: tuple[str, ...]) -> int:
-    """Remove every field called one of ``names``.
+def remove_selected_fields(
+    documents: dict[str, BibDocument],
+    names: tuple[str, ...],
+    *,
+    strip_manager_fields: bool = False,
+) -> int:
+    """Remove every field called one of ``names`` (and manager bloat fields if requested).
 
     Args:
         documents: The parsed documents by relative path; a changed one is replaced.
         names: The names of the fields to remove.
+        strip_manager_fields: Whether to also remove reference-manager bloat fields.
 
     Returns:
         The number of fields removed.
@@ -142,7 +148,9 @@ def remove_selected_fields(documents: dict[str, BibDocument], names: tuple[str, 
     for document in documents.values():
         for entry in document.entries:
             for item in entry_layout(document, entry).fields:
-                if item.field.name in names:
+                if item.field.name in names or (
+                    strip_manager_fields and is_manager_bloat_field(item.field.name)
+                ):
                     edits[document.path].append(field_removal(document, item))
                     count += 1
     replace_documents(documents, edits)

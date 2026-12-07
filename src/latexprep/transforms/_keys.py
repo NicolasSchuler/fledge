@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import replace
 from graphlib import CycleError, TopologicalSorter
 from typing import NamedTuple
@@ -439,8 +439,15 @@ def prune_unreachable(
     graph: CitationGraph,
     documents: dict[str, BibDocument],
     mapping: dict[str, str],
+    *,
+    observed_citations: Collection[str] | None = None,
+    observed_nocite_all: bool = False,
 ) -> int:
     r"""Remove the entries that no citation, ``\nocite{*}`` or relationship reaches.
+
+    When ``observed_citations`` is supplied from a clean post-build ``.aux`` / ``.bcf``
+    control file, those TeX-expanded citation keys are used directly so custom citation
+    macros do not block safe pruning.
 
     Args:
         inspection: The source graph of the manuscript.
@@ -448,6 +455,8 @@ def prune_unreachable(
         documents: The parsed .bib documents by relative path; the changed ones are
             replaced.
         mapping: The key changes already applied; citations are resolved after it.
+        observed_citations: TeX-expanded citation keys observed in fresh build control files.
+        observed_nocite_all: Whether fresh build control files recorded ``\nocite{*}``.
 
     Returns:
         The number of entries removed.
@@ -456,13 +465,42 @@ def prune_unreachable(
         ProposalBlocked: A key use is not literal and resolved, or an entry cannot be
             removed safely.
     """
-    remapped = replace(
-        graph,
-        citations=[
-            Citation(mapping.get(citation.key, citation.key), citation.path, citation.line)
-            for citation in graph.citations
-        ],
-    )
+    if observed_citations is not None or observed_nocite_all:
+        observed_list = [
+            Citation(mapping.get(key, key), graph.main or "", 0)
+            for key in sorted(set(observed_citations or ()))
+        ]
+        # Combine literal and build-observed keys while clearing only citation-expansion gaps;
+        # keep bibliography-resource and print-filter uncertainties intact.
+        seen_keys = {c.key for c in observed_list}
+        for citation in graph.citations:
+            mapped = mapping.get(citation.key, citation.key)
+            if mapped not in seen_keys:
+                observed_list.append(Citation(mapped, citation.path, citation.line))
+                seen_keys.add(mapped)
+        retained_uncertainties = [
+            item
+            for item in graph.uncertainties
+            if any(
+                token in item.message.lower()
+                for token in ("resource", "bibliography", "print filter", "could not be read")
+            )
+        ]
+        remapped = replace(
+            graph,
+            citations=observed_list,
+            nocite_all=graph.nocite_all or observed_nocite_all,
+            uncertainties=retained_uncertainties,
+            unused_uncertainties=list(graph.unused_uncertainties),
+        )
+    else:
+        remapped = replace(
+            graph,
+            citations=[
+                Citation(mapping.get(citation.key, citation.key), citation.path, citation.line)
+                for citation in graph.citations
+            ],
+        )
     index = require_literal_graph(inspection, remapped, documents)
     keep = index.reachable(remapped)
     edits: dict[str, list[TextEdit]] = defaultdict(list)

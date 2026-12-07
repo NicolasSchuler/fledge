@@ -15,7 +15,7 @@ it never guesses work identity or combines metadata.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -128,6 +128,8 @@ class _ProposalState:
     originals: dict[str, str]
     mapping: dict[str, str] = field(default_factory=dict)
     sources: dict[str, str] = field(default_factory=dict)
+    observed_citations: Collection[str] | None = None
+    observed_nocite_all: bool = False
 
 
 def _open_proposal(
@@ -136,6 +138,8 @@ def _open_proposal(
     options: BibliographyTransformOptions,
     *,
     installed: InstalledInputs | None = None,
+    observed_citations: Collection[str] | None = None,
+    observed_nocite_all: bool = False,
 ) -> _ProposalState:
     """Select the manuscript and read its resources, or block with the reason.
 
@@ -144,6 +148,8 @@ def _open_proposal(
         main: The main source to select, if given.
         options: The selected operations and their requests.
         installed: What the TeX installation said about bare input names, or ``None``.
+        observed_citations: TeX-expanded citation keys from fresh build controls, if available.
+        observed_nocite_all: Whether fresh build controls recorded nocite-all (``*``).
 
     Returns:
         The state before any operation runs.
@@ -165,7 +171,15 @@ def _open_proposal(
         )
     documents = _read_documents(root, graph.resources)
     originals = {path: document.file_text for path, document in documents.items()}
-    return _ProposalState(inspection, graph, documents, options, originals)
+    return _ProposalState(
+        inspection,
+        graph,
+        documents,
+        options,
+        originals,
+        observed_citations=observed_citations,
+        observed_nocite_all=observed_nocite_all,
+    )
 
 
 def _apply_field_edits(state: _ProposalState) -> str:
@@ -175,8 +189,12 @@ def _apply_field_edits(state: _ProposalState) -> str:
 
 
 def _apply_field_removal(state: _ProposalState) -> str:
-    """Remove the selected fields and describe the result."""
-    count = remove_selected_fields(state.documents, state.options.remove_fields)
+    """Remove selected (and optional manager bloat) fields and describe the result."""
+    count = remove_selected_fields(
+        state.documents,
+        state.options.remove_fields,
+        strip_manager_fields=state.options.strip_manager_fields,
+    )
     return f"Proposed removal of {count} explicitly selected field(s)."
 
 
@@ -195,7 +213,14 @@ def _apply_key_mapping(state: _ProposalState) -> str:
 
 def _apply_pruning(state: _ProposalState) -> str:
     """Remove the entries that no mapped citation reaches and describe the result."""
-    count = prune_unreachable(state.inspection, state.graph, state.documents, state.mapping)
+    count = prune_unreachable(
+        state.inspection,
+        state.graph,
+        state.documents,
+        state.mapping,
+        observed_citations=state.observed_citations,
+        observed_nocite_all=state.observed_nocite_all,
+    )
     return (
         f"Proposed removal of {count} unreachable entry/entries; "
         "nocite, relationships and all string declarations are retained."
@@ -289,26 +314,39 @@ def _assemble(state: _ProposalState, findings: list[Finding]) -> BibliographyPro
     )
 
 
+def _operation_selected(options: BibliographyTransformOptions, operation: str) -> bool:
+    """Return whether ``operation`` is selected by ``options``."""
+    if operation == "remove_fields":
+        return bool(options.remove_fields or options.strip_manager_fields)
+    return bool(getattr(options, operation))
+
+
 def plan_bibliography(
     root: Path,
     main: str | None = None,
     options: BibliographyTransformOptions = _DEFAULT_OPTIONS,
     *,
     installed: InstalledInputs | None = None,
+    observed_citations: Collection[str] | None = None,
+    observed_nocite_all: bool = False,
 ) -> BibliographyProposal:
-    """Return an all-or-nothing proposal for declared resources and literal uses.
+    r"""Return an all-or-nothing proposal for declared resources and literal uses.
 
     Only selected resources are considered. All-root transformations, dynamic
     citation execution, filtered bibliographies and inline-key rewrites are not
-    supported. Callers apply returned bytes only to their isolated working copy.
-    A failure before any step runs, such as graph selection or reading, is reported
-    under the first requested operation.
+    supported (except that ``observed_citations`` from fresh build control files can
+    supply TeX-expanded citation keys for safe ``cited_only`` pruning). Callers apply
+    returned bytes only to their isolated working copy. A failure before any step runs,
+    such as graph selection or reading, is reported under the first requested operation.
 
     Args:
         root: The project directory.
         main: The main source to select, if given.
         options: The selected operations and their requests.
         installed: What the TeX installation said about bare input names, or ``None``.
+        observed_citations: TeX-expanded citation keys from fresh build ``.aux`` / ``.bcf``
+            control files, when available.
+        observed_nocite_all: Whether fresh build control files recorded ``\\nocite{*}``.
 
     Returns:
         The changed files, a diff for each and one passed finding per selected
@@ -318,17 +356,24 @@ def plan_bibliography(
     Raises:
         PreparationError: An operation is selected and ``root`` is not a directory.
     """
-    requested = [operation for operation in _CATALOGUE_ORDER if getattr(options, operation)]
+    requested = [op for op in _CATALOGUE_ORDER if _operation_selected(options, op)]
     if not requested:
         return BibliographyProposal({}, [], [])
     require_directory(root, "Bibliography input")
     try:
-        state = _open_proposal(root, main, options, installed=installed)
+        state = _open_proposal(
+            root,
+            main,
+            options,
+            installed=installed,
+            observed_citations=observed_citations,
+            observed_nocite_all=observed_nocite_all,
+        )
     except ProposalBlocked as error:
         return _refusal(requested[0], error)
     findings: list[Finding] = []
     for operation, step in _STEPS:
-        if not getattr(options, operation):
+        if not _operation_selected(options, operation):
             continue
         try:
             findings.append(_passed(operation, step(state)))

@@ -14,7 +14,8 @@ edits. The checks of the .bib files alone are in ``bibliography_integrity``.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Collection
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from ...core.cancellation import cancellation_point
@@ -32,6 +33,7 @@ from ...tex.bibtex_syntax import (
     ParsedBibFiles,
 )
 from ...tex.citation_graph import (
+    Citation,
     CitationGraph,
     Uncertainty,
     bounded_uncertainties,
@@ -43,6 +45,7 @@ from ...tex.source_graph import UNPARSED_SOURCE_RULES, SourceGraph
 from ...tex.tex_commands import ROOT_SUFFIXES
 from ._duplicates import find_fuzzy_duplicates
 from ._field_checks import check_entry_fields
+from ._hygiene import check_hygiene_fields
 from ._results import (
     SELECTION_UNAVAILABLE,
     ReportScope,
@@ -182,14 +185,40 @@ def _uncited_entries(
     results.summarize(spec, unused, len(references), uncertainties)
 
 
+def _with_observed_citations(
+    graph: CitationGraph,
+    observed_citations: Collection[str] | None,
+    *,
+    observed_nocite_all: bool,
+) -> CitationGraph:
+    """Enrich ``graph`` with TeX-expanded citations read from fresh ``.aux`` / ``.bcf`` files."""
+    if observed_citations is None and not observed_nocite_all:
+        return graph
+    known = {item.key for item in graph.citations}
+    extra = [
+        Citation(key, graph.main or "", 0)
+        for key in sorted(set(observed_citations or ()))
+        if key not in known
+    ]
+    return replace(
+        graph,
+        citations=[*graph.citations, *extra],
+        nocite_all=graph.nocite_all or observed_nocite_all,
+        unused_uncertainties=[],
+    )
+
+
 def _coverage(
     graphs: list[CitationGraph],
     references: list[LocatedEntry],
     uncertainties: list[Uncertainty],
     options: BibliographyOptions,
     results: ResultCollector,
+    *,
+    observed_citations: Collection[str] | None = None,
+    observed_nocite_all: bool = False,
 ) -> None:
-    """Run the citation coverage and uncited-entry checks that ``options`` enable.
+    r"""Run the citation coverage and uncited-entry checks that ``options`` enable.
 
     Keys resolve per root, against only the resources that root declares; the entries
     reached are united over every root.
@@ -200,30 +229,85 @@ def _coverage(
         uncertainties: The gaps that weaken coverage.
         options: Which checks run.
         results: The collector that receives the findings and summaries.
+        observed_citations: TeX-expanded citation keys from fresh build ``.aux`` / ``.bcf``
+            controls, when available.
+        observed_nocite_all: Whether fresh build controls recorded ``\nocite{*}``.
     """
     used: set[EntryId] = set()
     unused_uncertainties = list(uncertainties)
+    has_observed = observed_citations is not None or observed_nocite_all
     for graph in graphs:
+        effective_graph = _with_observed_citations(
+            graph, observed_citations, observed_nocite_all=observed_nocite_all
+        )
         # Keys resolve per root, against only the resources that root declares.
         index = index_entries(
-            [item for item in references if item.document.path in graph.resources]
+            [item for item in references if item.document.path in effective_graph.resources]
         )
         uncertain = [*uncertainties, *graph.uncertainties, *index.uncertainties]
-        unused_uncertainties.extend([*uncertain, *graph.unused_uncertainties])
+        unused_uncertainties.extend(
+            [*uncertainties, *index.uncertainties]
+            if has_observed
+            else [*uncertain, *graph.unused_uncertainties]
+        )
         if options.check_citation_coverage:
             spec = SummarySpec(
                 "citation_coverage",
                 "Supported literal citation coverage",
                 details=results.scope.details(
-                    document=graph.main, resources=sorted(graph.resources)
+                    document=effective_graph.main, resources=sorted(effective_graph.resources)
                 ),
             )
             results.summarize(
-                spec, _missing_citations(graph, index, uncertain), len(graph.citations), uncertain
+                spec,
+                _missing_citations(effective_graph, index, uncertain),
+                len(effective_graph.citations),
+                uncertain,
             )
-        used.update(index.reachable(graph))
+        used.update(index.reachable(effective_graph))
     if options.check_uncited_entries:
         _uncited_entries(references, used, unused_uncertainties, results)
+    if options.max_references is not None:
+        _reference_limit(
+            references,
+            used,
+            options.max_references,
+            unused_uncertainties,
+            results,
+            standalone=not any(graph.main for graph in graphs),
+        )
+
+
+def _reference_limit(
+    references: list[LocatedEntry],
+    used: set[EntryId],
+    limit: int,
+    uncertainties: list[Uncertainty],
+    results: ResultCollector,
+    *,
+    standalone: bool,
+) -> None:
+    """Enforce ``bibliography_checks.max_references`` (``BIB120``)."""
+    count = len(references) if standalone else len(used)
+    spec = SummarySpec(
+        "reference_limit",
+        f"Configured bibliography reference limit ({limit})",
+        details=results.scope.details(count=count, limit=limit),
+    )
+    violations = (
+        [
+            Finding(
+                "bibliography.reference_limit",
+                f"Bibliography contains {count} reference(s), exceeding configured limit {limit}.",
+                severity="error",
+                status="failed",
+                details={"count": count, "limit": limit},
+            )
+        ]
+        if count > limit
+        else []
+    )
+    results.summarize(spec, violations, count, uncertainties)
 
 
 def _all_root_graphs(
@@ -343,6 +427,8 @@ def check_bibliography_coverage_and_fields(
     options: BibliographyOptions = _DEFAULT_OPTIONS,
     *,
     analysed: AnalysedSource | None = None,
+    observed_citations: Collection[str] | None = None,
+    observed_nocite_all: bool = False,
 ) -> list[Finding]:
     """Inspect offline evidence without writing files or resolving remote metadata.
 
@@ -357,6 +443,9 @@ def check_bibliography_coverage_and_fields(
         options: Which checks run and their settings.
         analysed: The source analysis of the same root and main file shared with other
             checks; without one the checks build their own.
+        observed_citations: TeX-expanded citation keys from fresh build ``.aux`` / ``.bcf``
+            controls, when available.
+        observed_nocite_all: Whether fresh build controls recorded nocite-all (``*``).
 
     Returns:
         The findings in report order, or none when no check is enabled.
@@ -382,13 +471,24 @@ def check_bibliography_coverage_and_fields(
             tuple(sorted(scope.names)),
         )
     )
-    _coverage(scope.graphs, references, scope.coverage_gaps, options, results)
+    _coverage(
+        scope.graphs,
+        references,
+        scope.coverage_gaps,
+        options,
+        results,
+        observed_citations=observed_citations,
+        observed_nocite_all=observed_nocite_all,
+    )
     bibtex_styles: dict[str, bool] = {}
     for graph in scope.graphs:
         for resource in graph.resources:
             # An en dash is unsuitable if any root using this resource has a BibTeX style.
             bibtex_styles[resource] = bibtex_styles.get(resource, False) or not graph.uses_biblatex
     check_entry_fields(references, scope.field_gaps, options, results, bibtex_styles=bibtex_styles)
+    check_hygiene_fields(
+        documents, references, scope.field_gaps, options, results, bibtex_styles=bibtex_styles
+    )
     if options.check_fuzzy_duplicates:
         find_fuzzy_duplicates(references, scope.field_gaps, options, results)
     return results.report()

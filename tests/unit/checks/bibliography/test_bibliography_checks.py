@@ -7,11 +7,14 @@ from dataclasses import replace
 from typing import Any
 from unittest.mock import patch
 
+from latexprep.build.bibliography_controls import read_bibliography_evidence
 from latexprep.checks.bibliography.checks import check_bibliography_coverage_and_fields
 from latexprep.core.cancellation import AnalysisCancelled
 from latexprep.core.errors import PreparationError
 from latexprep.core.findings import Finding, has_blockers
 from latexprep.core.options.bibliography_options import BibliographyOptions
+from latexprep.core.options.bibliography_transform_options import BibliographyTransformOptions
+from latexprep.transforms.bibliography_transform import plan_bibliography
 from tests.support import ProjectTestCase
 
 
@@ -719,6 +722,149 @@ class BibliographyCheckTests(ProjectTestCase):
         ):
             with self.assertRaisesRegex(AnalysisCancelled, "Analysis cancelled"):
                 self.check()
+
+    def test_bibliography_hygiene_checks(self) -> None:
+        self.manuscript("\\cite{bad,child}")
+        self.write(
+            "references.bib",
+            "@proceedings{parent,title={Proc.},year={2024}}\n"
+            "@article{bad,\n"
+            "  title={{All Braced & 100% Bad_Title for Bayesian Methods}},\n"
+            "  author={Alice Smith, Bob Jones, Carol Lee; World Health Organization et al. and},\n"
+            "  journal=late_macro,\n"
+            "  year={to appear},\n"
+            "  month={jan},\n"
+            "  pages={10-20},\n"
+            "  volume={},\n"
+            "  isbn={0-306-40615-3},\n"
+            "  issn={0317-8472},\n"
+            "  file={/Users/alice/paper.pdf},\n"
+            "  bdsk-file-1={abc},\n"
+            "  note={Caf\u00e9}\n"
+            "}\n"
+            "@inproceedings{child,title={A Gaussian study},author={Ada Lovelace},"
+            "year={2024},crossref={parent}}\n"
+            "@string{late_macro={Journal of Testing}}\n",
+        )
+        opts = BibliographyOptions(
+            check_capitalization=True,
+            check_tex_escapes=True,
+            check_author_syntax=True,
+            check_identifiers=True,
+            check_field_hygiene=True,
+            check_bibtex_ordering=True,
+        )
+        findings = check_bibliography_coverage_and_fields(self.root, "main.tex", opts)
+        by_code: dict[str, list[Finding]] = {}
+        for item in findings:
+            if item.code:
+                by_code.setdefault(item.code, []).append(item)
+        # Mid-title eponym (Gaussian) flagged by BIB107.
+        self.assertTrue(
+            any("Gaussian" in listed(item, "tokens") for item in by_code.get("BIB107", []))
+        )
+        for code in ("BIB114", "BIB115", "BIB116", "BIB117", "BIB118"):
+            self.assertTrue(
+                any(item.status == "failed" for item in by_code.get(code, [])),
+                (code, by_code.get(code)),
+            )
+
+        # Clean .bib passes BIB114-BIB118 (including valid ISBN-10, ISBN-13, ISSN).
+        self.write(
+            "references.bib",
+            "@string{early_macro={Journal of Testing}}\n"
+            "@inproceedings{child,title={A {Gaussian} study},"
+            "author={Ada Lovelace and {World Health Organization}},"
+            "year={2024},month=jan,pages={10--20},isbn={978-0-306-40615-7},issn={0317-8471},"
+            "journal=early_macro,crossref={parent}}\n"
+            "@proceedings{parent,title={Proc.},year={2024},isbn={0-306-40615-2}}\n",
+        )
+        self.manuscript("\\cite{child}")
+        clean = check_bibliography_coverage_and_fields(self.root, "main.tex", opts)
+        for code in ("BIB114", "BIB115", "BIB116", "BIB117", "BIB118"):
+            statuses = [item.status for item in clean if item.code == code]
+            self.assertEqual(statuses, ["passed"], (code, statuses))
+
+        # Regression: superscript digits in ISBN do not crash; mixed valid+invalid escapes
+        # catch the unescaped &; \url{a_b} is not flagged; multi-ISBN parses cleanly.
+        self.write(
+            "references.bib",
+            "@article{edge,title={A \\& B & C},note={See \\url{https://example.org/a_b}},"
+            "author={Ada Lovelace},year={2024},isbn={978\u00b2000000000}}\n"
+            "@article{multi,title={Clean},author={Ada Lovelace},year={2024},"
+            "isbn={978-0-306-40615-7, 0-306-40615-2}}\n",
+        )
+        self.manuscript("\\cite{edge,multi}")
+        edge_findings = check_bibliography_coverage_and_fields(self.root, "main.tex", opts)
+        self.assertTrue(
+            any(f.code == "BIB116" and f.status == "failed" for f in edge_findings)
+        )
+        self.assertTrue(
+            any(
+                f.code == "BIB114"
+                and f.status == "failed"
+                and any(i["field"] == "title" for i in f.details.get("issues", []))  # type: ignore[union-attr]
+                for f in edge_findings
+            )
+        )
+        self.assertFalse(
+            any(
+                f.code == "BIB114"
+                and f.status == "failed"
+                and any(i["field"] == "note" for i in f.details.get("issues", []))  # type: ignore[union-attr]
+                for f in edge_findings
+            )
+        )
+
+    def test_post_build_aux_bcf_citations_and_strip_manager_fields(self) -> None:
+        out_dir = self.root / "out"
+        out_dir.mkdir()
+        (out_dir / "main.aux").write_text(
+            "\\bibdata{references}\n\\citation{macrokey}\n", encoding="utf-8"
+        )
+        ev_aux = read_bibliography_evidence(out_dir, 1_000_000)
+        self.assertEqual(ev_aux.observed_citations, ("macrokey",))
+        self.assertFalse(ev_aux.observed_nocite_all)
+
+        (out_dir / "main.bcf").write_text(
+            "<bcf:controlfile xmlns:bcf='https://sourceforge.net/projects/biblatex'>"
+            "<bcf:section number='0'><bcf:citekey>biberkey</bcf:citekey></bcf:section>"
+            "</bcf:controlfile>",
+            encoding="utf-8",
+        )
+        ev_bcf = read_bibliography_evidence(out_dir, 1_000_000)
+        self.assertEqual(ev_bcf.observed_citations, ("biberkey",))
+
+        # Dynamic citation macro (\mycite) blocks literal pruning, works with observed_citations.
+        self.write(
+            "main.tex",
+            "\\documentclass{article}\n"
+            "\\newcommand{\\mycite}[1]{\\cite{#1}}\n"
+            "\\begin{document}\n\\mycite{used}\n\\bibliography{references}\n\\end{document}\n",
+        )
+        self.write(
+            "references.bib",
+            "@misc{used,title={Used},file={/tmp/a.pdf},bdsk-file-1={xyz}}\n"
+            "@misc{unused,title={Unused}}\n",
+        )
+        cov = check_bibliography_coverage_and_fields(
+            self.root, "main.tex", observed_citations=("used",)
+        )
+        uncited = [item for item in cov if item.code == "BIB102"]
+        self.assertEqual([item.status for item in uncited], ["failed"])
+        self.assertEqual([row["entry"] for row in listed(uncited[0], "entries")], ["unused"])
+
+        proposal = plan_bibliography(
+            self.root,
+            "main.tex",
+            BibliographyTransformOptions(cited_only=True, strip_manager_fields=True),
+            observed_citations=("used",),
+        )
+        rewritten = proposal.files["references.bib"].decode("utf-8")
+        self.assertIn("@misc{used", rewritten)
+        self.assertNotIn("@misc{unused", rewritten)
+        self.assertNotIn("bdsk-file-1", rewritten)
+        self.assertNotIn("file=", rewritten)
 
 
 if __name__ == "__main__":

@@ -55,6 +55,8 @@ class BibliographyEvidence:
     observed_backends: tuple[ObservedBackend, ...]
     control_files: tuple[BibliographyControl, ...]
     uncertainty: tuple[str, ...]
+    observed_citations: tuple[str, ...] = ()
+    observed_nocite_all: bool = False
 
     def to_details(self) -> dict[str, object]:
         """Return the evidence as report details, with a note on what it covers.
@@ -66,6 +68,8 @@ class BibliographyEvidence:
             "observed_backends": list(self.observed_backends),
             "control_files": [asdict(control) for control in self.control_files],
             "uncertainty": list(self.uncertainty),
+            "observed_citations": list(self.observed_citations),
+            "observed_nocite_all": self.observed_nocite_all,
             "coverage": _BIBLIOGRAPHY_COVERAGE,
         }
 
@@ -101,6 +105,8 @@ def read_bibliography_evidence(
             break
         files.append(path)
     biber_stems: set[Path] = set()
+    citations: set[str] = set()
+    nocite_all = False
     total = 0
     for path in sorted(files, key=lambda item: (item.suffix != ".bcf", str(item))):
         relative = path.relative_to(output).as_posix()
@@ -109,13 +115,19 @@ def read_bibliography_evidence(
             total += len(data)
             text = data.decode("utf-8")
             if path.suffix == ".bcf":
-                _require_biber_control(text)
+                bcf_keys, bcf_all = _parse_biber_control(text)
+                citations.update(bcf_keys)
+                nocite_all = nocite_all or bcf_all
                 biber_stems.add(path.with_suffix(""))
                 backends.add("biber")
                 controls.append(BibliographyControl(relative, "biber", "bcf"))
-            elif path.with_suffix("") not in biber_stems and _declares_bibtex_data(text):
-                backends.add("bibtex")
-                controls.append(BibliographyControl(relative, "bibtex", "aux"))
+            elif path.with_suffix("") not in biber_stems:
+                declares, aux_keys, aux_all = _parse_aux_control(text)
+                citations.update(aux_keys)
+                nocite_all = nocite_all or aux_all
+                if declares:
+                    backends.add("bibtex")
+                    controls.append(BibliographyControl(relative, "bibtex", "aux"))
         except (
             OSError,
             UnicodeError,
@@ -124,7 +136,13 @@ def read_bibliography_evidence(
             PreparationError,
         ) as error:
             uncertainty.append(f"{relative}: {error}")
-    return BibliographyEvidence(tuple(sorted(backends)), tuple(controls), tuple(uncertainty))
+    return BibliographyEvidence(
+        tuple(sorted(backends)),
+        tuple(controls),
+        tuple(uncertainty),
+        observed_citations=tuple(sorted(citations)),
+        observed_nocite_all=nocite_all,
+    )
 
 
 def _read_control(path: Path, root: Path, limit: int, total: int) -> bytes:
@@ -141,11 +159,24 @@ def _read_control(path: Path, root: Path, limit: int, total: int) -> bytes:
         raise PreparationError("control file is not an owned regular file") from None
 
 
-def _require_biber_control(text: str) -> None:
-    """Accept only a ``.bcf`` text without declarations whose root is a control file.
+def _record_bcf_token(token: str, keys: set[str]) -> bool:
+    """Add ``token`` to ``keys`` and return whether it is the ``*`` nocite-all wildcard."""
+    cleaned = token.strip()
+    if cleaned == "*":
+        return True
+    if cleaned:
+        keys.add(cleaned)
+    return False
+
+
+def _parse_biber_control(text: str) -> tuple[set[str], bool]:
+    """Validate a ``.bcf`` control file and extract its ``<bcf:citekey>`` entries.
 
     Args:
         text: The text of the ``.bcf`` file.
+
+    Returns:
+        ``(citekeys, nocite_all)`` where ``nocite_all`` is true if ``*`` was cited.
 
     Raises:
         PreparationError: The text declares a DOCTYPE or an entity, or its root element
@@ -157,16 +188,27 @@ def _require_biber_control(text: str) -> None:
     document = ET.fromstring(text)
     if document.tag.rsplit("}", 1)[-1] != "controlfile":
         raise PreparationError("BCF root is not a bibliography control file")
+    keys: set[str] = set()
+    nocite_all = False
+    for elem in document.iter():
+        if elem.tag.rsplit("}", 1)[-1] not in {"citekey", "key"}:
+            continue
+        if _record_bcf_token(elem.text or "", keys):
+            nocite_all = True
+        for member in elem.attrib.get("members", "").split(","):
+            if _record_bcf_token(member, keys):
+                nocite_all = True
+    return keys, nocite_all
 
 
-def _declares_bibtex_data(text: str) -> bool:
-    """Return whether an ``.aux`` text declares BibTeX data with ``bibdata``.
+def _parse_aux_control(text: str) -> tuple[bool, set[str], bool]:
+    r"""Inspect an ``.aux`` file for ``\bibdata`` and TeX-expanded ``\citation`` keys.
 
     Args:
         text: The text of the ``.aux`` file.
 
     Returns:
-        ``True`` when the text has at least one ``bibdata`` declaration.
+        ``(declares_bibdata, citekeys, nocite_all)``.
 
     Raises:
         PreparationError: A ``bibdata`` declaration has no argument or an empty one.
@@ -176,4 +218,23 @@ def _declares_bibtex_data(text: str) -> bool:
     resources = [command for command in commands if command.name == "bibdata"]
     if any(not command.arguments or not command.arguments[0].value for command in resources):
         raise PreparationError("AUX bibliography data declaration is incomplete")
-    return bool(resources)
+    keys: set[str] = set()
+    nocite_all = False
+    for command in commands:
+        if command.name not in {"citation", "abx@aux@cite", "abx@aux@nocite"}:
+            continue
+        if not command.arguments:
+            continue
+        # \abx@aux@cite{section}{key} puts key in argument 1 when 2 args are present.
+        raw_arg = (
+            command.arguments[1].value
+            if command.name.startswith("abx@") and len(command.arguments) >= 2
+            else command.arguments[0].value
+        )
+        for token in raw_arg.split(","):
+            key = token.strip()
+            if key == "*":
+                nocite_all = True
+            elif key:
+                keys.add(key)
+    return bool(resources), keys, nocite_all

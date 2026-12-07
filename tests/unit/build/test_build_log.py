@@ -25,6 +25,7 @@ from latexprep.build.build_log import (
 from latexprep.build.latexmk_build import build_project
 from latexprep.runtime.command_runner import CommandResult
 from tests.fakes import FakeBuildRunner
+from tests.support import clean_case
 
 # A line far longer than TeX ever writes (it wraps at max_print_line), as a reviewer's
 # measurement used: the slowest former pattern needed 10.8 s on it.
@@ -52,6 +53,8 @@ _ADVERSARIAL_FRAGMENTS = (
     "rerun ",
     "overfull ",
     "latex warning: ",
+    "pdf inclusion: found pdf version ",
+    "package cleveref warning: ",
 )
 _FONTSPEC_ERROR = """\
 ./main.tex:4: Package fontspec Error:
@@ -158,6 +161,61 @@ class NewLogRuleTests(unittest.TestCase):
         )
         new_codes = {"BLD011", "BLD012", "BLD013", "BLD014"}
         self.assertFalse(new_codes & {item.code for item in log_findings(log, "main.tex")})
+
+    @clean_case("BLD016", "BLD017", "BLD018", "BLD019", "BLD020", "BLD021", "BLD022", "BLD023")
+    def test_extended_log_rules_report_and_stay_quiet_on_clean_log(self) -> None:
+        cases = (
+            (
+                "BLD016",
+                "warning",
+                "pdfTeX warning (ext4): destination with the same identifier "
+                "(name{page.1}) has been already used, duplicate ignored",
+            ),
+            (
+                "BLD017",
+                "warning",
+                "pdfTeX warning: pdflatex (file ./fig.pdf): PDF inclusion: found PDF version "
+                "<1.7>, but at most version <1.5> allowed",
+            ),
+            (
+                "BLD018",
+                "warning",
+                "LaTeX Warning: cref reference format for label type `lemma' "
+                "undefined on input line 42.",
+            ),
+            (
+                "BLD019",
+                "warning",
+                "LaTeX Warning: Empty `thebibliography' environment on input line 99.",
+            ),
+            ("BLD019", "warning", "Package biblatex Warning: Empty bibliography on input line 80."),
+            ("BLD020", "warning", "Package hyperref Warning: Draft mode on."),
+            (
+                "BLD021",
+                "warning",
+                "Package amsmath Error: Multiple \\label's: label 'eq:a' will be lost "
+                "on input line 25.",
+            ),
+            (
+                "BLD022",
+                "warning",
+                "LaTeX Error: Float(s) lost on input line 77.",
+            ),
+            (
+                "BLD023",
+                "info",
+                "pdfTeX warning: pdflatex (file ./b.pdf): PDF inclusion: multiple pdfs with "
+                "page group included in a single page",
+            ),
+        )
+        for code, severity, log in cases:
+            with self.subTest(code=code, log=log):
+                findings = log_findings(log, "main.tex")
+                self.assertEqual(
+                    [(item.code, item.severity) for item in findings], [(code, severity)]
+                )
+        clean = "Output written on main.pdf (4 pages, 48120 bytes).\n"
+        self.assertEqual(log_findings(clean, "main.tex"), [])
 
 
 class BibliographyLogTests(unittest.IsolatedAsyncioTestCase):

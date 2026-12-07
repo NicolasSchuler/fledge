@@ -190,10 +190,79 @@ def url_verdict(value: str) -> Verdict:
     return Verdict("passed")
 
 
+_TITLE_EPONYMS = frozenset(
+    {
+        "Bayesian",
+        "Bernoulli",
+        "Boltzmann",
+        "Boolean",
+        "Carlo",
+        "Cauchy",
+        "Chebyshev",
+        "Cholesky",
+        "Dijkstra",
+        "Dirichlet",
+        "Euclidean",
+        "Eulerian",
+        "Fourier",
+        "Frobenius",
+        "Galois",
+        "Gaussian",
+        "Gibbs",
+        "Hamiltonian",
+        "Hermitian",
+        "Hessian",
+        "Hilbert",
+        "Jacobian",
+        "Kalman",
+        "Kolmogorov",
+        "Kronecker",
+        "Kullback",
+        "Kutta",
+        "Lagrangian",
+        "Laplacian",
+        "Lebesgue",
+        "Legendre",
+        "Leibler",
+        "Lipschitz",
+        "Lorentz",
+        "Lyapunov",
+        "Mahalanobis",
+        "Markov",
+        "Markovian",
+        "Minkowski",
+        "Monte",
+        "Nash",
+        "Neumann",
+        "Newtonian",
+        "Noether",
+        "Pareto",
+        "Pearson",
+        "Poisson",
+        "Rademacher",
+        "Rayleigh",
+        "Riccati",
+        "Riemannian",
+        "Runge",
+        "Shannon",
+        "Sobolev",
+        "Stirling",
+        "Turing",
+        "Vandermonde",
+        "Viterbi",
+        "Voronoi",
+        "Wasserstein",
+        "Weibull",
+        "Wiener",
+    }
+)
+
+
 def unprotected_tokens(value: str) -> list[str]:
     """Find the case-sensitive words of ``value`` that no brace group protects.
 
-    A word is case-sensitive when it has two capitals or a capital after its first letter.
+    A word is case-sensitive when it has two capitals, a capital after its first letter,
+    or is a known scientific eponym appearing mid-title (not after a sentence/subtitle break).
 
     Args:
         value: The literal title.
@@ -214,14 +283,17 @@ def unprotected_tokens(value: str) -> list[str]:
             plain.append(" ")
         else:
             plain.append(char if depth == 0 else " ")
-    return sorted(
-        {
-            token
-            for token in re.findall(r"\b[A-Za-z][A-Za-z0-9]*\b", "".join(plain))
-            if sum(char.isupper() for char in token) >= 2
-            or any(char.isupper() for char in token[1:])
-        }
-    )
+    unbraced = "".join(plain)
+    flagged: set[str] = set()
+    for match in re.finditer(r"\b[A-Za-z][A-Za-z0-9]*\b", unbraced):
+        token = match.group(0)
+        if sum(char.isupper() for char in token) >= 2 or any(char.isupper() for char in token[1:]):
+            flagged.add(token)
+        elif token in _TITLE_EPONYMS:
+            prefix = unbraced[: match.start()].rstrip()
+            if prefix and prefix[-1] not in ":.?!":
+                flagged.add(token)
+    return sorted(flagged)
 
 
 def capitalization_verdict(value: str) -> Verdict:
