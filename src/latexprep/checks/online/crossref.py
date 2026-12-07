@@ -110,6 +110,7 @@ class CrossrefCandidate:
     work_type: str | None
     authors: list[str] | None
     years: list[str]
+    locator: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

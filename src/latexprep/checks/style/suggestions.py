@@ -26,6 +26,17 @@ from ...core.rules.rules import BY_CODE
 from ...tex.expanded_document import ExpandedDocument, environment_regions
 from ...tex.literal_metadata import accessibility_metadata
 from ...tex.manuscript_vocabulary import FLOAT_ENVIRONMENTS
+from .editorial import (
+    author_year_citations,
+    duplicate_words_and_cite_keys,
+    editorial_misc,
+    float_caption_placement,
+    font_switch_arguments,
+    heading_hierarchy,
+    long_url_wrapping,
+    math_operators_and_ellipses,
+    table_hygiene,
+)
 from .obsolete import obsolete_commands, obsolete_packages
 from .references import doubled_reference_names, equation_references, unused_labels
 from .support import (
@@ -193,6 +204,7 @@ _CHECKS: dict[str, StyleCheck] = {
     "STY201": unused_labels,
     "STY202": doubled_reference_names,
     "STY203": equation_references,
+    "STY204": author_year_citations,
     "STY301": untied_references,
     "STY302": et_al_spacing,
     "STY303": hyphen_ranges,
@@ -200,6 +212,14 @@ _CHECKS: dict[str, StyleCheck] = {
     "STY305": ellipses,
     "STY306": spaced_footnotes,
     "STY307": consecutive_citations,
+    "STY308": duplicate_words_and_cite_keys,
+    "STY309": font_switch_arguments,
+    "STY310": math_operators_and_ellipses,
+    "STY311": table_hygiene,
+    "STY312": float_caption_placement,
+    "STY313": heading_hierarchy,
+    "STY314": long_url_wrapping,
+    "STY315": editorial_misc,
     "STY401": _spelling_variants,
     "STY501": _accessibility_metadata,
 }

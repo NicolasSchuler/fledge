@@ -63,6 +63,12 @@ from .findings import (
 from .http_session import Fetch, OnlineClient, Transport
 from .inputs import BibReferenceInput, OnlineInputs, collect_inputs
 from .pinned_dns import Resolver
+from .providers import (
+    check_citation_grounding,
+    fetch_openalex_retraction,
+    fetch_work_from_providers,
+    search_providers_by_title,
+)
 
 _MAX_LISTED_DIFFERENCES = 2
 _MAX_LISTED_ITEMS = 3
@@ -225,13 +231,20 @@ def _metadata_message(key: str, comparison: MetadataComparison) -> str:
     return f"Entry {key!r}: supported literal metadata agrees with Crossref."
 
 
-def _metadata_finding(reference: BibReferenceInput, work: CrossrefWork, source: str) -> Finding:
-    """Compare an entry with its Crossref record and report the agreement.
+def _metadata_finding(
+    reference: BibReferenceInput,
+    work: CrossrefWork,
+    source: str,
+    *,
+    provider: str = "Crossref",
+) -> Finding:
+    """Compare an entry with its remote provider record and report the agreement.
 
     Args:
         reference: The entry.
-        work: The Crossref record of its DOI.
+        work: The metadata record of its DOI.
         source: The URL the record came from.
+        provider: Name of the provider that supplied ``work``.
 
     Returns:
         The heuristic ``online.metadata`` finding: failed on a difference, inconclusive
@@ -239,6 +252,10 @@ def _metadata_finding(reference: BibReferenceInput, work: CrossrefWork, source: 
     """
     comparison = compare_work(reference, work)
     status = _METADATA_STATUS[comparison.outcome]
+    venue_field = next(
+        (key for key in ("journal", "journaltitle", "booktitle") if reference.values.get(key)),
+        None,
+    )
     return reference_finding(
         "online.metadata",
         reference,
@@ -248,7 +265,8 @@ def _metadata_finding(reference: BibReferenceInput, work: CrossrefWork, source: 
         evidence=EvidenceKind.HEURISTIC,
         # A field without comparable values on both sides is unmeasured.
         incomplete=bool(comparison.unmeasured),
-        provider="Crossref",
+        provider=provider,
+        venue_field=venue_field,
         source_url=source,
         outcome=comparison.outcome,
         comparisons=comparison.as_details(),
@@ -261,20 +279,15 @@ def _metadata_finding(reference: BibReferenceInput, work: CrossrefWork, source: 
 
 
 def _check_metadata(
-    reference: BibReferenceInput, work: CrossrefWork | None, fetched: Fetch
+    reference: BibReferenceInput,
+    work: CrossrefWork | None,
+    fetched: Fetch,
+    *,
+    provider: str = "Crossref",
 ) -> Finding:
-    """Report the metadata agreement, or why there is no record to compare with.
-
-    Args:
-        reference: The entry.
-        work: The Crossref record of its DOI, or ``None``.
-        fetched: The fetch of the record.
-
-    Returns:
-        The ``online.metadata`` finding.
-    """
+    """Report the metadata agreement, or why there is no record to compare with."""
     if work is not None:
-        return _metadata_finding(reference, work, fetched.url)
+        return _metadata_finding(reference, work, fetched.url, provider=provider)
     if reference.doi:
         return lookup_unavailable("online.metadata", reference, fetched)
     return input_unavailable(
@@ -295,6 +308,7 @@ class _Ranked(NamedTuple):
 
     candidate: CrossrefCandidate
     similarity: float
+    provider: str = "Crossref"
 
 
 class _Search(NamedTuple):
@@ -313,12 +327,13 @@ def _candidate_row(ranked: _Ranked) -> dict[str, object]:
     """Describe one candidate as a row of finding details."""
     candidate = ranked.candidate
     return {
-        "doi": candidate.doi,
-        "url": doi_url(candidate.doi),
+        "doi": candidate.doi or None,
+        "url": doi_url(candidate.doi) if candidate.doi else candidate.locator,
         "title": candidate.titles[0],
         "authors": candidate.authors,
         "years": candidate.years,
         "title_similarity": ranked.similarity,
+        "provider": ranked.provider,
     }
 
 
@@ -362,6 +377,18 @@ async def _search(
             f"Entry {reference.key!r}: a literal title of at most {_MAX_TITLE_CHARACTERS} "
             "characters is required for the candidate search.",
         )
+    if client.options.online_providers != ("crossref",):
+        grounded, fetched = await search_providers_by_title(client, title)
+        if not grounded and fetched.outcome != FetchOutcome.AVAILABLE:
+            return lookup_unavailable(rule, reference, fetched)
+        ranked = [
+            _Ranked(item.candidate, item.similarity, item.provider)
+            for item in grounded
+            if item.candidate.doi
+            and (only_types is None or item.candidate.work_type in only_types)
+            and not (reference.doi and item.candidate.doi.casefold() == reference.doi.casefold())
+        ]
+        return _Search(ranked, fetched)
     results, fetched = await _crossref_reply(client, search_url(title), parse_search_reply)
     if results is None:
         return lookup_unavailable(rule, reference, fetched)
@@ -399,6 +426,7 @@ def _candidates_finding(
     """
     ranked = search.ranked
     outcome = "ambiguous_candidates" if len(ranked) > 1 else "candidate" if ranked else "no_match"
+    provider = ranked[0].provider if ranked else "Crossref"
     return reference_finding(
         rule,
         reference,
@@ -407,7 +435,7 @@ def _candidates_finding(
         severity="warning" if ranked else "info",
         evidence=EvidenceKind.HEURISTIC,
         outcome=outcome,
-        provider="Crossref",
+        provider=provider,
         source_url=search.fetched.url,
         candidates=[_candidate_row(item) for item in ranked],
         search_limit=SEARCH_ROWS,
@@ -550,22 +578,26 @@ def _notice_list(reply: NoticeReply) -> str:
     return "; ".join(listed)
 
 
-async def _check_notices(client: OnlineClient, reference: BibReferenceInput) -> Finding:
-    """Look up correction and retraction notices for the entry's DOI.
-
-    Args:
-        client: The online client.
-        reference: The entry.
-
-    Returns:
-        The ``online.notices`` finding: failed when notices exist, inconclusive when the
-        reply was truncated or unusable, passed when Crossref returned none.
-    """
+async def _check_notices(
+    client: OnlineClient, reference: BibReferenceInput, *, openalex_retracted: bool = False
+) -> Finding:
+    """Look up correction and retraction notices for the entry's DOI."""
     rule = "online.notices"
     doi = reference.doi
     if not doi:
         return input_unavailable(
             rule, reference, "A supported literal DOI is required for notice lookup."
+        )
+    if openalex_retracted:
+        return reference_finding(
+            rule,
+            reference,
+            f"Entry {reference.key!r}: OpenAlex flags this work ({doi}) as retracted.",
+            status="failed",
+            severity="warning",
+            provider="OpenAlex",
+            outcome="notices",
+            notices=[{"type": "retraction", "notice_doi": doi, "updated_doi": doi}],
         )
     reply, fetched = await _crossref_reply(
         client, notices_url(doi), partial(parse_notice_reply, doi=doi)
@@ -622,6 +654,24 @@ async def _check_reference_link(client: OnlineClient, reference: BibReferenceInp
     )
 
 
+async def _resolve_openalex_retraction(
+    client: OnlineClient,
+    reference: BibReferenceInput,
+    *,
+    already_retracted: bool,
+    provider_label: str,
+) -> bool:
+    """Query OpenAlex for retraction status when configured and not already checked."""
+    if (
+        already_retracted
+        or not reference.doi
+        or "openalex" not in client.options.online_providers
+        or provider_label == "OpenAlex"
+    ):
+        return already_retracted
+    return await fetch_openalex_retraction(client, reference.doi)
+
+
 async def _check_reference(client: OnlineClient, reference: BibReferenceInput) -> list[Finding]:
     """Run the selected checks for one entry, in a fixed order that spends requests."""
     options, result = client.options, []
@@ -633,17 +683,37 @@ async def _check_reference(client: OnlineClient, reference: BibReferenceInput) -
         result.append(await _check_doi_resolution(client, reference))
     # One Crossref record serves both the metadata and the published-version checks; it
     # cannot declare the published version of an arXiv DOI, which Crossref never holds.
-    work, fetched = None, Fetch(FetchOutcome.INPUT_UNAVAILABLE, "")
-    if options.online_metadata or (published and not is_arxiv_doi(reference.doi)):
-        work, fetched = await _crossref_work(client, reference)
+    work, fetched, provider_label, retracted = (
+        None,
+        Fetch(FetchOutcome.INPUT_UNAVAILABLE, ""),
+        "Crossref",
+        False,
+    )
+    need_work = options.online_metadata or (published and not is_arxiv_doi(reference.doi))
+    if need_work:
+        if options.online_providers == ("crossref",):
+            work, fetched = await _crossref_work(client, reference)
+        else:
+            resolved = await fetch_work_from_providers(client, reference)
+            work, fetched, provider_label, retracted = (
+                resolved.work,
+                resolved.fetched,
+                resolved.provider,
+                resolved.retracted,
+            )
     if options.online_metadata and has_doi_field:
-        result.append(_check_metadata(reference, work, fetched))
+        result.append(_check_metadata(reference, work, fetched, provider=provider_label))
     if options.online_missing_doi and not has_doi_field:
         result.append(await _check_missing_doi(client, reference))
     if published:
         result.append(await _check_published_version(client, reference, work, fetched))
     if options.online_notices and has_doi_field:
-        result.append(await _check_notices(client, reference))
+        retracted = await _resolve_openalex_retraction(
+            client, reference, already_retracted=retracted, provider_label=provider_label
+        )
+        result.append(await _check_notices(client, reference, openalex_retracted=retracted))
+    if options.online_grounding and not has_doi_field:
+        result.append(await check_citation_grounding(client, reference))
     if options.online_reference_links and "url" in reference.values:
         result.append(await _check_reference_link(client, reference))
     return result

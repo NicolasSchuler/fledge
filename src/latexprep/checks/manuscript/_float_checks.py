@@ -55,6 +55,7 @@ from ...tex.tex_spans import (
 )
 from ...tex.uncertainty_reasons import CONDITIONAL_FLOW, grouped_reason
 from ._float_parts import (
+    extra_float_label_order_violations,
     foreign_spans,
     offset_in_spans,
     part_spans,
@@ -861,10 +862,14 @@ def _verdicts(
     records, references = scan.records, scan.references
     shared = [*anywhere, *structure]
     unreferenced = _reference_verdict(records, references, shared)
+    extra_order = extra_float_label_order_violations(scan.document)
+    label_order = _label_order_verdict(records)
+    if extra_order:
+        label_order = label_order._replace(violations=[*label_order.violations, *extra_order])
     verdicts = {
         _CAPTIONS: _caption_verdict(records),
         _LABELS: _label_verdict(records),
-        _LABEL_ORDER: _label_order_verdict(records),
+        _LABEL_ORDER: label_order,
         _REFERENCES: unreferenced,
         _REFERENCE_ORDER: _reference_order_verdict(
             records, references, shared, unreferenced.violations

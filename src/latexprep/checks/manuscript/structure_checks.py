@@ -29,6 +29,7 @@ from ...core.findings import Finding
 from ...core.options.manuscript_check_options import ManuscriptCheckOptions
 from ...tex.analysed_source import AnalysedSource, reuse_or_analyse
 from ._abstract_checks import abstract_checks
+from ._camera_ready_checks import camera_ready_checks
 from ._float_checks import float_checks
 from ._heading_checks import declaration_checks, heading_checks
 from ._layout_checks import layout_checks, line_number_checks
@@ -52,6 +53,7 @@ _FAMILIES: tuple[PolicyFamily, ...] = (
     document_metadata_checks,
     float_checks,
     line_number_checks,
+    camera_ready_checks,
 )
 _DEFAULT_OPTIONS = ManuscriptCheckOptions()
 

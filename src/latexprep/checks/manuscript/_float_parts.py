@@ -11,6 +11,7 @@ defines in a way that was not read, may not typeset a caption or label inside it
 from __future__ import annotations
 
 from ...tex.expanded_document import EnvironmentRegion, ExpandedDocument, environment_regions
+from ...tex.literal_text import LABEL_COMMANDS
 from ...tex.manuscript_vocabulary import (
     LIST_ENVIRONMENTS,
     SUBFIGURE_COMMANDS,
@@ -23,6 +24,8 @@ from ...tex.tex_spans import merge_spans
 # Environments that save their content in a box instead of typesetting it where it stands.
 _STORING_ENVIRONMENTS = frozenset({"lrbox"})
 _UNKNOWN_ENVIRONMENT = "environment "
+# Additional captioned environments whose \label must still follow \caption (MAN013).
+_EXTRA_CAPTIONED_ENVS = frozenset({"algorithm", "algorithm*", "algorithm2e"})
 
 
 def part_spans(document: ExpandedDocument) -> list[tuple[int, int]]:
@@ -120,3 +123,47 @@ def spans_within_region(
 def offset_in_spans(spans: list[tuple[int, int]], offset: int) -> bool:
     """Return whether ``offset`` lies in one of a float's few ``spans``."""
     return any(start <= offset < end for start, end in spans)
+
+
+_NESTED_ALGORITHM_BODY_ENVS = frozenset({"algorithmic", "algorithmicx", "pseudocode"})
+
+
+def extra_float_label_order_violations(document: ExpandedDocument) -> list[dict[str, object]]:
+    r"""Report ``\label`` appearing before ``\caption`` in algorithm/algorithm2e environments.
+
+    Labels inside nested ``algorithmic`` / ``algorithmicx`` bodies belong to line-number
+    counters rather than the outer algorithm float and are excluded.
+    """
+    regions, _ = environment_regions(document, _EXTRA_CAPTIONED_ENVS)
+    nested_bodies, _ = environment_regions(document, _NESTED_ALGORITHM_BODY_ENVS)
+    nested_spans = [(r.start, r.end) for r in nested_bodies]
+    violations: list[dict[str, object]] = []
+    for region in regions:
+        first_caption: int | None = None
+        labels: list[tuple[int, str]] = []
+        for command in document.commands:
+            if command.start < region.start:
+                continue
+            if command.start >= region.end:
+                break
+            if command.name == "caption" and first_caption is None:
+                first_caption = command.start
+            elif (
+                command.name in LABEL_COMMANDS
+                and command.arguments
+                and not offset_in_spans(nested_spans, command.start)
+            ):
+                labels.append((command.start, command.arguments[0].value.strip()))
+        if first_caption is None:
+            continue
+        for offset, label in labels:
+            if offset < first_caption:
+                location = document.location(offset)
+                violations.append(
+                    {
+                        **location.as_dict(),
+                        "kind": region.kind.rstrip("*"),
+                        "label": label,
+                    }
+                )
+    return violations
