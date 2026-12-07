@@ -204,9 +204,7 @@ def resolve_bib_edits_file(
         return
     resolved = bib_edits.resolve()
     existing = [
-        path.resolve()
-        for path in (files.json, files.html, files.diagnostics)
-        if path is not None
+        path.resolve() for path in (files.json, files.html, files.diagnostics) if path is not None
     ]
     if resolved in existing:
         raise PreparationError(

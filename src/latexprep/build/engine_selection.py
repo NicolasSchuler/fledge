@@ -35,6 +35,8 @@ _MAGIC_COMMENT = re.compile(r"^\s*%\s*!\s*tex\s+(?:ts-)?program\s*=\s*(\S+)", re
 _ENGINE_SCRIPT_SUFFIX = "mk"
 # The names latexmk reads its configuration from in the directory it runs in.
 _LATEXMK_CONFIGURATION_NAMES = ("latexmkrc", ".latexmkrc")
+# Project-level luaotfload configurations that LuaLaTeX would auto-load from CWD or HOME.
+LUAOTFLOAD_CONFIGURATION_NAMES = ("luaotfload.conf", "luaotfloadrc", ".luaotfloadrc")
 _MAX_LATEXMK_CONFIGURATION_BYTES = 65_536
 _PDF_MODE = re.compile(r"\$pdf_mode\s*=\s*(\d+)")
 # latexmk's $pdf_mode values: 1 pdfLaTeX, 4 LuaLaTeX, 5 XeLaTeX; 2 and 3 make a PDF through
@@ -302,4 +304,34 @@ def latexmk_configuration_finding(
             "custom_rules": configuration.custom_rules,
             "shell_escape": configuration.shell_escape,
         },
+    )
+
+
+def find_luaotfload_configurations(source: Path, main: str) -> list[str]:
+    """Find project ``luaotfload.conf`` / ``luaotfloadrc`` files beside ``main`` or at root."""
+    folders = dict.fromkeys((PurePosixPath(main).parent, PurePosixPath(".")))
+    found: list[str] = []
+    for folder in folders:
+        for name in LUAOTFLOAD_CONFIGURATION_NAMES:
+            relative = (folder / name).as_posix()
+            candidate = source / relative
+            if candidate.exists() or candidate.is_symlink():
+                found.append(relative)
+    return found
+
+
+def luaotfload_configuration_finding(name: str) -> Finding:
+    """Warn that a project ``luaotfload`` config is excluded from isolated LuaLaTeX builds."""
+    return Finding(
+        LATEXMK_CONFIGURATION_RULE,
+        f"{name} is ignored during isolated LuaLaTeX builds: Fledge excludes project-level "
+        "luaotfload configuration from the disposable build copy so font-cache paths and "
+        "host-font detection remain deterministic.",
+        severity="warning",
+        path=name,
+        suggestion=(
+            "Remove project-level luaotfload configuration files and declare font files "
+            "directly via fontspec instead."
+        ),
+        details={"ignored_luaotfload_config": name},
     )

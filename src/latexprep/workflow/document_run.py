@@ -481,6 +481,7 @@ class DocumentRun:
                 context.runner,
                 settings.formatting_options,
                 budget=context.budget,
+                config_source=self.imported,
             )
             report.tools.update(formatted.tools)
             report.findings.extend(

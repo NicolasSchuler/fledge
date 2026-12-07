@@ -38,6 +38,15 @@ def _raise_missing(tool: str) -> NoReturn:
     raise ToolUnavailableError(f"{tool} not installed", tool=tool)
 
 
+def _texcount_reply(words: int):
+    def _reply(call: ToolCall) -> Reply:
+        tmpl = next(arg for arg in call.argv if arg.startswith("-template="))
+        token = tmpl.split("=", 1)[1].split("|", 1)[0]
+        return Reply(stdout=f"{token}|{words}|{words}|0|0|1|0|0|0|0\n")
+
+    return _reply
+
+
 class _ConformanceDetailRunner(DetailRunner):
     """DetailRunner that also answers ``verapdf`` and ``gs`` commands."""
 
@@ -389,9 +398,7 @@ class PdfConformanceAndToolAdapterTests(unittest.TestCase):
             self.assertEqual(bib_miss[0].details["missing_tools"], ["biber"])
 
             self.assertEqual(parse_texcount_brief("120+10+5 (1/0/0/0) File: main.tex\n"), 120)
-            tc_ok_runner = FakeCommandRunner(
-                replies={"texcount": Reply(stdout="500+10+5 (1/0/0/0) main.tex\n")}
-            )
+            tc_ok_runner = FakeCommandRunner(replies={"texcount": _texcount_reply(500)})
             wc_ok = asyncio.run(
                 check_manuscript_word_count(
                     proj,
@@ -488,10 +495,11 @@ class PdfConformanceAndToolAdapterTests(unittest.TestCase):
                 "@article{a, author={Ada}, title={Work}, year={2025}}\n",
                 encoding="utf-8",
             )
+
             runner = FakeCommandRunner(
                 replies={
                     "biber": Reply(stdout="INFO - Done\n"),
-                    "texcount": Reply(stdout="10+0+0 (1/0/0/0) main.tex\n"),
+                    "texcount": _texcount_reply(10),
                     "typos": Reply(stdout=""),
                 }
             )

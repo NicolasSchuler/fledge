@@ -68,7 +68,7 @@ class ControlledFormatter(FakeCommandRunner):
         assert workspace == self.work / "version"
         return ToolVersion(("test formatter",), argv[0], ("--version",))
 
-    async def run(self, argv, cwd, workspace, *, readonly_inputs=(), memory_mb=None):
+    async def run(self, argv, cwd, workspace, *, readonly_inputs=(), memory_mb=None, options=None):
         """Return the next scripted result of the file in ``workspace`` and check how it runs.
 
         The pass asserts that it runs in its workspace with 128 MB and names its file, that a
@@ -82,6 +82,7 @@ class ControlledFormatter(FakeCommandRunner):
             workspace: The workspace of the file, below ``work / "files"``.
             readonly_inputs: The read-only inputs; they are not used.
             memory_mb: The memory limit of the command, which must be 128.
+            options: Optional per-command execution settings; ignored by this fake.
 
         Returns:
             The scripted result of this pass.

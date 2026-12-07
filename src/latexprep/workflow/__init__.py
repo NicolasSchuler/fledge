@@ -12,7 +12,11 @@ import importlib
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from .config_loader import load_settings, parse_settings_text
+    from .config_loader import (
+        check_autodiscovered_config_safety,
+        load_settings,
+        parse_settings_text,
+    )
     from .coverage_hints import not_checked_summary
     from .doctor import run_doctor
     from .job_context import DocumentBackends, JobCommand, JobRequest
@@ -27,7 +31,11 @@ if TYPE_CHECKING:
         SUGGESTION,
         RuleActivation,
         activation_options,
+        command_runs_rule,
+        guard_activation_options,
+        is_preparation_check,
         rule_activation,
+        rule_commands,
     )
     from .task_findings import TASK_DETAIL, blocked_prerequisites, cancelled_task
 
@@ -45,11 +53,16 @@ __all__ = [
     "blocked_prerequisites",
     "cancelled_task",
     "candidate_mains",
+    "check_autodiscovered_config_safety",
+    "command_runs_rule",
+    "guard_activation_options",
+    "is_preparation_check",
     "load_settings",
     "not_checked_summary",
     "parse_settings_text",
     "review_marker",
     "rule_activation",
+    "rule_commands",
     "run_doctor",
     "run_job",
     "validate_destination",
@@ -69,11 +82,19 @@ _PUBLIC_EXPORTS: dict[str, tuple[str, str]] = {
     "blocked_prerequisites": ("latexprep.workflow.task_findings", "blocked_prerequisites"),
     "cancelled_task": ("latexprep.workflow.task_findings", "cancelled_task"),
     "candidate_mains": ("latexprep.workflow.main_selection", "candidate_mains"),
+    "check_autodiscovered_config_safety": (
+        "latexprep.workflow.config_loader",
+        "check_autodiscovered_config_safety",
+    ),
+    "command_runs_rule": ("latexprep.workflow.rule_catalogue", "command_runs_rule"),
+    "guard_activation_options": ("latexprep.workflow.rule_catalogue", "guard_activation_options"),
+    "is_preparation_check": ("latexprep.workflow.rule_catalogue", "is_preparation_check"),
     "load_settings": ("latexprep.workflow.config_loader", "load_settings"),
     "not_checked_summary": ("latexprep.workflow.coverage_hints", "not_checked_summary"),
     "parse_settings_text": ("latexprep.workflow.config_loader", "parse_settings_text"),
     "review_marker": ("latexprep.workflow.review_policy", "review_marker"),
     "rule_activation": ("latexprep.workflow.rule_catalogue", "rule_activation"),
+    "rule_commands": ("latexprep.workflow.rule_catalogue", "rule_commands"),
     "run_doctor": ("latexprep.workflow.doctor", "run_doctor"),
     "run_job": ("latexprep.workflow.job_runner", "run_job"),
     "validate_destination": ("latexprep.workflow.publication", "validate_destination"),

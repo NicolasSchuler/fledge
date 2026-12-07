@@ -23,7 +23,7 @@ from ..checks.build.build_checks import check_local_package_shadows
 from ..checks.manuscript.author_records import check_author_records
 from ..checks.manuscript.constraints import check_manuscript_constraints
 from ..checks.manuscript.structure_checks import check_manuscript_structure
-from ..checks.online.checks import check_online_references
+from ..checks.online.checks import OnlineProseContext, check_online_references
 from ..checks.style.suggestions import STYLE_CODES, style_suggestions
 from ..checks.submission.bundle_checks import BuiltPdfRole, check_bundle_policies
 from ..checks.submission.generated_file_checks import never_created_findings
@@ -146,6 +146,10 @@ async def build_document(
     }
     if kept_generated:
         options["kept_generated"] = kept_generated
+    if settings.build_checks.max_build_passes != 5:
+        options["max_build_passes"] = settings.build_checks.max_build_passes
+    if settings.build_checks.bibtex_min_crossrefs is not None:
+        options["bibtex_min_crossrefs"] = settings.build_checks.bibtex_min_crossrefs
     return await context.backends.build(
         tree,
         main,
@@ -619,13 +623,14 @@ def _online_references(
     Returns:
         An awaitable of the findings.
     """
-    return check_online_references(
-        root,
-        main,
-        options=context.settings.online_checks,
-        budget=context.budget,
-        analysed=_shared_analysis(context, root, main),
-    )
+    kwargs: dict[str, Any] = {
+        "options": context.settings.online_checks,
+        "budget": context.budget,
+        "analysed": _shared_analysis(context, root, main),
+    }
+    if _accepts_keyword(check_online_references, "prose_context"):
+        kwargs["prose_context"] = OnlineProseContext(options=context.settings.prose_checks)
+    return check_online_references(root, main, **kwargs)
 
 
 def _configured_pdf_checks(
@@ -900,6 +905,7 @@ def _final_source_tasks(context: JobContext, extraction: FinalExtraction) -> lis
                     context.work / "final-biber-datamodel",
                     context.runner,
                     analysed=_shared_analysis(context, root, main),
+                    options=settings.bibliography_checks,
                 ),
                 memory_mb=settings.build_memory_mb,
             )

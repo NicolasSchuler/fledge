@@ -13,16 +13,33 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Collection
+from pathlib import Path
 
 from ...core.errors import PreparationError, ToolUnavailableError
+from ...core.file_safety import read_regular_file
 from ...core.findings import EvidenceKind, Finding, Severity
+from ...core.limits import MIB
 from ...core.measurement_findings import heuristic_finding, measurement_finding, unavailable_finding
-from ...core.options.pdf_check_options import PdfCheckOptions
+from ...core.options.pdf_check_options import InkCoverageBox, PdfCheckOptions
 from ...core.rules.pdf_rule_names import PdfRule
+from ...runtime.command_runner import RunOptions
+from ...runtime.jvm_launcher import (
+    JVM_MIN_MEMORY_MB,
+    JVM_OPEN_FILES,
+    build_verapdf_jvm_argv,
+    resolve_verapdf_jvm,
+)
+from ...runtime.runner import ToolRunner
 from .geometry import finite_number
 from .qpdf_graph import QpdfObjectGraph
 from .tool_output import TracedDocument
-from .tools import DOCUMENT, PdfToolSession, ToolMeasurement
+from .tools import (
+    DOCUMENT,
+    PdfToolSession,
+    ToolMeasurement,
+    pdf_tool_version_argv,
+    refuse_reported_errors,
+)
 
 _INK_COV_LINE = re.compile(
     r"^\s*([0-9]+(?:\.[0-9]+)?)\s+([0-9]+(?:\.[0-9]+)?)\s+"
@@ -30,26 +47,67 @@ _INK_COV_LINE = re.compile(
 )
 _COLOR_EPSILON = 0.05  # Ghostscript ink_cov reports percentages in [0, 100].
 _MAX_SAMPLES = 20
+_MAX_VERAPDF_PROFILE_BYTES = 2 * MIB
+_MAX_ICC_PROFILE_BYTES = 16 * MIB
+_XML_UNSAFE_DECLARATION_RE = re.compile(rb"<!\s*(?:DOCTYPE|ENTITY)\b", re.IGNORECASE)
+_GS_MAX_BITMAP_BYTES = 33_554_432
 
 
-def verapdf_argv(profile: str) -> list[str]:
-    """Build the sandboxed ``verapdf`` command line for one ISO profile."""
-    return ["verapdf", "--flavour", profile, "--format", "json", DOCUMENT]
+def verapdf_argv(
+    profile: str | None,
+    *,
+    profile_file: str | None = None,
+    max_failures_displayed: int = 10,
+) -> list[str]:
+    """Build the sandboxed ``verapdf`` command line for a built-in or custom XML profile."""
+    argv = ["verapdf"]
+    if profile_file is not None:
+        argv.extend(["--profile", profile_file])
+    elif profile is not None:
+        argv.extend(["--flavour", profile])
+    argv.extend(
+        [
+            "--format",
+            "json",
+            "--maxfailuresdisplayed",
+            str(max_failures_displayed),
+            "--loglevel",
+            "1",
+            DOCUMENT,
+        ]
+    )
+    return argv
 
 
-def gs_ink_cov_argv() -> list[str]:
-    """Build the sandboxed Ghostscript ``ink_cov`` command line."""
-    return [
+def gs_ink_cov_argv(
+    *,
+    dpi: int = 75,
+    box: InkCoverageBox = "crop",
+    icc_profile: str | None = None,
+) -> list[str]:
+    """Build the hardened sandboxed Ghostscript ``ink_cov`` command line."""
+    argv = [
         "gs",
         "-q",
-        "-o",
-        "-",
+        "-P-",
         "-dSAFER",
         "-dBATCH",
         "-dNOPAUSE",
-        "-sDEVICE=ink_cov",
-        DOCUMENT,
+        "-dNOPROMPT",
+        "-dNumRenderingThreads=1",
+        f"-dMaxBitmap={_GS_MAX_BITMAP_BYTES}",
     ]
+    if icc_profile is not None:
+        argv.append(f"--permit-file-read={icc_profile}")
+    argv.extend(["-o", "-", "-sDEVICE=ink_cov", f"-r{dpi}"])
+    if box == "crop":
+        argv.append("-dUseCropBox")
+    elif box == "trim":
+        argv.append("-dUseTrimBox")
+    if icc_profile is not None:
+        argv.append(f"-sOutputICCProfile={icc_profile}")
+    argv.extend(["-f", DOCUMENT])
+    return argv
 
 
 def _extract_verapdf_failures(validation: dict[str, object]) -> list[dict[str, object]]:
@@ -107,46 +165,132 @@ def _parse_verapdf_output(output: str, profile: str) -> list[Finding]:
     ]
 
 
+def _verapdf_memory_mb(session: PdfToolSession, requested_mb: int) -> int:
+    """Clamp requested veraPDF JVM memory to runner limits and active budget ceiling."""
+    wanted = max(JVM_MIN_MEMORY_MB, requested_mb)
+    ceilings = [session.runner.limits.max_memory_mb]
+    if (budget := session.budget or session.runner.budget) is not None:
+        held = budget.current_lease if session.budget is None else None
+        ceilings.append(held.memory_mb if held is not None else budget.available_memory_mb)
+    return min(wanted, *ceilings)
+
+
+def _freeze_verapdf_profile(
+    session: PdfToolSession, raw_path: str, stage_dir: Path, inputs_dir: Path
+) -> Path:
+    """Validate once and freeze a custom veraPDF XML profile under a fixed literal basename."""
+    candidate = Path(raw_path)
+    if candidate.is_symlink() or not candidate.is_file():
+        raise PreparationError("veraPDF profile file must be an existing regular non-symlink file")
+    data = read_regular_file(candidate, _MAX_VERAPDF_PROFILE_BYTES)
+    if b"\0" in data or _XML_UNSAFE_DECLARATION_RE.search(data):
+        raise PreparationError(
+            "veraPDF profile XML must not contain NUL bytes, DOCTYPE, or ENTITY declarations"
+        )
+    stage_dir.mkdir(parents=True, exist_ok=True)
+    staged = stage_dir / "verapdf-profile.xml"
+    staged.write_bytes(data)
+    return session.runner.freeze_input(staged, inputs_dir)
+
+
+def _verapdf_error_message(returncode: int) -> str:
+    """Return an actionable diagnostic message for non-validation veraPDF exit codes."""
+    if returncode == 3:
+        return (
+            "veraPDF ran out of memory (exit status 3); raise pdf_checks.verapdf_memory_mb "
+            "and build_memory_mb"
+        )
+    if returncode == 8:
+        return "veraPDF cannot validate an encrypted PDF (exit status 8)"
+    return f"veraPDF failed with exit status {returncode}"
+
+
+def _evaluate_verapdf_result(result: object, label: str) -> list[Finding]:
+    """Validate veraPDF exit status and JSON stdout, returning ``PDF406`` findings."""
+    if (
+        getattr(result, "timed_out", False)
+        or getattr(result, "output_limited", False)
+        or getattr(result, "resource_exceeded", None) is not None
+    ):
+        raise PreparationError("veraPDF did not complete within resource limits")
+    returncode = int(getattr(result, "returncode", 1))
+    if returncode not in {0, 1}:
+        raise PreparationError(_verapdf_error_message(returncode))
+    stdout = str(getattr(result, "stdout", ""))
+    stderr = str(getattr(result, "stderr", ""))
+    if returncode == 1 and not stdout.lstrip().startswith("{"):
+        first_err = next((line.strip() for line in stderr.splitlines() if line.strip()), "")
+        detail = f": {first_err[:200]}" if first_err else ""
+        raise PreparationError(f"veraPDF failed before producing JSON output{detail}")
+    return _parse_verapdf_output(stdout, label)
+
+
 async def measure_verapdf_conformance(
     session: PdfToolSession, _pages: int, options: PdfCheckOptions, rules: Collection[str]
 ) -> list[Finding]:
     """Run sandboxed veraPDF conformance validation (``PDF406``)."""
     profile = options.verapdf_profile
-    if profile is None or PdfRule.VERAPDF_CONFORMANCE not in rules:
+    profile_file = options.verapdf_profile_file
+    if (profile is None and profile_file is None) or PdfRule.VERAPDF_CONFORMANCE not in rules:
         return []
+    label = profile if profile is not None else Path(profile_file or "custom.xml").name
     pdf_path = session.inputs["document"]
-    raw_argv = verapdf_argv(profile)
-    argv = [str(pdf_path) if token == DOCUMENT else token for token in raw_argv]
-    run_dir = session.work / f"verapdf-{profile}"
-    run_dir.mkdir(parents=True, exist_ok=True)
-    try:
-        async with session.lease(
-            f"verapdf:{profile}", memory_mb=session.measurement_memory_mb(raw_argv)
-        ):
-            # Use the per-invocation run_dir as writable workspace so it never overlaps
-            # session.work / "inputs" where the frozen read-only PDF lives.
-            result = await session.runner.run(
-                argv, run_dir, run_dir, readonly_inputs=(pdf_path,)
+    run_dir = (session.work / f"verapdf-{profile or 'custom'}").resolve()
+    cmd_work = run_dir / "run"
+    cmd_work.mkdir(parents=True, exist_ok=True)
+    readonly_inputs: list[Path] = [pdf_path]
+    frozen_profile: Path | None = None
+    if profile_file is not None:
+        try:
+            frozen_profile = _freeze_verapdf_profile(
+                session, profile_file, run_dir / "staged", run_dir / "inputs"
             )
-    except (ToolUnavailableError, PreparationError, OSError) as error:
+        except (PreparationError, OSError) as error:
+            return [unavailable_finding(PdfRule.VERAPDF_CONFORMANCE, error)]
+        readonly_inputs.append(frozen_profile)
+    raw_argv = verapdf_argv(
+        profile,
+        profile_file=str(frozen_profile) if frozen_profile is not None else None,
+        max_failures_displayed=options.verapdf_max_failures_displayed,
+    )
+    app_args = [str(pdf_path) if token == DOCUMENT else token for token in raw_argv[1:]]
+    memory_mb = _verapdf_memory_mb(session, options.verapdf_memory_mb)
+    jvm_tmp = cmd_work / "jvm-tmp"
+    jvm_home = cmd_work / "jvm-home"
+    jvm_tmp.mkdir(parents=True, exist_ok=True)
+    (jvm_home / "verapdf" / "config").mkdir(parents=True, exist_ok=True)
+    try:
+        spec = resolve_verapdf_jvm() if isinstance(session.runner, ToolRunner) else None
+    except ToolUnavailableError as error:
         return [unavailable_finding(PdfRule.VERAPDF_CONFORMANCE, error)]
-    if result.timed_out or result.output_limited or result.resource_exceeded is not None:
-        return [
-            unavailable_finding(
-                PdfRule.VERAPDF_CONFORMANCE,
-                PreparationError("veraPDF did not complete within resource limits"),
-            )
-        ]
-    if result.returncode not in {0, 1}:
-        return [
-            unavailable_finding(
-                PdfRule.VERAPDF_CONFORMANCE,
-                PreparationError(f"veraPDF failed with exit status {result.returncode}"),
-            )
-        ]
+    if spec is not None:
+        argv = build_verapdf_jvm_argv(
+            spec,
+            app_args,
+            tmp_dir=jvm_tmp,
+            home_dir=jvm_home,
+            memory_mb=memory_mb,
+        )
+        run_options = RunOptions(
+            jvm_mode=True,
+            open_files=JVM_OPEN_FILES,
+            extra_env=(("APPDATA", str(jvm_home)),),
+        )
+    else:
+        argv = ["verapdf", *app_args]
+        run_options = RunOptions(extra_env=(("APPDATA", str(jvm_home)),))
     try:
-        return _parse_verapdf_output(result.stdout, profile)
-    except PreparationError as error:
+        async with session.lease(f"verapdf:{label}", memory_mb=memory_mb):
+            result = await session.runner.run(
+                argv,
+                cmd_work,
+                cmd_work,
+                readonly_inputs=tuple(readonly_inputs),
+                memory_mb=memory_mb,
+                options=run_options,
+            )
+        return _evaluate_verapdf_result(result, label)
+    except (ToolUnavailableError, PreparationError, OSError) as error:
         return [unavailable_finding(PdfRule.VERAPDF_CONFORMANCE, error)]
 
 
@@ -229,6 +373,25 @@ def _ink_cov_findings(
     return findings
 
 
+def _freeze_icc_profile(
+    session: PdfToolSession, raw_path: str, stage_dir: Path, inputs_dir: Path
+) -> Path:
+    """Validate once and freeze a custom ``.icc`` / ``.icm`` profile under a safe basename."""
+    candidate = Path(raw_path)
+    if candidate.is_symlink() or not candidate.is_file():
+        raise PreparationError("ICC color profile must be an existing regular non-symlink file")
+    data = read_regular_file(candidate, _MAX_ICC_PROFILE_BYTES)
+    stage_dir.mkdir(parents=True, exist_ok=True)
+    staged = stage_dir / "output-profile.icc"
+    staged.write_bytes(data)
+    frozen = session.runner.freeze_input(staged, inputs_dir)
+    if any(ch in ":*" for ch in str(frozen)):
+        raise PreparationError(
+            "Frozen ICC profile path contains characters Ghostscript interprets as path delimiters"
+        )
+    return frozen
+
+
 async def measure_ink_coverage(
     session: PdfToolSession, pages: int, options: PdfCheckOptions, rules: Collection[str]
 ) -> list[Finding]:
@@ -237,13 +400,51 @@ async def measure_ink_coverage(
         str(PdfRule.INK_COVERAGE): "error",
         str(PdfRule.COLOR_PAGES): "warning",
     }
-    return await ToolMeasurement(
-        "gs-ink-cov",
-        gs_ink_cov_argv(),
-        tuple(rules),
-        lambda result: _ink_cov_findings(result.stdout, pages, options, rules),
-        severities=severities,
-    ).run(session)
+    if options.ink_coverage_icc_profile is None:
+        return await ToolMeasurement(
+            "gs-ink-cov",
+            gs_ink_cov_argv(dpi=options.ink_coverage_dpi, box=options.ink_coverage_box),
+            tuple(rules),
+            lambda result: _ink_cov_findings(result.stdout, pages, options, rules),
+            severities=severities,
+        ).run(session)
+    pdf_path = session.inputs["document"]
+    run_dir = (session.work / "gs-ink-cov-icc").resolve()
+    version_work = run_dir / "version"
+    cmd_work = run_dir / "run"
+    version_work.mkdir(parents=True, exist_ok=True)
+    cmd_work.mkdir(parents=True, exist_ok=True)
+    try:
+        frozen_icc = _freeze_icc_profile(
+            session, options.ink_coverage_icc_profile, run_dir / "staged", run_dir / "inputs"
+        )
+        raw_argv = gs_ink_cov_argv(
+            dpi=options.ink_coverage_dpi,
+            box=options.ink_coverage_box,
+            icc_profile=str(frozen_icc),
+        )
+        argv = [str(pdf_path) if token == DOCUMENT else token for token in raw_argv]
+        memory_mb = session.measurement_memory_mb(raw_argv)
+        async with session.lease("gs-ink-cov", memory_mb=memory_mb):
+            session.versions["gs"] = await session.runner.tool_version(
+                pdf_tool_version_argv("gs"), version_work
+            )
+            result = await session.runner.run(
+                argv,
+                cmd_work,
+                cmd_work,
+                readonly_inputs=(pdf_path, frozen_icc),
+                memory_mb=memory_mb,
+            )
+        if (reason := result.failure_reason("gs")) is not None:
+            raise PreparationError(reason)
+        refuse_reported_errors(result.stderr, "gs")
+        return _ink_cov_findings(result.stdout, pages, options, rules)
+    except (ToolUnavailableError, PreparationError, OSError) as error:
+        return [
+            unavailable_finding(rule, error, severity=severities.get(rule, "error"))
+            for rule in rules
+        ]
 
 
 def rich_black_text_finding(trace: TracedDocument) -> Finding:

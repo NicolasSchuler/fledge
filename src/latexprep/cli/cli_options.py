@@ -187,7 +187,8 @@ missing_optional_tools_option = click.option(
 online_option = click.option(
     "--online/--offline",
     default=None,
-    help="Allow configured DOI/URL checks to send public queries; offline by default.",
+    help="Allow configured online checks (DOI/URL queries, or opt-in LanguageTool prose); "
+    "offline by default.",
 )
 engine_option = click.option(
     "--engine",

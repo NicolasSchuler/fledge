@@ -22,7 +22,9 @@ from latexprep.cli import CommandOptions, cli
 from latexprep.cli.command_options import debug_enabled
 from latexprep.cli.report_formats import OutputFormat
 from latexprep.core.report import Outcome, Report
-from latexprep.workflow.job_context import JobRequest
+from latexprep.core.rules.rules import RULES
+from latexprep.workflow.job_context import JobCommand, JobRequest
+from latexprep.workflow.rule_catalogue import command_runs_rule
 from tests.support import ProjectTestCase
 
 # The job commands, by their name path below ``fledge``.
@@ -34,6 +36,18 @@ JOB_COMMANDS = (
     ("fmt",),
     ("pdf", "check"),
 )
+
+
+def _expected_suggest(command: JobCommand) -> tuple[str, ...]:
+    """Return the expected ``checks.select`` tuple when ``--suggest`` is given."""
+    return (
+        "ALL",
+        *sorted(
+            rule.code
+            for rule in RULES
+            if rule.suggestion and rule.code != "CHK001" and command_runs_rule(command, rule.code)
+        ),
+    )
 
 
 @dataclasses.dataclass
@@ -252,20 +266,7 @@ class OptionTableTests(ProjectTestCase):
                 **document,
                 "suggest": (
                     ("--suggest",),
-                    setting(
-                        "checks.select",
-                        (
-                            "ALL",
-                            "STY1",
-                            "STY2",
-                            "STY3",
-                            "STY401",
-                            "STY501",
-                            "BIB111",
-                            "BIB112",
-                            "BIB113",
-                        ),
-                    ),
+                    setting("checks.select", _expected_suggest(JobCommand.INSPECT)),
                 ),
             },
             ("check",): {
@@ -275,24 +276,7 @@ class OptionTableTests(ProjectTestCase):
                 **builds,
                 "suggest": (
                     ("--suggest",),
-                    setting(
-                        "checks.select",
-                        (
-                            "ALL",
-                            "STY1",
-                            "STY2",
-                            "STY3",
-                            "STY401",
-                            "STY501",
-                            "BIB111",
-                            "BIB112",
-                            "BIB113",
-                            "BLD013",
-                            "BLD014",
-                            "BLD015",
-                            "BLD023",
-                        ),
-                    ),
+                    setting("checks.select", _expected_suggest(JobCommand.CHECK)),
                 ),
                 "emit_bib_edits": (
                     ("--emit-bib-edits", str(root / "edits.toml")),
@@ -307,24 +291,7 @@ class OptionTableTests(ProjectTestCase):
                 **preparation,
                 "suggest": (
                     ("--suggest",),
-                    setting(
-                        "checks.select",
-                        (
-                            "ALL",
-                            "STY1",
-                            "STY2",
-                            "STY3",
-                            "STY401",
-                            "STY501",
-                            "BIB111",
-                            "BIB112",
-                            "BIB113",
-                            "BLD013",
-                            "BLD014",
-                            "BLD015",
-                            "BLD023",
-                        ),
-                    ),
+                    setting("checks.select", _expected_suggest(JobCommand.PREPARE)),
                 ),
             },
             ("bib", "check"): {
@@ -334,7 +301,7 @@ class OptionTableTests(ProjectTestCase):
                 "select_checks": (("--select", "BIB"), setting("checks.select", ("BIB",))),
                 "suggest": (
                     ("--suggest",),
-                    setting("checks.select", ("ALL", "BIB111", "BIB112", "BIB113")),
+                    setting("checks.select", _expected_suggest(JobCommand.BIBLIOGRAPHY)),
                 ),
                 "emit_bib_edits": (
                     ("--emit-bib-edits", str(root / "edits.toml")),

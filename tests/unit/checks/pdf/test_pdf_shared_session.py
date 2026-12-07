@@ -33,7 +33,7 @@ from latexprep.core.options.pdf_artwork_options import PdfArtworkOptions
 from latexprep.core.options.pdf_check_options import PdfCheckOptions
 from latexprep.core.options.submission_options import SubmissionOptions
 from latexprep.core.resource_budget import ResourceBudget
-from latexprep.runtime.command_runner import CommandResult
+from latexprep.runtime.command_runner import CommandResult, RunOptions
 from latexprep.workflow.pdf_pipeline import PdfCheckSettings, run_standalone_pdf_checks
 from tests.pdf_fakes import DetailRunner
 from tests.support import AsyncProjectTestCase
@@ -109,6 +109,7 @@ class SharedRunner(DetailRunner):
         *,
         readonly_inputs: tuple[Path, ...] = (),
         memory_mb: int | None = None,
+        options: RunOptions | None = None,
     ) -> CommandResult:
         """Fail the ``fail_once`` tool once; otherwise answer as :class:`DetailRunner` does.
 

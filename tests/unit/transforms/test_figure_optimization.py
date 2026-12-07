@@ -44,6 +44,14 @@ class _FakeRunner:
         self.budget = None
         self.missing = missing or set()
         self.calls: list[list[str]] = []
+        self.frozen_paths: set[Path] = set()
+
+    def freeze_input(self, source: Path, directory: Path) -> Path:
+        directory.mkdir(parents=True, exist_ok=True)
+        dest = (directory / f"frozen-{len(self.frozen_paths)}-{source.name}").resolve()
+        dest.write_bytes(source.read_bytes())
+        self.frozen_paths.add(dest)
+        return dest
 
     async def run(self, argv: list[str], cwd: Path, workspace: Path, **kwargs) -> CommandResult:
         self.calls.append(list(argv))
@@ -53,7 +61,9 @@ class _FakeRunner:
         if tool == "qpdf":
             Path(argv[-1]).write_bytes(b"%PDF-1.4\n%small\n")
         elif tool == "magick":
-            Path(argv[-1]).write_bytes(b"\xff\xd8\xff\xe0smalljpg\xff\xd9")
+            out_token = argv[-1]
+            assert out_token.startswith(("png:", "jpeg:")), out_token
+            Path(out_token.split(":", 1)[1]).write_bytes(b"\xff\xd8\xff\xe0smalljpg\xff\xd9")
         elif tool == "inkscape":
             out_arg = next(a for a in argv if a.startswith("--export-filename="))
             Path(out_arg.split("=", 1)[1]).write_bytes(b"%PDF-1.4\n%from-svg\n")

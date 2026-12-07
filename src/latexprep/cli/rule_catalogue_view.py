@@ -22,7 +22,9 @@ from ..workflow import (
     SUGGESTION,
     RuleActivation,
     activation_options,
+    guard_activation_options,
     rule_activation,
+    rule_commands,
 )
 
 _ACTIVATION_HELP = (
@@ -47,6 +49,8 @@ def rule_payload(rule: Rule, defaults: Settings) -> dict[str, object]:
         **rule.to_dict(),
         "activation": activation.kind,
         "enabled_by": list(activation_options(activation)),
+        "commands": list(rule_commands(rule)),
+        "optional_tools": list(rule.optional_tools),
     }
 
 
@@ -101,6 +105,15 @@ def print_rule_explanation(rule: Rule, console: Console, *, defaults: Settings) 
     console.print(Text(f"{rule.code}: {rule.title}", style="bold"))
     console.print(Text(rule.description))
     console.print(Text(_activation_line(rule_activation(rule, defaults))))
+    if guard_options := guard_activation_options(rule):
+        console.print(Text(f"Triggered by: {' or '.join(guard_options)}"))
+    console.print(Text(f"Applies to: {', '.join(rule_commands(rule))}"))
+    review_line = (
+        "yes (eligible for accepted_exceptions / suppressions)" if rule.reviewable else "no"
+    )
+    console.print(Text(f"Reviewable: {review_line}"))
+    if rule.optional_tools:
+        console.print(Text(f"Optional tools: {', '.join(rule.optional_tools)}"))
     console.print(Text(f"Next: {rule.fix}"))
     if rule.reference_url:
         console.print(Text(f"Reference: {rule.reference_url}"))

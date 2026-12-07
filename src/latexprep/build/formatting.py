@@ -43,6 +43,13 @@ from ..runtime.command_runner import CommandResult, CommandRunner, RuntimeLimits
 from ..tex.tex_commands import ROOT_SUFFIXES
 from ..tex.tex_lexer import MAX_SOURCE_BYTES
 from ..tex.tex_protected_regions import protected_spans
+from ._texfmt_configuration import (
+    TEXFMT_CONFIG_NAME,
+    EffectiveTexfmtConfig,
+    build_effective_texfmt_config,
+    read_project_texfmt_config,
+    serialize_texfmt_toml,
+)
 
 _FORMATTER_MEMORY_MB = 128
 # Memory reserved per byte of source and of formatter output: decoded strings, split
@@ -63,11 +70,14 @@ class FormatterContext:
         executable: The tex-fmt executable.
         runner: Runs tex-fmt.
         options: The formatting options.
+        texfmt_config: Synthesized tex-fmt configuration text when extended or project
+            style settings apply, or ``None`` to pass ``--noconfig``.
     """
 
     executable: str
     runner: CommandRunner
     options: FormattingOptions
+    texfmt_config: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -263,16 +273,25 @@ async def _run_passes(job: FormatJob, context: FormatterContext, original: bytes
     target = job.workspace / job.path.name
     target.write_bytes(original)
     options = context.options
-    command = [
-        context.executable,
-        "--noconfig",
-        "--print",
-        "--wraplen",
-        str(options.wrap_length),
-        "--tabsize",
-        str(options.tab_size),
-        f"./{job.path.name}",
-    ]
+    if context.texfmt_config is not None:
+        (job.workspace / TEXFMT_CONFIG_NAME).write_text(context.texfmt_config, encoding="utf-8")
+        command = [
+            context.executable,
+            "--config",
+            f"./{TEXFMT_CONFIG_NAME}",
+            f"./{job.path.name}",
+        ]
+    else:
+        command = [
+            context.executable,
+            "--noconfig",
+            "--print",
+            "--wraplen",
+            str(options.wrap_length),
+            "--tabsize",
+            str(options.tab_size),
+            f"./{job.path.name}",
+        ]
     updated_text = await _tex_fmt(context, command, job.workspace, "tex-fmt")
     updated = updated_text.encode("utf-8")
     target.write_bytes(updated)
@@ -664,6 +683,7 @@ async def format_project(
     options: FormattingOptions,
     *,
     budget: ResourceBudget | None = None,
+    config_source: Path | None = None,
 ) -> FormattingResult:
     """Propose tex-fmt formatting for the TeX documents under ``source``; write nothing there.
 
@@ -678,6 +698,8 @@ async def format_project(
         options: The formatting options.
         budget: With a budget, files are formatted in parallel, each holding a memory
             lease; without one they run in turn.
+        config_source: Optional directory searched for a project ``tex-fmt.toml`` when
+            ``options.use_project_config`` is enabled; defaults to ``source``.
 
     Returns:
         The proposals with their original bytes, the changes, the findings and the
@@ -691,6 +713,28 @@ async def format_project(
     if stop is not None:
         result.findings.append(stop)
         return result
+    project_config = None
+    if options.use_project_config:
+        cfg_outcome = read_project_texfmt_config(config_source or source)
+        if cfg_outcome.refusal is not None:
+            result.findings.append(
+                Finding(
+                    "source.format_execution",
+                    f"tex-fmt was not run: {TEXFMT_CONFIG_NAME} {cfg_outcome.refusal}.",
+                    severity="error",
+                    status="inconclusive",
+                    path=TEXFMT_CONFIG_NAME,
+                    suggestion=(
+                        f"Fix {TEXFMT_CONFIG_NAME} to use only supported formatting style keys, "
+                        "or set formatting_options.use_project_config = false."
+                    ),
+                )
+            )
+            return result
+        project_config = cfg_outcome.config
+    effective_cfg: EffectiveTexfmtConfig | None = build_effective_texfmt_config(
+        options, project_config
+    )
     executable = shutil.which("tex-fmt")
     if executable is None:
         result.findings.append(
@@ -714,6 +758,7 @@ async def format_project(
         )
         return result
     result.tools["tex-fmt"] = version.to_report()
-    context = FormatterContext(executable, runner, options)
+    texfmt_toml = serialize_texfmt_toml(effective_cfg) if effective_cfg is not None else None
+    context = FormatterContext(executable, runner, options, texfmt_toml)
     _summarize(result, await _format_all(selection.files, work, context, budget))
     return result

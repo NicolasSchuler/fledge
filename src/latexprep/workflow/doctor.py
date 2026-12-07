@@ -26,8 +26,9 @@ from ..checks.pdf.inventory import inspect_pdf_inventory, required_inspection_to
 from ..checks.pdf.job_sessions import PdfJobSessions
 from ..checks.pdf.structure_checks import required_structure_tools
 from ..checks.pdf.tools import PDF_TOOLS, pdf_tool_version_argv
+from ..checks.style.prose_lint import active_local_prose_linters
 from ..core.check_selection import suggestion_selected
-from ..core.errors import PreparationError
+from ..core.errors import PreparationError, ToolUnavailableError
 from ..core.execution_records import (
     CONFIG_PATH_KEY,
     PROJECT_KEY,
@@ -51,9 +52,17 @@ from ..core.report import (
 from ..core.resource_budget import ResourceBudget, ResourceClass
 from ..core.rules.chktex_rules import CHKTEX_WARNING
 from ..core.setting_choices import BibliographyBackend, Engine
-from ..core.settings import Settings
-from ..runtime.command_runner import ToolVersion
+from ..core.settings import COORDINATOR_MEMORY_MB, Settings
+from ..runtime.command_runner import RunOptions, ToolVersion
+from ..runtime.jvm_launcher import (
+    JVM_OPEN_FILES,
+    build_jvm_jar_argv,
+    build_verapdf_jvm_argv,
+    resolve_jvm_jar_tool,
+    resolve_verapdf_jvm,
+)
 from ..runtime.runner import ToolRunner
+from ..runtime.tool_versions import verified_version
 from ..runtime.toolchain import install_hint
 from .job_execution import JobDeadlineExceeded, JobExecution
 
@@ -247,6 +256,34 @@ class SelectedTools(NamedTuple):
     optional: set[str]
 
 
+def _optional_source_and_transform_tools(settings: Settings) -> set[str]:
+    """Return optional external tools enabled by source, prose, or figure settings."""
+    optional: set[str] = set()
+    if suggestion_selected(settings.checks, CHKTEX_WARNING.code):
+        optional.add(CHKTEX)
+    optional.update(active_local_prose_linters(settings.manuscript_checks, settings.prose_checks))
+    if settings.prose_checks.readability_enabled:
+        optional.add("style")
+    if settings.bibliography_checks.validate_biber_datamodel:
+        optional.add("biber")
+    mc = settings.manuscript_checks
+    if mc.manuscript_min_words is not None or mc.manuscript_max_words is not None:
+        optional.add("texcount")
+    st = settings.source_transforms
+    if st.optimize_pdf_figures:
+        optional.add("qpdf")
+    if st.optimize_raster_figures and (
+        st.raster_max_dimension_px is not None
+        or st.convert_opaque_png_to_jpeg
+        or st.raster_strip_metadata
+        or st.raster_colorspace is not None
+    ):
+        optional.add("magick")
+    if st.convert_svg_to_pdf:
+        optional.add("inkscape")
+    return optional
+
+
 def selected_tools(settings: Settings) -> SelectedTools:
     """List the tools a diagnostic run must find, and the optional ones the settings select.
 
@@ -274,11 +311,8 @@ def selected_tools(settings: Settings) -> SelectedTools:
         | required_structure_tools(settings.structure_checks)
         | required_artwork_tools(settings.rendered_pdf_artwork)
         | required_artwork_tools(settings.included_figure_artwork)
+        | _optional_source_and_transform_tools(settings)
     )
-    # The chktex lint is an opt-in suggestion that never changes the outcome, so chktex is
-    # advisory too, and only when CHK001 is selected as the jobs select it.
-    if suggestion_selected(settings.checks, CHKTEX_WARNING.code):
-        optional.add(CHKTEX)
     optional -= required
     return SelectedTools(required, optional)
 
@@ -523,6 +557,103 @@ async def _probe_sandbox(run: _DoctorRun) -> bool:
     return True
 
 
+def _jvm_probe_memory_mb(run: _DoctorRun, tool_label: str) -> int:
+    """Return a bounded memory allocation for a JVM tool version probe."""
+    probe_memory_mb = min(
+        256,
+        run.settings.build_memory_mb,
+        max(1, run.settings.memory_mb - COORDINATOR_MEMORY_MB),
+    )
+    if probe_memory_mb < 128:
+        raise PreparationError(
+            f"{tool_label} version probe requires at least 128 MiB, but current "
+            f"memory limits leave {probe_memory_mb} MiB."
+        )
+    return probe_memory_mb
+
+
+async def _probe_jvm_version(run: _DoctorRun, name: str, workspace: Path) -> ToolVersion | None:
+    """Probe a JVM-backed tool (``languagetool`` or ``verapdf``) directly via OpenJDK."""
+    if name == "languagetool":
+        try:
+            spec = resolve_jvm_jar_tool("languagetool", "languagetool-commandline.jar")
+        except ToolUnavailableError:
+            return None
+        if spec is None:
+            return None
+        probe_memory_mb = _jvm_probe_memory_mb(run, "LanguageTool")
+        jvm_tmp, jvm_home = workspace / "jvm-tmp", workspace / "jvm-home"
+        jvm_tmp.mkdir(parents=True, exist_ok=True)
+        jvm_home.mkdir(parents=True, exist_ok=True)
+        argv = build_jvm_jar_argv(
+            spec, ["--version"], tmp_dir=jvm_tmp, home_dir=jvm_home, memory_mb=probe_memory_mb
+        )
+        result = await run.runner.run(
+            argv,
+            cwd=workspace,
+            workspace=workspace,
+            memory_mb=probe_memory_mb,
+            options=RunOptions(jvm_mode=True, open_files=JVM_OPEN_FILES),
+        )
+        return verified_version(
+            [str(spec.java_executable), "-jar", str(spec.jar_path), "--version"],
+            spec.java_executable,
+            result,
+        )
+    if name == "verapdf":
+        try:
+            vp_spec = resolve_verapdf_jvm()
+        except ToolUnavailableError:
+            return None
+        if vp_spec is None:
+            return None
+        probe_memory_mb = _jvm_probe_memory_mb(run, "veraPDF")
+        jvm_tmp, jvm_home = workspace / "jvm-tmp", workspace / "jvm-home"
+        jvm_tmp.mkdir(parents=True, exist_ok=True)
+        (jvm_home / "verapdf" / "config").mkdir(parents=True, exist_ok=True)
+        argv = build_verapdf_jvm_argv(
+            vp_spec, ["--version"], tmp_dir=jvm_tmp, home_dir=jvm_home, memory_mb=probe_memory_mb
+        )
+        result = await run.runner.run(
+            argv,
+            cwd=workspace,
+            workspace=workspace,
+            memory_mb=probe_memory_mb,
+            options=RunOptions(
+                jvm_mode=True,
+                open_files=JVM_OPEN_FILES,
+                extra_env=(("APPDATA", str(jvm_home)),),
+            ),
+        )
+        return verified_version(
+            [
+                str(vp_spec.java_executable),
+                "-classpath",
+                str(vp_spec.base_dir / "bin" / "*"),
+                vp_spec.main_class,
+                "--version",
+            ],
+            vp_spec.java_executable,
+            result,
+        )
+    return None
+
+
+async def _probe_one_version(run: _DoctorRun, name: str) -> ToolVersion:
+    """Probe the version of one installed tool inside its own workspace."""
+    workspace = run.root / f"version-{name}"
+    if name in {"languagetool", "verapdf"}:
+        jvm_version = await _probe_jvm_version(run, name, workspace)
+        if jvm_version is not None:
+            return jvm_version
+    try:
+        return await run.runner.tool_version(_version_command(name), workspace)
+    except PreparationError:
+        if name == "proselint":
+            return await run.runner.tool_version(["proselint", "version"], workspace)
+        raise
+
+
 async def _verify_tool_versions(run: _DoctorRun) -> None:
     """Ask each installed tool, apart from biber, for its version under restricted execution.
 
@@ -536,10 +667,7 @@ async def _verify_tool_versions(run: _DoctorRun) -> None:
     for name in names:
         (run.root / f"version-{name}").mkdir()
     outcomes = await asyncio.gather(
-        *(
-            run.runner.tool_version(_version_command(name), run.root / f"version-{name}")
-            for name in names
-        ),
+        *(_probe_one_version(run, name) for name in names),
         return_exceptions=True,
     )
     for name, outcome in zip(names, outcomes, strict=True):
@@ -576,6 +704,7 @@ async def _diagnose_formatting(run: _DoctorRun, source: Path) -> None:
         FormattingOptions(
             wrap_length=run.settings.formatting_options.wrap_length,
             tab_size=run.settings.formatting_options.tab_size,
+            use_project_config=False,
         ),
         budget=run.budget,
     )

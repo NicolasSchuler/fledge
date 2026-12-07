@@ -200,6 +200,29 @@ class PrepareDestinationTests(InputTestCase):
         [finding] = json.loads(result.stdout)["findings"]
         self.assertIn("Output already exists", finding["message"])
 
+    def test_auto_discovered_config_cannot_enable_languagetool_or_set_server_url(self) -> None:
+        for body in (
+            "[online_checks]\nonline = true\nonline_languagetool = true\n",
+            '[online_checks]\nlanguagetool_server_url = "https://lt.example.org/v2/check"\n',
+        ):
+            with self.subTest(body=body):
+                cfg = self.project / "fledge.toml"
+                cfg.write_text(body, encoding="utf-8")
+                request, result = self.run_job_of("inspect", str(self.project), "--json")
+                self.assertIsNone(request)
+                self.assertEqual(result.exit_code, 4, result.output)
+                [finding] = json.loads(result.stdout)["findings"]
+                self.assertIn("Auto-discovered settings file", finding["message"])
+                self.assertIn("--config", finding.get("next_step") or "")
+
+                # Explicit --config trusts the caller-selected configuration file.
+                explicit_req, explicit_res = self.run_job_of(
+                    "inspect", str(self.project), "--config", str(cfg), "--json"
+                )
+                self.assertEqual(explicit_res.exit_code, 0, explicit_res.output)
+                self.assertIsNotNone(explicit_req)
+                cfg.unlink()
+
 
 class CheckSelectionNoteTests(InputTestCase):
     """``--select`` choosing checks that the command cannot run."""
@@ -211,12 +234,16 @@ class CheckSelectionNoteTests(InputTestCase):
             (("bib", "check", str(self.project), "--select", "MAN"), "fledge inspect"),
             (("bib", "check", str(self.project), "--select", "STY"), "fledge inspect"),
             (("bib", "check", str(self.project), "--select", "TEX001"), "fledge inspect"),
+            (("bib", "check", str(self.project), "--select", "NET010"), "fledge inspect"),
             (("pdf", "check", str(self.project), "--select", "STY3"), "fledge inspect"),
             (("inspect", str(self.project), "--select", "PKG301"), "fledge prepare"),
             (("inspect", str(self.project), "--select", "PRV002"), "fledge check"),
             (("pdf", "check", str(self.project), "--select", "CMP101"), "fledge check"),
             (("check", str(self.project), "--select", "BIB201"), "fledge prepare"),
+            (("inspect", str(self.project), "--select", "PRV106"), "fledge prepare"),
+            (("check", str(self.project), "--select", "PRV106"), "fledge prepare"),
             (("prepare", str(self.project), "--dry-run", "--select", "PKG303"), "fledge prepare"),
+            (("prepare", str(self.project), "--dry-run", "--select", "FMT001"), "fledge fmt"),
         ):
             with self.subTest(words=words):
                 request, result = self.run_job_of(*words)
@@ -260,8 +287,9 @@ class CheckSelectionNoteTests(InputTestCase):
             (JobCommand.INSPECT, ("TEX1", "BIB1")),
             (JobCommand.INSPECT, ("ALL", "STY")),
             (JobCommand.CHECK, ("PDF001",)),
-            (JobCommand.PREPARE, ("FMT",)),
-            (JobCommand.BIBLIOGRAPHY, ("BIB0", "NET")),
+            (JobCommand.PREPARE, ("FMT1",)),
+            (JobCommand.PREPARE, ("PRV106",)),
+            (JobCommand.BIBLIOGRAPHY, ("BIB0", "NET00")),
             (JobCommand.PDF, ("PDF313", "CMP00")),
             (JobCommand.INSPECT, ("no-such-check",)),
         )

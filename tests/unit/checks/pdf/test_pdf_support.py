@@ -49,7 +49,7 @@ from latexprep.core.measurement_findings import (
 )
 from latexprep.core.options.pdf_check_options import PdfCheckOptions
 from latexprep.core.resource_budget import ResourceBudget
-from latexprep.runtime.command_runner import CommandResult, RuntimeLimits
+from latexprep.runtime.command_runner import CommandResult, RunOptions, RuntimeLimits
 from tests.fakes import FakeCommandRunner, Reply, Script
 from tests.pdf_fakes import DetailRunner
 from tests.support import AsyncProjectTestCase
@@ -528,6 +528,7 @@ class MemoryRecordingRunner(FakeCommandRunner):
         *,
         readonly_inputs: tuple[Path, ...] = (),
         memory_mb: int | None = None,
+        options: RunOptions | None = None,
     ) -> CommandResult:
         """Record the cap and the held lease, then answer as the base runner or as stopped.
 

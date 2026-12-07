@@ -7,7 +7,11 @@ altering originals) and are verified afterwards by ``PDF103`` minimum-DPI checks
 
 from __future__ import annotations
 
+import os
+import re
 import struct
+import tempfile
+import xml.etree.ElementTree as ET
 import zlib
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
@@ -22,7 +26,7 @@ from ..core.options.source_transform_options import SourceTransformOptions
 from ..core.png_support import PNG_SIGNATURE, iter_png_chunks
 from ..core.report import Change, ChangeKind
 from ..core.text_edits import TextEdit, apply_text_edits
-from ..runtime.command_runner import CommandRunner
+from ..runtime.command_runner import CommandRunner, RunOptions
 from ..tex.tex_commands import ROOT_SUFFIXES
 from ..tex.tex_lexer import scan_source_commands
 from ..tex.tex_spans import definition_spans, in_half_open_span
@@ -30,9 +34,43 @@ from ..tex.tex_spans import definition_spans, in_half_open_span
 _RULE = "source_transform.optimize_figures"
 _MAX_FIGURE_BYTES = 32 * MIB
 _MAX_PNG_DECODED_BYTES = 64 * MIB
-_JPEG_QUALITY = 88
 _ZLIB_CHUNK_SIZE = 64 * 1024
 _GRAPHICS_EXTS = frozenset({".pdf", ".png", ".jpg", ".jpeg", ".eps", ".svg"})
+_PNG_METADATA_CHUNKS = frozenset({b"tEXt", b"zTXt", b"iTXt", b"tIME", b"eXIf"})
+_SVG_UNSAFE_XML_RE = re.compile(
+    r"<!\s*(?:DOCTYPE|ENTITY|ELEMENT|ATTLIST|NOTATION)\b", re.IGNORECASE
+)
+_SVG_CSS_URL_RE = re.compile(r"url\(\s*(?:(['\"])(.*?)\1|([^)'\"\s]+))\s*\)", re.IGNORECASE)
+_SVG_IMPORT_RE = re.compile(r"@import\b", re.IGNORECASE)
+_XINCLUDE_NS = frozenset({"http://www.w3.org/2001/XInclude", "http://www.w3.org/2003/XInclude"})
+_SVG_REF_ATTRS = frozenset({"href", "{http://www.w3.org/1999/xlink}href", "src"})
+_SVG_FORBIDDEN_ATTR_LOCALS = frozenset({"base", "absref"})
+# Defense-in-depth ImageMagick policy blocking delegates, filters, indirect reads, pipes,
+# and non-PNG/JPEG coders alongside explicit coder pinning and the OS sandbox.
+_MAGICK_STRICT_POLICY_XML = """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policymap [
+  <!ELEMENT policymap (policy)*>
+  <!ATTLIST policymap xmlns CDATA #FIXED ''>
+  <!ELEMENT policy EMPTY>
+  <!ATTLIST policy domain (delegate|coder|filter|path|resource|system|cache) #IMPLIED>
+  <!ATTLIST policy name CDATA #IMPLIED>
+  <!ATTLIST policy rights CDATA #IMPLIED>
+  <!ATTLIST policy pattern CDATA #IMPLIED>
+  <!ATTLIST policy value CDATA #IMPLIED>
+]>
+<policymap>
+  <policy domain="delegate" rights="none" pattern="*"/>
+  <policy domain="filter" rights="none" pattern="*"/>
+  <policy domain="path" rights="none" pattern="@*"/>
+  <policy domain="path" rights="none" pattern="|*"/>
+  <policy domain="path" rights="none" pattern="-"/>
+  <policy domain="coder" rights="none" pattern="*"/>
+  <policy domain="coder" rights="read|write" pattern="{PNG,JPEG,JPG}"/>
+  <policy domain="system" name="filename:literal" value="true"/>
+  <policy domain="cache" name="synchronize" value="true"/>
+  <policy domain="resource" name="thread" value="1"/>
+</policymap>
+"""
 
 
 @dataclass(slots=True)
@@ -142,7 +180,7 @@ def _rewrite_tex_figure_ref(
 ) -> None:
     r"""Update active ``\includegraphics`` / ``\includesvg`` spans in staged TeX copies."""
     old_stem = old_rel.rsplit(".", 1)[0]
-    is_svg_to_pdf = old_rel.endswith(".svg") and new_rel.endswith(".pdf")
+    is_svg_to_pdf = old_rel.lower().endswith(".svg") and new_rel.lower().endswith(".pdf")
     match_stem = allow_stem and not _has_same_stem_sibling(files, old_rel, new_rel)
     for name, path in sorted(files.items()):
         if PurePosixPath(name).suffix.lower() not in ROOT_SUFFIXES or not path.is_file():
@@ -170,9 +208,7 @@ def _rewrite_tex_figure_ref(
                 continue
             if cmd.name == "includesvg" and is_svg_to_pdf:
                 opts = (
-                    text[cmd.options[0].start - 1 : cmd.options[-1].end + 1]
-                    if cmd.options
-                    else ""
+                    text[cmd.options[0].start - 1 : cmd.options[-1].end + 1] if cmd.options else ""
                 )
                 edits.append(
                     TextEdit(cmd.start, arg.end + 1, f"\\includegraphics{opts}{{{new_rel}}}")
@@ -183,13 +219,64 @@ def _rewrite_tex_figure_ref(
             path.write_text(apply_text_edits(text, edits), encoding="utf-8")
 
 
+def _atomic_write_bytes(target: Path, data: bytes) -> None:
+    """Write ``data`` to a sibling temp file and atomically replace ``target``."""
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=target.parent)
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+        tmp_path.replace(target)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+
+def _strip_png_metadata_chunks(data: bytes) -> bytes:
+    """Remove PNG textual/timestamp/EXIF chunks while preserving ``iCCP`` and rendering data."""
+    if not data.startswith(PNG_SIGNATURE):
+        return data
+    out = bytearray(PNG_SIGNATURE)
+    for chunk_type, payload in iter_png_chunks(data, max_chunks=4096):
+        if chunk_type not in _PNG_METADATA_CHUNKS:
+            _append_png_chunk(out, chunk_type, payload)
+    return bytes(out)
+
+
+def _qpdf_optimize_argv(frozen: Path, out_path: Path, options: SourceTransformOptions) -> list[str]:
+    """Build the hardened ``qpdf`` figure-optimization argv for one frozen PDF."""
+    argv = [
+        "qpdf",
+        "--deterministic-id",
+        f"--object-streams={options.pdf_figure_object_streams}",
+        "--recompress-flate",
+        "--compression-level=9",
+    ]
+    if options.pdf_figure_remove_unreferenced_resources:
+        argv.append("--remove-unreferenced-resources=yes")
+    if options.pdf_figure_strip_metadata:
+        argv.extend(["--remove-info", "--remove-metadata"])
+    argv.extend([str(frozen), str(out_path)])
+    return argv
+
+
+def _pdf_rewrite_verb(before: int, after: int, options: SourceTransformOptions) -> str:
+    """Choose a clear change verb describing why a PDF figure was rewritten."""
+    if after < before:
+        return "Recompressed"
+    if options.pdf_figure_strip_metadata:
+        return "Stripped metadata in"
+    return "Rewrote"
+
+
 async def _optimize_pdf_figures(
     work: Path,
     files: dict[str, Path],
+    options: SourceTransformOptions,
     runner: CommandRunner,
     outcome: FigureOptimizationOutcome,
 ) -> None:
-    """Recompress copied PDF figures using sandboxed ``qpdf`` when strictly smaller."""
+    """Optimize copied PDF figures via sandboxed ``qpdf``."""
     pdf_files = [
         (name, path)
         for name, path in sorted(files.items())
@@ -197,50 +284,79 @@ async def _optimize_pdf_figures(
     ]
     if not pdf_files:
         return
-    scratch = work / "opt-pdf"
-    scratch.mkdir(parents=True, exist_ok=True)
+    step_dir = (work / "opt-pdf").resolve()
+    step_dir.mkdir(parents=True, exist_ok=True)
+    inputs_dir = step_dir / "inputs"
+    structural_required = (
+        options.pdf_figure_strip_metadata
+        or options.pdf_figure_object_streams == "disable"
+        or options.pdf_figure_remove_unreferenced_resources
+    )
     recompressed = 0
     failed = 0
+    unsupported_strip_flag = False
     for index, (name, path) in enumerate(pdf_files):
-        out_path = scratch / f"fig-{index}.pdf"
-        argv = [
-            "qpdf",
-            "--object-streams=generate",
-            "--recompress-flate",
-            "--compression-level=9",
-            str(path),
-            str(out_path),
-        ]
+        cmd_work = step_dir / f"run-{index}"
+        cmd_work.mkdir(parents=True, exist_ok=True)
+        out_path = (cmd_work / f"fig-{index}.pdf").resolve()
         try:
-            result = await runner.run(argv, scratch, work, readonly_inputs=(path,))
+            before_bytes = read_regular_file(path, _MAX_FIGURE_BYTES)
+            frozen = runner.freeze_input(path, inputs_dir)
+            argv = _qpdf_optimize_argv(frozen, out_path, options)
+            result = await runner.run(argv, cmd_work, cmd_work, readonly_inputs=(frozen,))
         except ToolUnavailableError as error:
             outcome.findings.append(unavailable_finding(_RULE, error))
             return
-        if result.returncode not in {0, 3}:
+        except (PreparationError, OSError):
+            failed += 1
+            continue
+        if (
+            result.timed_out
+            or result.output_limited
+            or result.resource_exceeded is not None
+            or result.returncode not in {0, 3}
+        ):
+            if (
+                options.pdf_figure_strip_metadata
+                and result.returncode == 2
+                and any(
+                    marker in result.stderr.lower()
+                    for marker in ("--remove-info", "--remove-metadata", "unrecognized")
+                )
+            ):
+                unsupported_strip_flag = True
             failed += 1
             continue
         try:
-            new_bytes = read_regular_file(out_path, _MAX_FIGURE_BYTES, root=scratch)
-            before = len(read_regular_file(path, _MAX_FIGURE_BYTES))
+            new_bytes = read_regular_file(out_path, _MAX_FIGURE_BYTES, root=cmd_work)
         except OSError:
             failed += 1
             continue
-        if 0 < len(new_bytes) < before:
-            path.write_bytes(new_bytes)
+        before = len(before_bytes)
+        must_rewrite = structural_required and new_bytes != before_bytes
+        if len(new_bytes) > 0 and (len(new_bytes) < before or must_rewrite):
+            _atomic_write_bytes(path, new_bytes)
             recompressed += 1
+            verb = _pdf_rewrite_verb(before, len(new_bytes), options)
             outcome.changes.append(
                 Change(
                     name,
                     kind=ChangeKind.REWRITE,
-                    reason=f"Recompressed PDF figure ({before} -> {len(new_bytes)} bytes).",
+                    reason=f"{verb} PDF figure ({before} -> {len(new_bytes)} bytes).",
                 )
             )
     if failed:
+        hint = (
+            " (pdf_figure_strip_metadata requires qpdf >= 11.7 supporting "
+            "--remove-info and --remove-metadata)"
+            if unsupported_strip_flag
+            else ""
+        )
         outcome.findings.append(
             Finding(
                 _RULE,
                 f"PDF figure optimization failed on {failed} of {len(pdf_files)} file(s); "
-                f"recompressed {recompressed}.",
+                f"recompressed {recompressed}{hint}.",
                 severity="warning",
                 status="inconclusive",
                 incomplete=True,
@@ -268,38 +384,82 @@ class _RasterContext:
 
     prepared: Path
     work: Path
-    scratch: Path
+    step_dir: Path
+    inputs_dir: Path
     files: dict[str, Path]
     options: SourceTransformOptions
     runner: CommandRunner
     outcome: FigureOptimizationOutcome
 
 
+def _magick_coder(suffix: str) -> str:
+    """Return the explicit ImageMagick coder prefix for a supported raster suffix."""
+    return "png" if suffix == ".png" else "jpeg"
+
+
 def _magick_raster_argv(
-    path: Path, out_path: Path, suffix: str, options: SourceTransformOptions, *, to_jpeg: bool
+    frozen: Path,
+    out_path: Path,
+    suffix: str,
+    options: SourceTransformOptions,
+    *,
+    to_jpeg: bool,
 ) -> list[str]:
-    """Build the sandboxed ``magick`` argv for resizing or opaque-PNG-to-JPEG conversion."""
-    argv = ["magick", str(path)]
+    """Build the hardened ``magick`` argv with explicit coder pinning and safe options."""
+    in_coder = _magick_coder(suffix)
+    out_coder = "jpeg" if to_jpeg else in_coder
+    argv = ["magick", f"{in_coder}:{frozen}"]
+    if options.raster_strip_metadata:
+        argv.extend(["-auto-orient", "+profile", "!icc,*", "+set", "comment"])
     if options.raster_max_dimension_px is not None:
         dim = options.raster_max_dimension_px
         argv.extend(["-resize", f"{dim}x{dim}>"])
-    if to_jpeg or (suffix in {".jpg", ".jpeg"} and options.raster_max_dimension_px is not None):
-        argv.extend(["-quality", str(_JPEG_QUALITY)])
-    argv.append(str(out_path))
+    if options.raster_colorspace is not None:
+        argv.extend(["-colorspace", options.raster_colorspace])
+    if out_coder == "png":
+        argv.extend(["-define", "png:exclude-chunk=date,time"])
+    if out_coder == "jpeg":
+        argv.extend(["-quality", str(options.raster_jpeg_quality)])
+    argv.append(f"{out_coder}:{out_path}")
     return argv
+
+
+def _magick_run_options(cmd_work: Path, runner: CommandRunner) -> RunOptions:
+    """Stage Fledge's strict ImageMagick ``policy.xml`` and return allowlisted env options."""
+    config_dir = (cmd_work / "magick-config").resolve()
+    tmp_dir = (cmd_work / "magick-tmp").resolve()
+    config_dir.mkdir(parents=True, exist_ok=True)
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    (config_dir / "policy.xml").write_text(_MAGICK_STRICT_POLICY_XML, encoding="utf-8")
+    mem_mb = max(64, min(runner.limits.max_memory_mb, 512))
+    disk_mb = max(64, min(runner.limits.max_file_bytes // MIB, 512))
+    return RunOptions(
+        extra_env=(
+            ("MAGICK_CONFIGURE_PATH", str(config_dir)),
+            ("MAGICK_TEMPORARY_PATH", str(tmp_dir)),
+            ("MAGICK_THREAD_LIMIT", "1"),
+            ("MAGICK_OCL_DEVICE", "off"),
+            ("MAGICK_SYNCHRONIZE", "true"),
+            ("MAGICK_MEMORY_LIMIT", f"{mem_mb}MiB"),
+            ("MAGICK_MAP_LIMIT", f"{mem_mb}MiB"),
+            ("MAGICK_DISK_LIMIT", f"{disk_mb}MiB"),
+            ("MAGICK_TIME_LIMIT", str(runner.limits.timeout_seconds)),
+        )
+    )
 
 
 def _commit_optimized_raster(
     name: str, path: Path, new_bytes: bytes, before: int, ctx: _RasterContext, *, to_jpeg: bool
 ) -> None:
-    """Write an optimized raster into staging and update TeX references when converted."""
+    """Write an optimized raster atomically into staging and update TeX references."""
     if to_jpeg:
         new_rel = name.rsplit(".", 1)[0] + ".jpg"
-        (ctx.prepared / new_rel).write_bytes(new_bytes)
-        ctx.files[new_rel] = ctx.prepared / new_rel
+        target = ctx.prepared / new_rel
+        _atomic_write_bytes(target, new_bytes)
+        ctx.files[new_rel] = target
+        _rewrite_tex_figure_ref(ctx.files, name, new_rel)
         path.unlink()
         ctx.files.pop(name, None)
-        _rewrite_tex_figure_ref(ctx.files, name, new_rel)
         ctx.outcome.changes.append(
             Change(
                 new_rel,
@@ -308,7 +468,7 @@ def _commit_optimized_raster(
             )
         )
     else:
-        path.write_bytes(new_bytes)
+        _atomic_write_bytes(path, new_bytes)
         ctx.outcome.changes.append(
             Change(
                 name,
@@ -318,33 +478,88 @@ def _commit_optimized_raster(
         )
 
 
+def _needs_magick_for_raster(options: SourceTransformOptions, *, to_jpeg: bool) -> bool:
+    """Return whether ``magick`` should process a raster under ``options``."""
+    return (
+        to_jpeg
+        or options.raster_max_dimension_px is not None
+        or options.raster_strip_metadata
+        or options.raster_colorspace is not None
+    )
+
+
+async def _run_magick_raster(
+    run_tag: str, path: Path, suffix: str, ctx: _RasterContext, *, to_jpeg: bool
+) -> tuple[str, bytes]:
+    """Invoke ``magick`` once for ``path`` and return ``(status, output_bytes)``."""
+    cmd_work = (ctx.step_dir / run_tag).resolve()
+    cmd_work.mkdir(parents=True, exist_ok=True)
+    out_path = (cmd_work / f"opt-{run_tag}{'.jpg' if to_jpeg else suffix}").resolve()
+    try:
+        frozen = ctx.runner.freeze_input(path, ctx.inputs_dir)
+        argv = _magick_raster_argv(frozen, out_path, suffix, ctx.options, to_jpeg=to_jpeg)
+        run_opts = _magick_run_options(cmd_work, ctx.runner)
+        result = await ctx.runner.run(
+            argv, cmd_work, cmd_work, readonly_inputs=(frozen,), options=run_opts
+        )
+    except ToolUnavailableError as error:
+        ctx.outcome.findings.append(unavailable_finding(_RULE, error))
+        return ("missing", b"")
+    except (PreparationError, OSError):
+        return ("failed", b"")
+    if (
+        result.timed_out
+        or result.output_limited
+        or result.resource_exceeded is not None
+        or result.returncode != 0
+    ):
+        return ("failed", b"")
+    try:
+        new_bytes = read_regular_file(out_path, _MAX_FIGURE_BYTES, root=cmd_work)
+    except OSError:
+        return ("failed", b"")
+    if not to_jpeg and suffix == ".png" and ctx.options.raster_strip_metadata:
+        try:
+            new_bytes = _strip_png_metadata_chunks(new_bytes)
+        except PreparationError:
+            return ("failed", b"")
+    return ("ok", new_bytes)
+
+
 async def _optimize_one_raster_with_magick(
     index: int, name: str, path: Path, ctx: _RasterContext
 ) -> str:
     """Optimize one raster via ``magick``; return ``'ok'``, ``'failed'``, or ``'missing'``."""
     suffix = PurePosixPath(name).suffix.lower()
-    raw = read_regular_file(path, _MAX_FIGURE_BYTES)
-    to_jpeg = suffix == ".png" and ctx.options.convert_opaque_png_to_jpeg and png_is_opaque(raw)
-    if not to_jpeg and ctx.options.raster_max_dimension_px is None:
-        return "ok"
+    try:
+        raw = read_regular_file(path, _MAX_FIGURE_BYTES)
+        to_jpeg = suffix == ".png" and ctx.options.convert_opaque_png_to_jpeg and png_is_opaque(raw)
+    except (OSError, PreparationError):
+        return "failed"
     if to_jpeg:
         new_rel = name.rsplit(".", 1)[0] + ".jpg"
         if new_rel in ctx.files or (ctx.prepared / new_rel).exists():
+            to_jpeg = False
+    if not _needs_magick_for_raster(ctx.options, to_jpeg=to_jpeg):
+        return "ok"
+    status, new_bytes = await _run_magick_raster(f"run-{index}", path, suffix, ctx, to_jpeg=to_jpeg)
+    if status != "ok":
+        return status
+    if to_jpeg and len(new_bytes) >= len(raw):
+        if not _needs_magick_for_raster(ctx.options, to_jpeg=False):
             return "ok"
-    out_path = ctx.scratch / f"opt-{index}{'.jpg' if to_jpeg else suffix}"
-    argv = _magick_raster_argv(path, out_path, suffix, ctx.options, to_jpeg=to_jpeg)
-    try:
-        result = await ctx.runner.run(argv, ctx.scratch, ctx.work, readonly_inputs=(path,))
-    except ToolUnavailableError as error:
-        ctx.outcome.findings.append(unavailable_finding(_RULE, error))
-        return "missing"
-    if result.returncode != 0:
-        return "failed"
-    try:
-        new_bytes = read_regular_file(out_path, _MAX_FIGURE_BYTES, root=ctx.scratch)
-    except OSError:
-        return "failed"
-    if 0 < len(new_bytes) < len(raw):
+        to_jpeg = False
+        status, new_bytes = await _run_magick_raster(
+            f"run-{index}-png", path, suffix, ctx, to_jpeg=False
+        )
+        if status != "ok":
+            return status
+    transform_requested = (
+        not to_jpeg
+        and (ctx.options.raster_strip_metadata or ctx.options.raster_colorspace is not None)
+        and new_bytes != raw
+    )
+    if len(new_bytes) > 0 and (len(new_bytes) < len(raw) or transform_requested):
         _commit_optimized_raster(name, path, new_bytes, len(raw), ctx, to_jpeg=to_jpeg)
     return "ok"
 
@@ -367,10 +582,17 @@ async def _optimize_raster_figures(
     ]
     if not rasters:
         return
-    needs_magick = options.raster_max_dimension_px is not None or options.convert_opaque_png_to_jpeg
-    scratch = work / "opt-raster"
-    scratch.mkdir(parents=True, exist_ok=True)
-    ctx = _RasterContext(prepared, work, scratch, files, options, runner, outcome)
+    needs_magick = (
+        options.raster_max_dimension_px is not None
+        or options.convert_opaque_png_to_jpeg
+        or options.raster_strip_metadata
+        or options.raster_colorspace is not None
+    )
+    step_dir = (work / "opt-raster").resolve()
+    step_dir.mkdir(parents=True, exist_ok=True)
+    ctx = _RasterContext(
+        prepared, work, step_dir, step_dir / "inputs", files, options, runner, outcome
+    )
     failed = 0
     for index, (name, path) in enumerate(rasters):
         if needs_magick:
@@ -380,13 +602,14 @@ async def _optimize_raster_figures(
             if status == "failed":
                 failed += 1
         elif PurePosixPath(name).suffix.lower() == ".png":
-            raw = read_regular_file(path, _MAX_FIGURE_BYTES)
             try:
+                raw = read_regular_file(path, _MAX_FIGURE_BYTES)
                 repacked = recompress_png_lossless(raw)
-            except (PreparationError, zlib.error):
+            except (OSError, PreparationError, zlib.error):
+                failed += 1
                 continue
             if 0 < len(repacked) < len(raw):
-                path.write_bytes(repacked)
+                _atomic_write_bytes(path, repacked)
                 outcome.changes.append(
                     Change(
                         name,
@@ -419,10 +642,166 @@ async def _optimize_raster_figures(
     )
 
 
+def _is_safe_svg_ref(value: str) -> bool:
+    """Allow only empty, in-document ``#fragment``, and inline ``data:`` SVG references."""
+    cleaned = value.strip()
+    return not cleaned or cleaned.startswith("#") or cleaned.lower().startswith("data:")
+
+
+def _css_has_external_ref(css: str) -> bool:
+    """Return whether CSS text contains ``@import`` or a non-fragment/non-data ``url()``."""
+    if _SVG_IMPORT_RE.search(css):
+        return True
+    for match in _SVG_CSS_URL_RE.finditer(css):
+        ref = match.group(2) if match.group(2) is not None else (match.group(3) or "")
+        if not _is_safe_svg_ref(ref):
+            return True
+    return False
+
+
+def _svg_element_is_unsafe(elem: ET.Element) -> bool:
+    """Return whether one parsed SVG XML element has XInclude, external URIs, or linked files."""
+    tag = elem.tag
+    if isinstance(tag, str):
+        if tag.startswith("{"):
+            ns, _, local = tag[1:].partition("}")
+            if ns in _XINCLUDE_NS and local.lower() == "include":
+                return True
+        elif tag.lower().endswith(":include"):
+            return True
+    for attr, value in elem.attrib.items():
+        local_attr = attr.rsplit("}", 1)[-1].lower()
+        if local_attr in _SVG_FORBIDDEN_ATTR_LOCALS:
+            return True
+        if attr in _SVG_REF_ATTRS and not _is_safe_svg_ref(value):
+            return True
+        if local_attr == "style" and _css_has_external_ref(value):
+            return True
+    return bool(
+        isinstance(tag, str)
+        and tag.rsplit("}", 1)[-1].lower() == "style"
+        and elem.text
+        and _css_has_external_ref(elem.text)
+    )
+
+
+def _svg_has_unsafe_constructs(data: bytes) -> bool:
+    """Reject DTD/ENTITY/XInclude, external URIs, and unbundled relative refs in SVG bytes."""
+    if b"\0" in data or data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return True
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return True
+    if _SVG_UNSAFE_XML_RE.search(text):
+        return True
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError:
+        return True
+    return any(_svg_element_is_unsafe(elem) for elem in root.iter())
+
+
+def _inkscape_export_argv(
+    frozen: Path, staged_pdf: Path, options: SourceTransformOptions
+) -> list[str]:
+    """Build the hardened Inkscape SVG-to-PDF export argv."""
+    area_flag = (
+        "--export-area-drawing" if options.svg_export_area == "drawing" else "--export-area-page"
+    )
+    argv = [
+        "inkscape",
+        f"--export-filename={staged_pdf}",
+        "--export-type=pdf",
+        f"--export-pdf-version={options.svg_export_pdf_version}",
+        area_flag,
+        f"--export-dpi={options.svg_export_dpi}",
+    ]
+    if options.svg_export_text_to_path:
+        argv.append("--export-text-to-path")
+    argv.append(str(frozen))
+    return argv
+
+
+@dataclass(frozen=True, slots=True)
+class _SvgContext:
+    """Shared context for SVG-to-PDF conversion over staged copies."""
+
+    prepared: Path
+    step_dir: Path
+    inputs_dir: Path
+    files: dict[str, Path]
+    options: SourceTransformOptions
+    runner: CommandRunner
+    outcome: FigureOptimizationOutcome
+
+
+async def _convert_one_svg_with_inkscape(
+    index: int, name: str, path: Path, ctx: _SvgContext
+) -> str:
+    """Export one SVG via Inkscape and return its status tag."""
+    pdf_rel = name.rsplit(".", 1)[0] + ".pdf"
+    out_pdf = ctx.prepared / pdf_rel
+    if pdf_rel in ctx.files or out_pdf.exists():
+        return "skipped"
+    try:
+        svg_bytes = read_regular_file(path, _MAX_FIGURE_BYTES)
+    except OSError:
+        return "failed"
+    if _svg_has_unsafe_constructs(svg_bytes):
+        return "unsafe"
+    cmd_work = (ctx.step_dir / f"run-{index}").resolve()
+    profile_dir = (cmd_work / "inkscape-profile").resolve()
+    profile_dir.mkdir(parents=True, exist_ok=True)
+    staged_pdf = (cmd_work / f"svg-{index}.pdf").resolve()
+    try:
+        frozen = ctx.runner.freeze_input(path, ctx.inputs_dir)
+        argv = _inkscape_export_argv(frozen, staged_pdf, ctx.options)
+        run_opts = RunOptions(
+            extra_env=(
+                ("INKSCAPE_PROFILE_DIR", str(profile_dir)),
+                ("GTK_USE_PORTAL", "0"),
+            )
+        )
+        result = await ctx.runner.run(
+            argv, cmd_work, cmd_work, readonly_inputs=(frozen,), options=run_opts
+        )
+    except ToolUnavailableError as error:
+        ctx.outcome.findings.append(unavailable_finding(_RULE, error))
+        return "missing"
+    except (PreparationError, OSError):
+        return "failed"
+    if (
+        result.timed_out
+        or result.output_limited
+        or result.resource_exceeded is not None
+        or result.returncode != 0
+    ):
+        return "failed"
+    try:
+        pdf_bytes = read_regular_file(staged_pdf, _MAX_FIGURE_BYTES, root=cmd_work)
+    except OSError:
+        return "failed"
+    if not pdf_bytes.startswith(b"%PDF-"):
+        return "failed"
+    _atomic_write_bytes(out_pdf, pdf_bytes)
+    ctx.files[pdf_rel] = out_pdf
+    _rewrite_tex_figure_ref(ctx.files, name, pdf_rel)
+    ctx.outcome.changes.append(
+        Change(
+            pdf_rel,
+            kind=ChangeKind.REWRITE,
+            reason=f"Converted SVG {name} to PDF via Inkscape.",
+        )
+    )
+    return "converted"
+
+
 async def _convert_svg_figures(
     prepared: Path,
     work: Path,
     files: dict[str, Path],
+    options: SourceTransformOptions,
     runner: CommandRunner,
     outcome: FigureOptimizationOutcome,
 ) -> None:
@@ -434,45 +813,31 @@ async def _convert_svg_figures(
     ]
     if not svgs:
         return
-    scratch = work / "opt-svg"
-    scratch.mkdir(parents=True, exist_ok=True)
+    step_dir = (work / "opt-svg").resolve()
+    step_dir.mkdir(parents=True, exist_ok=True)
+    ctx = _SvgContext(prepared, step_dir, step_dir / "inputs", files, options, runner, outcome)
     converted = 0
     failed = 0
+    rejected_svgs: list[str] = []
     for index, (name, path) in enumerate(svgs):
-        pdf_rel = name.rsplit(".", 1)[0] + ".pdf"
-        out_pdf = prepared / pdf_rel
-        if pdf_rel in files or out_pdf.exists():
-            continue
-        staged_pdf = scratch / f"svg-{index}.pdf"
-        argv = ["inkscape", f"--export-filename={staged_pdf}", "--export-type=pdf", str(path)]
-        try:
-            result = await runner.run(argv, scratch, work, readonly_inputs=(path,))
-        except ToolUnavailableError as error:
-            outcome.findings.append(unavailable_finding(_RULE, error))
+        status = await _convert_one_svg_with_inkscape(index, name, path, ctx)
+        if status == "missing":
             return
-        if result.returncode != 0:
+        if status == "converted":
+            converted += 1
+        elif status == "unsafe":
+            rejected_svgs.append(name)
             failed += 1
-            continue
-        try:
-            pdf_bytes = read_regular_file(staged_pdf, _MAX_FIGURE_BYTES, root=scratch)
-        except OSError:
+        elif status == "failed":
             failed += 1
-            continue
-        if not pdf_bytes.startswith(b"%PDF-"):
-            failed += 1
-            continue
-        out_pdf.write_bytes(pdf_bytes)
-        files[pdf_rel] = out_pdf
-        converted += 1
-        _rewrite_tex_figure_ref(files, name, pdf_rel)
-        outcome.changes.append(
-            Change(
-                pdf_rel,
-                kind=ChangeKind.REWRITE,
-                reason=f"Converted SVG {name} to PDF via Inkscape.",
-            )
-        )
     if failed:
+        details: dict[str, object] = {
+            "checked": len(svgs),
+            "converted": converted,
+            "failed": failed,
+        }
+        if rejected_svgs:
+            details["rejected_unsafe_svgs"] = rejected_svgs
         outcome.findings.append(
             Finding(
                 _RULE,
@@ -482,7 +847,7 @@ async def _convert_svg_figures(
                 status="inconclusive",
                 incomplete=True,
                 evidence_kind=EvidenceKind.DERIVED,
-                details={"checked": len(svgs), "converted": converted, "failed": failed},
+                details=details,
             )
         )
         return
@@ -601,13 +966,15 @@ async def optimize_staged_figures(
     outcome = FigureOptimizationOutcome()
     if not has_figure_optimizations(options):
         return outcome
+    work.mkdir(parents=True, exist_ok=True)
+    work_resolved = work.resolve()
     files, _ = inventory_files(prepared)
     if options.optimize_pdf_figures:
-        await _optimize_pdf_figures(work, files, runner, outcome)
+        await _optimize_pdf_figures(work_resolved, files, options, runner, outcome)
     if options.optimize_raster_figures:
-        await _optimize_raster_figures(prepared, work, files, options, runner, outcome)
+        await _optimize_raster_figures(prepared, work_resolved, files, options, runner, outcome)
     if options.convert_svg_to_pdf:
-        await _convert_svg_figures(prepared, work, files, runner, outcome)
+        await _convert_svg_figures(prepared, work_resolved, files, options, runner, outcome)
     if options.externalize_tikz:
         _externalize_tikz_sources(prepared, main, files, outcome)
     return outcome

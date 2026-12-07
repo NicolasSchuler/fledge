@@ -20,7 +20,7 @@ from latexprep.checks.build.build_checks import (
 from latexprep.core.errors import PreparationError
 from latexprep.core.findings import Finding
 from latexprep.core.resource_budget import ResourceBudget
-from latexprep.runtime.command_runner import CommandResult, RuntimeLimits, ToolVersion
+from latexprep.runtime.command_runner import CommandResult, RunOptions, RuntimeLimits, ToolVersion
 from latexprep.tex.package_headers import LoadedPackage, read_loaded_package
 from tests.fakes import FakeBuildRunner
 
@@ -59,6 +59,7 @@ class LookupRunner:
         *,
         readonly_inputs: tuple[Path, ...] = (),
         memory_mb: int | None = None,
+        options: RunOptions | None = None,
     ) -> CommandResult:
         """Record one lookup and answer it with ``status`` and ``output``.
 
@@ -353,7 +354,7 @@ class VersionRunner(FakeBuildRunner):
         super().__init__()
         self.banner = banner
 
-    async def run(self, argv, cwd, workspace, *, readonly_inputs=(), memory_mb=None):
+    async def run(self, argv, cwd, workspace, *, readonly_inputs=(), memory_mb=None, options=None):
         """Answer a ``--version`` probe from ``banner``, and run the fake build otherwise."""
         if argv[-1] == "--version":
             if self.banner is None:

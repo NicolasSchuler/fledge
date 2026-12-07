@@ -421,6 +421,27 @@ class RuleExplanationTests(unittest.TestCase):
                 self.assertIn(expected, " ".join(result.stdout.split()))
         payload = json.loads(CliRunner().invoke(cli, ["rule", "PDF001", "--json"]).stdout)
         self.assertEqual(payload["activation"], OPT_IN)
+        self.assertEqual(payload["commands"], ["check", "prepare", "pdf check"])
+        self.assertEqual(payload["optional_tools"], [])
+
+    def test_explanation_shows_commands_reviewability_tools_and_guard_triggers(self) -> None:
+        pdf209 = CliRunner().invoke(cli, ["rule", "PDF209"], terminal_width=200)
+        self.assertEqual(pdf209.exit_code, 0, pdf209.output)
+        self.assertIn("Applies to: check, prepare, pdf check", pdf209.stdout)
+        self.assertIn("Reviewable: yes", pdf209.stdout)
+        self.assertIn("Optional tools: qpdf", pdf209.stdout)
+
+        bib201 = CliRunner().invoke(cli, ["rule", "BIB201"], terminal_width=200)
+        self.assertEqual(bib201.exit_code, 0, bib201.output)
+        self.assertIn("Triggered by: format_entries in [bibliography_transform]", bib201.stdout)
+        self.assertIn("Applies to: prepare", bib201.stdout)
+        self.assertIn("Reviewable: no", bib201.stdout)
+
+        for code in ("MAN017", "PRV007"):
+            with self.subTest(code=code):
+                item = json.loads(CliRunner().invoke(cli, ["rule", code, "--json"]).stdout)
+                self.assertTrue(item["reviewable"])
+                self.assertTrue(item["commands"])
 
     def test_pdf207_explains_top_level_and_table_settings_separately(self) -> None:
         result = CliRunner().invoke(cli, ["rule", "PDF207"], terminal_width=200)

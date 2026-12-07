@@ -1480,8 +1480,7 @@ class SourceHygieneTests(ReadinessCase):
         self.write("sec.tex", "Section body.\n")
         self.document(
             "",
-            "\\iffalse\nDEAD SECRET\n\\else\nLIVE CONTENT\n\\fi\n"
-            "\\input{sec}\n",
+            "\\iffalse\nDEAD SECRET\n\\else\nLIVE CONTENT\n\\fi\n\\input{sec}\n",
         )
         plan = plan_source_transforms(
             self.root,

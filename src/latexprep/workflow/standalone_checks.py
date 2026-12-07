@@ -13,7 +13,7 @@ from ..build.formatting import format_project
 from ..checks.bibliography.biber_datamodel import check_biber_datamodel
 from ..checks.bibliography.checks import check_bibliography_coverage_and_fields
 from ..checks.bibliography.integrity import SOURCE_ERROR_NOTE_RULE, check_bibliography_integrity
-from ..checks.online.checks import check_online_references
+from ..checks.online.checks import OnlineProseContext, check_online_references
 from ..core.execution_records import record_silenced_suggestions
 from ..core.findings import Finding
 from ..core.report import Report
@@ -96,11 +96,17 @@ async def check_bibliography(context: JobContext, report: Report) -> None:
                 context.work / "biber-datamodel",
                 context.runner,
                 analysed=analysed,
+                options=settings.bibliography_checks,
             )
         )
     report.findings.extend(
         await check_online_references(
-            snapshot, main, options=settings.online_checks, budget=context.budget, analysed=analysed
+            snapshot,
+            main,
+            options=settings.online_checks,
+            budget=context.budget,
+            analysed=analysed,
+            prose_context=OnlineProseContext(enabled=False),
         )
     )
     if any(item.rule == SOURCE_ERROR_NOTE_RULE for item in report.findings):

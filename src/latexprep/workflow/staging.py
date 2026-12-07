@@ -604,8 +604,10 @@ def flatten_sources(
                     else (shipment / old).read_bytes()
                 )
                 try:
-                    compiler = json.loads(raw_readme.decode("utf-8")).get("process", {}).get(
-                        "compiler", "pdflatex"
+                    compiler = (
+                        json.loads(raw_readme.decode("utf-8"))
+                        .get("process", {})
+                        .get("compiler", "pdflatex")
                     )
                     stream.write(build_arxiv_readme_json(flat_main, str(compiler)))
                 except (UnicodeDecodeError, ValueError, PreparationError):

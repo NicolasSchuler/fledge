@@ -796,9 +796,7 @@ class BibliographyCheckTests(ProjectTestCase):
         )
         self.manuscript("\\cite{edge,multi}")
         edge_findings = check_bibliography_coverage_and_fields(self.root, "main.tex", opts)
-        self.assertTrue(
-            any(f.code == "BIB116" and f.status == "failed" for f in edge_findings)
-        )
+        self.assertTrue(any(f.code == "BIB116" and f.status == "failed" for f in edge_findings))
         self.assertTrue(
             any(
                 f.code == "BIB114"

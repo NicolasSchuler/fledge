@@ -4,7 +4,7 @@ Owns scheduling for:
 - ``chktex`` lint (``CHK001``)
 - ``biber --tool --validate-datamodel`` (``BIB119``)
 - ``texcount`` manuscript word-count limits (``MAN023``)
-- ``typos`` / ``vale`` / ``harper-cli`` prose linting (``STY402``)
+- local offline prose linters (``STY402``) and GNU ``style`` readability (``STY403``)
 """
 
 from __future__ import annotations
@@ -15,10 +15,16 @@ from pathlib import Path
 from ..checks.bibliography.biber_datamodel import check_biber_datamodel
 from ..checks.chktex.lint import CHKTEX_MEMORY_MB, lint_with_chktex
 from ..checks.manuscript.word_count import check_manuscript_word_count
-from ..checks.style.prose_lint import lint_prose_with_tool
+from ..checks.style.prose_lint import (
+    active_local_prose_linters,
+    check_prose_readability,
+    lint_prose_with_tools,
+)
 from ..core.check_selection import suggestion_selected
 from ..core.findings import Finding
+from ..core.limits import DEFAULT_LEASE_MEMORY_MB
 from ..core.rules.chktex_rules import CHKTEX_WARNING
+from ..core.settings import COORDINATOR_MEMORY_MB
 from ..tex.analysed_source import AnalysedSource
 from .job_context import JobContext
 from .scheduler import Task
@@ -27,6 +33,29 @@ CHKTEX_TASK_NAME = "chktex lint"
 BIBER_DATAMODEL_TASK_NAME = "biber datamodel"
 WORD_COUNT_TASK_NAME = "manuscript word count"
 PROSE_LINTER_TASK_NAME = "prose linter"
+PROSE_READABILITY_TASK_NAME = "prose readability"
+
+# Peak RSS headroom (MiB) needed by each local prose linter under strict monitoring.
+# harper-cli holds its English dictionary and AST in RAM (~192 MiB on a 400-line paper);
+# vale/typos/hunspell/proselint/diction/style need >64 MiB headroom on full manuscripts.
+_LOCAL_PROSE_LINTER_MEMORY_MB: dict[str, int] = {
+    "harper-cli": 256,
+    "vale": 128,
+    "typos": 128,
+    "hunspell": 128,
+    "proselint": 128,
+    "diction": 128,
+}
+_READABILITY_MEMORY_MB = 128
+
+
+def _admissible_task_memory_mb(
+    requested_mb: int, *, build_memory_mb: int, total_memory_mb: int
+) -> int:
+    """Clamp a task memory lease to usable job memory and the per-command limit."""
+    usable_mb = max(DEFAULT_LEASE_MEMORY_MB, total_memory_mb - COORDINATOR_MEMORY_MB)
+    ceiling_mb = min(usable_mb, build_memory_mb)
+    return min(max(DEFAULT_LEASE_MEMORY_MB, requested_mb), ceiling_mb)
 
 
 def _shared_analysis(context: JobContext, root: Path, main: str | None) -> AnalysedSource:
@@ -61,6 +90,7 @@ def optional_tool_tasks(
                     selected_main,
                     context.work / "chktex",
                     context.runner,
+                    options=settings.manuscript_checks,
                     analysed=_shared_analysis(context, chktex_root, selected_main),
                 ),
                 memory_mb=CHKTEX_MEMORY_MB,
@@ -75,6 +105,7 @@ def optional_tool_tasks(
                     main,
                     context.work / "biber-datamodel",
                     context.runner,
+                    options=settings.bibliography_checks,
                     analysed=_shared_analysis(context, snapshot(), main),
                 ),
                 memory_mb=settings.build_memory_mb,
@@ -97,19 +128,57 @@ def optional_tool_tasks(
                 ),
             )
         )
-    if main is not None and mc.check_prose_typos:
+    pc = settings.prose_checks
+    active_linters = active_local_prose_linters(mc, pc)
+    if main is not None and active_linters:
         selected_main = main
+        requested_mb = max(
+            (
+                pc.languagetool_cli_memory_mb
+                if name == "languagetool"
+                else _LOCAL_PROSE_LINTER_MEMORY_MB.get(name, DEFAULT_LEASE_MEMORY_MB)
+            )
+            for name in active_linters
+        )
+        prose_memory_mb = _admissible_task_memory_mb(
+            requested_mb,
+            build_memory_mb=settings.build_memory_mb,
+            total_memory_mb=settings.memory_mb,
+        )
         tasks.append(
             Task(
                 PROSE_LINTER_TASK_NAME,
-                lambda: lint_prose_with_tool(
+                lambda: lint_prose_with_tools(
                     snapshot(),
                     selected_main,
                     context.work / "prose-lint",
                     context.runner,
-                    tool=mc.prose_linter,
+                    manuscript_options=mc,
+                    prose_options=pc,
                     analysed=_shared_analysis(context, snapshot(), selected_main),
                 ),
+                memory_mb=prose_memory_mb,
+            )
+        )
+    if main is not None and pc.readability_enabled:
+        selected_main = main
+        readability_memory_mb = _admissible_task_memory_mb(
+            _READABILITY_MEMORY_MB,
+            build_memory_mb=settings.build_memory_mb,
+            total_memory_mb=settings.memory_mb,
+        )
+        tasks.append(
+            Task(
+                PROSE_READABILITY_TASK_NAME,
+                lambda: check_prose_readability(
+                    snapshot(),
+                    selected_main,
+                    context.work / "prose-readability",
+                    context.runner,
+                    prose_options=pc,
+                    analysed=_shared_analysis(context, snapshot(), selected_main),
+                ),
+                memory_mb=readability_memory_mb,
             )
         )
     return tasks

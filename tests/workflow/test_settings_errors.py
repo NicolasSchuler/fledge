@@ -51,7 +51,7 @@ TOP_LEVEL_CASES = (
         ("match_source_pdf_metadata",),
         "match_source_pdf_metadata lists 'title' more than once",
     ),
-    ("wrap_length = 5", ("wrap_length",), "wrap_length must be an integer of at least 20"),
+    ("wrap_length = 5", ("wrap_length",), "wrap_length must be an integer from 20 to 1000"),
     ("tab_size = 40", ("tab_size",), "tab_size must be an integer from 1 to 16"),
 )
 

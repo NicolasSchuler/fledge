@@ -1,10 +1,10 @@
-"""Classify registered checks and name their enabling settings for the CLI and docs.
+"""Classify registered checks, their command scope and enabling settings for CLI and docs.
 
 Owns turning each catalogued ``Rule`` and its ``SettingTrigger`` declarations into a
 ``RuleActivation`` classification (``always``, ``default``, ``opt-in``, or
-``suggestion``) relative to default ``Settings``, and formatting its enabling option
-alternatives in plain text or Markdown for ``fledge rules``, ``fledge rule``, and
-generated documentation.
+``suggestion``) relative to default ``Settings``, determining which CLI commands can run
+each rule, and formatting enabling option alternatives in plain text or Markdown for
+``fledge rules``, ``fledge rule``, and generated documentation.
 
 Does not own: rule data models or registration (``rule_definition``, ``rules``),
 runtime check-selection projection (``check_policy``), or terminal rendering
@@ -16,13 +16,92 @@ from __future__ import annotations
 from typing import NamedTuple
 
 from ..core.rules.rule_definition import Rule
+from ..core.rules.rules import BIBLIOGRAPHY_TRANSFORM_RULES, BY_NAME, SOURCE_TRANSFORM_RULES
 from ..core.settings import Settings, toml_table
+from ..tex.source_graph import INCOMPLETE_GRAPH_RULES
 from .check_policy import ActivationSection
+from .job_context import JobCommand
 
 ALWAYS = "always"
 DEFAULT = "default"
 OPT_IN = "opt-in"
 SUGGESTION = "suggestion"
+
+# Commands in canonical display order for rule documentation and CLI explanations.
+_COMMAND_LABELS: tuple[tuple[JobCommand, str], ...] = (
+    (JobCommand.INSPECT, "inspect"),
+    (JobCommand.CHECK, "check"),
+    (JobCommand.PREPARE, "prepare"),
+    (JobCommand.BIBLIOGRAPHY, "bib check"),
+    (JobCommand.PDF, "pdf check"),
+    (JobCommand.FORMAT, "fmt"),
+)
+# The families a command does not run, with exceptions for checks shared across scopes.
+_FAMILIES_NOT_RUN: dict[JobCommand, frozenset[str]] = {
+    JobCommand.INSPECT: frozenset({"BLD", "CMP", "FMT", "PDF"}),
+    JobCommand.CHECK: frozenset({"FMT"}),
+    JobCommand.BIBLIOGRAPHY: frozenset(
+        {"BLD", "CHK", "CMP", "FMT", "MAN", "PDF", "PKG", "PRV", "STY", "TEX"}
+    ),
+    JobCommand.PDF: frozenset(
+        {"BIB", "BLD", "CHK", "FMT", "MAN", "NET", "PKG", "PRV", "STY", "TEX"}
+    ),
+    JobCommand.FORMAT: frozenset(
+        {"BIB", "BLD", "CHK", "CMP", "MAN", "NET", "PDF", "PKG", "PRV", "STY", "TEX"}
+    ),
+}
+# Figure color space also has a source check. The bibliography command restates relevant
+# source-graph errors and includes import diagnostics. PDF privacy can run without TeX.
+_RUN_DESPITE_FAMILY: dict[JobCommand, frozenset[str]] = {
+    JobCommand.INSPECT: frozenset({"PDF313"}),
+    JobCommand.BIBLIOGRAPHY: frozenset(
+        {"PKG005", *(BY_NAME[name].code for name in INCOMPLETE_GRAPH_RULES)}
+    ),
+    JobCommand.PDF: frozenset({"PRV002", "PRV004", "PRV105"}),
+    JobCommand.FORMAT: frozenset({"PKG005"}),
+}
+# A dry run stops before flattening, checking the prepared bundle and verifying the archive.
+_RELEASE_CHECKS = frozenset(
+    {
+        "PKG001",
+        "PKG002",
+        "PKG003",
+        "PKG004",
+        "PKG006",
+        "PKG007",
+        "PKG008",
+        "PKG101",
+        "PKG102",
+        "PKG103",
+        "PKG104",
+        "PKG105",
+        "PKG201",
+        "PKG301",
+        "PKG303",
+        "PRV102",
+    }
+)
+_PREPARATION_CHECKS = frozenset(
+    {
+        *(rule.code for rule in SOURCE_TRANSFORM_RULES),
+        *(rule.code for rule in BIBLIOGRAPHY_TRANSFORM_RULES),
+        *(_RELEASE_CHECKS - {"PKG101", "PKG102", "PKG103", "PKG104"}),
+        "PKG302",
+        "PRV101",
+        "PRV106",
+    }
+)
+# PRV002 and PRV105 read only the built PDF, which inspect does not build. PRV004 also scans
+# the sources, so inspect runs it.
+_CODES_NOT_RUN: dict[JobCommand, frozenset[str]] = {
+    JobCommand.INSPECT: _PREPARATION_CHECKS | {"PRV002", "PRV105"},
+    JobCommand.CHECK: _PREPARATION_CHECKS,
+    JobCommand.PREPARE: frozenset({"FMT001"}),
+    JobCommand.BIBLIOGRAPHY: frozenset(
+        {"BIB109", "BIB110", "NET010", *(rule.code for rule in BIBLIOGRAPHY_TRANSFORM_RULES)}
+    ),
+    JobCommand.PDF: frozenset({"CMP101", "PDF212"}),
+}
 
 
 class RuleActivation(NamedTuple):
@@ -116,4 +195,64 @@ def activation_options(activation: RuleActivation, *, markdown: bool = False) ->
         return (f"`{invocation}`" if markdown else invocation,)
     return tuple(
         _setting_choice(group, names, markdown=markdown) for group, names in activation.settings
+    )
+
+
+def guard_activation_options(rule: Rule, *, markdown: bool = False) -> tuple[str, ...]:
+    """Name the settings that engage a mandatory transform or workflow guard.
+
+    Args:
+        rule: The rule to inspect.
+        markdown: Whether to mark up setting names as inline code.
+
+    Returns:
+        Formatted setting alternatives for a mandatory rule with catalogue-only triggers,
+        or an empty tuple otherwise.
+    """
+    if not rule.mandatory or not rule.triggers:
+        return ()
+    return tuple(
+        _setting_choice(group, tuple(fields), markdown=markdown)
+        for group, fields in _setting_alternatives(rule)
+    )
+
+
+def is_preparation_check(code: str) -> bool:
+    """Return whether ``code`` runs only during ``fledge prepare`` (and ``fmt`` for ``FMT*``)."""
+    return code in _PREPARATION_CHECKS
+
+
+def command_runs_rule(command: JobCommand, code: str, *, dry_run: bool = False) -> bool:
+    """Return whether ``command`` can execute the check ``code``.
+
+    Args:
+        command: The workflow command to test.
+        code: The registered rule code.
+        dry_run: Whether ``prepare`` stops before flattening and archive verification.
+
+    Returns:
+        ``True`` if ``command`` can emit findings for ``code``, else ``False``.
+    """
+    family = code.rstrip("0123456789")
+    available_family = family not in _FAMILIES_NOT_RUN.get(command, ()) or code in (
+        _RUN_DESPITE_FAMILY.get(command, ())
+    )
+    return (
+        available_family
+        and code not in _CODES_NOT_RUN.get(command, ())
+        and not (dry_run and code in _RELEASE_CHECKS)
+    )
+
+
+def rule_commands(rule: Rule) -> tuple[str, ...]:
+    """Return the CLI command labels that can emit ``rule``, in canonical workflow order.
+
+    Args:
+        rule: The rule to classify.
+
+    Returns:
+        Non-empty tuple of command labels such as ``("inspect", "check", "prepare")``.
+    """
+    return tuple(
+        label for command, label in _COMMAND_LABELS if command_runs_rule(command, rule.code)
     )

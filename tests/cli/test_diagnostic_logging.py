@@ -47,7 +47,7 @@ class FixedResultRunner(ToolRunner):
         super().__init__()
         self.result = result
 
-    async def _run_command(self, argv, cwd, workspace, readonly_inputs, memory_mb):
+    async def _run_command(self, argv, cwd, workspace, readonly_inputs, memory_mb, options=None):
         """Return the chosen result without starting ``argv``."""
         return self.result
 
@@ -72,7 +72,7 @@ class FontsRunner(ToolRunner):
         """Return a fixed ``pdffonts`` version without running ``argv``."""
         return ToolVersion(("pdffonts 1.0",), "/usr/bin/pdffonts", ("-v",))
 
-    async def run(self, argv, cwd, workspace, *, readonly_inputs=(), memory_mb=None):
+    async def run(self, argv, cwd, workspace, *, readonly_inputs=(), memory_mb=None, options=None):
         """Return a successful result with a fixed ``pdffonts`` table header for ``argv``."""
         return CommandResult(0, "name type\n", "", resolved_command=argv)
 
@@ -241,7 +241,9 @@ class ToolRunnerLoggingTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_an_error_before_the_tool_finished_is_logged_and_raised(self) -> None:
         class Failing(ToolRunner):
-            async def _run_command(self, argv, cwd, workspace, readonly_inputs, memory_mb):
+            async def _run_command(
+                self, argv, cwd, workspace, readonly_inputs, memory_mb, options=None
+            ):
                 raise RuntimeError("boom with /home/ann/secret")
 
         with self.assertLogs("latexprep.runtime.runner", level="DEBUG") as logs:

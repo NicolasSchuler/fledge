@@ -39,7 +39,7 @@ from latexprep.core.measurement_findings import MAX_SAMPLES
 from latexprep.core.options.pdf_check_options import PdfCheckOptions, PdfRegion, PdfSectionBudget
 from latexprep.core.options.submission_options import SubmissionOptions
 from latexprep.core.resource_budget import ResourceBudget
-from latexprep.runtime.command_runner import CommandResult, RuntimeLimits
+from latexprep.runtime.command_runner import CommandResult, RunOptions, RuntimeLimits
 from latexprep.runtime.runner import ToolRunner
 from latexprep.workflow.pdf_pipeline import PdfCheckSettings, run_standalone_pdf_checks
 from tests.pdf_fakes import (
@@ -139,6 +139,7 @@ class CountingToolRunner(ToolRunner):
         *,
         readonly_inputs: tuple[Path, ...] = (),
         memory_mb: int | None = None,
+        options: RunOptions | None = None,
     ) -> CommandResult:
         """Count the command unless it ends with ``-v`` or ``--version``, then run it.
 

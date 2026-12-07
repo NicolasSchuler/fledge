@@ -27,6 +27,7 @@ from pathlib import Path, PurePosixPath
 from ...core.cancellation import run_in_thread
 from ...core.errors import PreparationError, ToolUnavailableError
 from ...core.findings import Finding, Status
+from ...core.options.manuscript_check_options import ManuscriptCheckOptions
 from ...core.rules.chktex_rules import CHKTEX_WARNING
 from ...core.text_safety import escape_single_line_text
 from ...runtime.command_runner import CommandResult, CommandRunner
@@ -323,14 +324,29 @@ def _prepare_folders(work: Path, configuration: ProjectConfiguration) -> tuple[P
     return probe, workspace
 
 
-def _command(token: str, copy: Path) -> list[str]:
+def _command(token: str, copy: Path, options: ManuscriptCheckOptions | None = None) -> list[str]:
     r"""Return the chktex command that checks one frozen copy.
 
     ``-q`` drops the banner, ``-v0`` the twirling baton, and ``-I0`` keeps chktex from
-    following ``\input``; ``-f``, last among the output options, sets the format Fledge
+    following ``\input``; declarative ``fledge.toml`` flags follow any staged
+    ``.chktexrc`` and ``-f``, last among the output options, sets the format Fledge
     reads.
     """
-    return [CHKTEX, "-q", "-v0", "-I0", "-f", output_format(token), "--", str(copy)]
+    argv = [CHKTEX, "-q", "-v0", "-I0"]
+    if options is not None:
+        argv.extend(f"-n{number}" for number in options.chktex_disable_warnings)
+        argv.extend(f"-w{number}" for number in options.chktex_enable_warnings)
+        if options.chktex_check_preamble is True:
+            argv.append("-H1")
+        elif options.chktex_check_preamble is False:
+            argv.append("-H0")
+        if options.chktex_ignore_inline_suppressions:
+            argv.append("-L")
+        if options.chktex_quote_style is not None:
+            style = "Logical" if options.chktex_quote_style == "logical" else "Traditional"
+            argv.extend(["-S", f"QuoteStyle = {style}"])
+    argv.extend(["-f", output_format(token), "--", str(copy)])
+    return argv
 
 
 async def _run_files(
@@ -338,6 +354,8 @@ async def _run_files(
     frozen: list[tuple[str, Path | str]],
     workspace: Path,
     runner: CommandRunner,
+    *,
+    options: ManuscriptCheckOptions | None = None,
 ) -> None:
     """Run chktex on each frozen copy in turn until a limit or the sandbox stops it.
 
@@ -346,6 +364,7 @@ async def _run_files(
         frozen: Each file with its copy, or with why it could not be copied.
         workspace: chktex's working folder.
         runner: The runner of the job.
+        options: Optional declarative ChkTeX CLI overrides from ``[manuscript_checks]``.
     """
     for index, (name, copy) in enumerate(frozen):
         if isinstance(copy, str):
@@ -353,7 +372,7 @@ async def _run_files(
             continue
         try:
             result = await runner.run(
-                _command(progress.token, copy),
+                _command(progress.token, copy, options),
                 cwd=workspace,
                 workspace=workspace,
                 readonly_inputs=(copy,),
@@ -444,7 +463,12 @@ def _lint_findings(progress: _LintProgress) -> list[Finding]:
 
 
 async def _lint_files(
-    inputs: _LintInputs, root: Path, work: Path, runner: CommandRunner
+    inputs: _LintInputs,
+    root: Path,
+    work: Path,
+    runner: CommandRunner,
+    *,
+    options: ManuscriptCheckOptions | None = None,
 ) -> list[Finding]:
     """Probe chktex, freeze the files, run chktex on each and report what it found.
 
@@ -453,6 +477,7 @@ async def _lint_files(
         root: The project root.
         work: The new folder for the lint's working folders and copies.
         runner: The runner of the job.
+        options: Optional declarative ChkTeX CLI overrides from ``[manuscript_checks]``.
 
     Returns:
         The findings of the lint.
@@ -467,7 +492,7 @@ async def _lint_files(
     progress = _LintProgress(new_run_token(), inputs.files[:MAX_CHECKED_FILES])
     progress.unchecked.extend(inputs.files[MAX_CHECKED_FILES:])
     frozen = await run_in_thread(_freeze_sources, runner, root, progress.files, work / "inputs")
-    await _run_files(progress, frozen, workspace, runner)
+    await _run_files(progress, frozen, workspace, runner, options=options)
     logger.debug(
         "chktex lint: %d files, %d warnings, %d incomplete, %d unchecked",
         len(progress.files),
@@ -484,6 +509,7 @@ async def lint_with_chktex(
     work: Path,
     runner: CommandRunner,
     *,
+    options: ManuscriptCheckOptions | None = None,
     analysed: AnalysedSource | None = None,
 ) -> list[Finding]:
     """Run chktex in the sandbox on the TeX files ``main`` uses and report its warnings.
@@ -498,6 +524,7 @@ async def lint_with_chktex(
         work: A folder that must not exist yet; it receives the copies chktex reads and
             chktex's working folders.
         runner: The runner of the job, which runs chktex in the sandbox.
+        options: Optional declarative ChkTeX CLI overrides from ``[manuscript_checks]``.
         analysed: The job's shared analysis of ``root`` and ``main``, if there is one.
 
     Returns:
@@ -521,4 +548,4 @@ async def lint_with_chktex(
                 "skipped",
             )
         ]
-    return await _lint_files(inputs, root, work, runner)
+    return await _lint_files(inputs, root, work, runner, options=options)

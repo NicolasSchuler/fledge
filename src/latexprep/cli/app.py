@@ -29,9 +29,16 @@ from ..core.findings import cancelled_finding
 from ..core.pdf_previews import PdfPreviewStore
 from ..core.report import UNFINISHED_SCOPE, Outcome, RedactedReport, Report
 from ..core.rules.rule_definition import RULE_SCHEMA_VERSION
-from ..core.rules.rules import BY_CODE, get_rule
+from ..core.rules.rules import BY_CODE, RULES, get_rule
 from ..core.settings import SETTING_NAMES, Settings
-from ..workflow import JobCommand, JobRequest, load_settings, run_job
+from ..workflow import (
+    JobCommand,
+    JobRequest,
+    check_autodiscovered_config_safety,
+    command_runs_rule,
+    load_settings,
+    run_job,
+)
 from ..workspace.config_discovery import resolve_config_path
 from .cli_completion import complete_check_codes, complete_check_selectors
 from .cli_inputs import check_selection_note, choose_input, require_destination
@@ -585,17 +592,20 @@ def settings_suggestion(
     return "Correct the options named above, then rerun the command."
 
 
-# Selectors appended by --suggest for each command that offers it. Every entry matches
-# only rules marked suggestion=True so --suggest never changes exit status.
-_STYLE_SUGGESTIONS: tuple[str, ...] = ("STY1", "STY2", "STY3", "STY401", "STY501")
-_BIB_SUGGESTIONS: tuple[str, ...] = ("BIB111", "BIB112", "BIB113")
-_BUILD_SUGGESTIONS: tuple[str, ...] = ("BLD013", "BLD014", "BLD015", "BLD023")
-_SUGGEST_SELECTORS: dict[JobCommand, tuple[str, ...]] = {
-    JobCommand.INSPECT: (*_STYLE_SUGGESTIONS, *_BIB_SUGGESTIONS),
-    JobCommand.CHECK: (*_STYLE_SUGGESTIONS, *_BIB_SUGGESTIONS, *_BUILD_SUGGESTIONS),
-    JobCommand.PREPARE: (*_STYLE_SUGGESTIONS, *_BIB_SUGGESTIONS, *_BUILD_SUGGESTIONS),
-    JobCommand.BIBLIOGRAPHY: _BIB_SUGGESTIONS,
-}
+def _suggest_selectors(command: JobCommand) -> tuple[str, ...]:
+    """Return every built-in suggestion code that ``command`` can run.
+
+    ``CHK001`` (optional external ``chktex``) stays opt-in via ``--select CHK001`` so
+    ``--suggest`` never depends on external linters. Every returned code has
+    ``suggestion=True``, so ``--suggest`` never changes exit status.
+    """
+    return tuple(
+        sorted(
+            rule.code
+            for rule in RULES
+            if rule.suggestion and rule.code != "CHK001" and command_runs_rule(command, rule.code)
+        )
+    )
 
 
 def _load_command_settings(options: CommandOptions, report: Report) -> Settings:
@@ -640,13 +650,22 @@ def _load_command_settings(options: CommandOptions, report: Report) -> Settings:
                 "a single check.",
             ) from error
         settings = replace(settings, checks=checks)
-    if options.suggest and (extra := _SUGGEST_SELECTORS.get(options.command)):
+    if options.suggest and (extra := _suggest_selectors(options.command)):
         merged = tuple(dict.fromkeys((*settings.checks.select, *extra)))
         settings = replace(settings, checks=replace(settings.checks, select=merged))
     if options.online is not None:
         settings = replace(
             settings, online_checks=replace(settings.online_checks, online=options.online)
         )
+    if options.config is None and config_path is not None:
+        try:
+            check_autodiscovered_config_safety(
+                config_path, effective_online=settings.online_checks.online
+            )
+        except RequestError:
+            raise
+        except PreparationError as error:
+            raise RequestError(str(error), f"Check or fix {config_path}.") from error
     return settings
 
 

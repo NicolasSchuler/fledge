@@ -28,6 +28,8 @@ ENGINE_MODES: dict[Engine, str] = {
 # Passes latexmk may make to settle cross-references, citations and the table of
 # contents; a document that still changes after this many is reported, not looped on.
 MAX_LATEXMK_PASSES = 5
+MAX_CONFIGURABLE_LATEXMK_PASSES = 10
+MAX_BIBTEX_MIN_CROSSREFS = 10_000
 # Custom rules for the glossaries and nomencl packages, which leave makeindex input that
 # latexmk does not process by itself. Each rule makes exactly its own output, so that the
 # rule database shows which rule wrote which file: the glossary (.glo to .gls) and the list
@@ -122,6 +124,8 @@ def controlled_rules(
     biber_executable: str,
     *,
     kept_generated: frozenset[str] = frozenset(),
+    max_passes: int = MAX_LATEXMK_PASSES,
+    bibtex_min_crossrefs: int | None = None,
 ) -> str:
     """Write the Perl configuration for ``-e``: fixed settings and the bibliography gates.
 
@@ -136,15 +140,33 @@ def controlled_rules(
             runs, and with an index or glossary suffix, makeindex is replaced by an
             internal command that succeeds without writing anything and the glossary
             and nomenclature rules are left out.
+        max_passes: Maximum latexmk passes (1 to ``MAX_CONFIGURABLE_LATEXMK_PASSES``).
+        bibtex_min_crossrefs: Optional positive BibTeX ``-min-crossrefs`` value, or
+            ``None`` for BibTeX's default.
 
     Returns:
         The configuration as one line of Perl.
+
+    Raises:
+        ValueError: ``max_passes`` or ``bibtex_min_crossrefs`` is outside its bounds.
     """
+    if type(max_passes) is not int or not (1 <= max_passes <= MAX_CONFIGURABLE_LATEXMK_PASSES):
+        raise ValueError(
+            f"max_passes must be an integer between 1 and {MAX_CONFIGURABLE_LATEXMK_PASSES}"
+        )
+    if bibtex_min_crossrefs is not None and (
+        type(bibtex_min_crossrefs) is not int
+        or not (1 <= bibtex_min_crossrefs <= MAX_BIBTEX_MIN_CROSSREFS)
+    ):
+        raise ValueError(
+            f"bibtex_min_crossrefs must be an integer between 1 and {MAX_BIBTEX_MIN_CROSSREFS}"
+        )
     # Static trusted configuration overrides no imported rc, rules, or environment.
     bibtex_use = 0 if BIBLIOGRAPHY_SUFFIX in kept_generated else 1
     rules = (
-        f"$max_repeat={MAX_LATEXMK_PASSES}; $bibtex_use={bibtex_use}; "
-        "$use_make_for_missing_files=0; @cus_dep_list=();"
+        f"$max_repeat={max_passes}; $bibtex_use={bibtex_use}; "
+        "$use_make_for_missing_files=0; @cus_dep_list=(); "
+        "$lualatex='lualatex --nosocket %O %S';"
     )
     if kept_generated & frozenset(INDEX_SUFFIXES):
         # The build workspace seeds the shipped files into the aux folder, so latexmk finds
@@ -166,6 +188,8 @@ def controlled_rules(
             "warn 'Bibliography backend is disabled by the selected strategy'; return 1; } "
             f"{disabled}='internal fledge_backend_blocked';"
         )
+    if bibtex_min_crossrefs is not None and backend != "biber":
+        rules += f" $bibtex='bibtex -min-crossrefs={bibtex_min_crossrefs} %O %B';"
     if biber.deferred:
         # Fails like a blocked backend; the fresh .bcf left behind makes
         # build_project discard this build and rebuild with Biber prepared.

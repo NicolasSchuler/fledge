@@ -16,71 +16,9 @@ import click
 
 from ..core.check_selection import resolve_selectors, selected_codes
 from ..core.errors import PreparationError
-from ..core.rules.rules import BIBLIOGRAPHY_TRANSFORM_RULES, BY_NAME, SOURCE_TRANSFORM_RULES
 from ..core.text_safety import escape_single_line_text
-from ..tex.source_graph import INCOMPLETE_GRAPH_RULES
-from ..workflow import JobCommand
+from ..workflow import JobCommand, command_runs_rule, is_preparation_check
 
-# The families a command does not run, with exceptions for checks shared across scopes.
-_FAMILIES_NOT_RUN: dict[JobCommand, frozenset[str]] = {
-    JobCommand.INSPECT: frozenset({"BLD", "CMP", "FMT", "PDF"}),
-    JobCommand.CHECK: frozenset({"FMT"}),
-    JobCommand.BIBLIOGRAPHY: frozenset(
-        {"BLD", "CHK", "CMP", "FMT", "MAN", "PDF", "PKG", "PRV", "STY", "TEX"}
-    ),
-    JobCommand.PDF: frozenset(
-        {"BIB", "BLD", "CHK", "FMT", "MAN", "NET", "PKG", "PRV", "STY", "TEX"}
-    ),
-}
-# Figure color space also has a source check. The bibliography command restates relevant
-# source-graph errors and includes import diagnostics. PDF privacy can run without TeX.
-_RUN_DESPITE_FAMILY: dict[JobCommand, frozenset[str]] = {
-    JobCommand.INSPECT: frozenset({"PDF313"}),
-    JobCommand.BIBLIOGRAPHY: frozenset(
-        {"PKG005", *(BY_NAME[name].code for name in INCOMPLETE_GRAPH_RULES)}
-    ),
-    JobCommand.PDF: frozenset({"PRV002", "PRV004", "PRV105"}),
-}
-# A dry run stops before flattening, checking the prepared bundle and verifying the archive.
-_RELEASE_CHECKS = frozenset(
-    {
-        "PKG001",
-        "PKG002",
-        "PKG003",
-        "PKG004",
-        "PKG006",
-        "PKG007",
-        "PKG008",
-        "PKG101",
-        "PKG102",
-        "PKG103",
-        "PKG104",
-        "PKG105",
-        "PKG201",
-        "PKG301",
-        "PKG303",
-        "PRV102",
-    }
-)
-_PREPARATION_CHECKS = frozenset(
-    {
-        *(rule.code for rule in SOURCE_TRANSFORM_RULES),
-        *(rule.code for rule in BIBLIOGRAPHY_TRANSFORM_RULES),
-        *(_RELEASE_CHECKS - {"PKG101", "PKG102", "PKG103", "PKG104"}),
-        "PKG302",
-        "PRV101",
-    }
-)
-# PRV002 and PRV105 read only the built PDF, which inspect does not build. PRV004 also scans
-# the sources, so inspect runs it.
-_CODES_NOT_RUN: dict[JobCommand, frozenset[str]] = {
-    JobCommand.INSPECT: _PREPARATION_CHECKS | {"PRV002", "PRV105"},
-    JobCommand.CHECK: _PREPARATION_CHECKS,
-    JobCommand.BIBLIOGRAPHY: frozenset(
-        {"BIB109", "BIB110", *(rule.code for rule in BIBLIOGRAPHY_TRANSFORM_RULES)}
-    ),
-    JobCommand.PDF: frozenset({"CMP101", "PDF212"}),
-}
 _NOT_RUN_REASONS: dict[JobCommand, tuple[str, str]] = {
     JobCommand.INSPECT: (
         "inspect does not build the PDF or prepare a submission",
@@ -204,19 +142,6 @@ def require_destination(*, output: Path | None, dry_run: bool) -> None:
         )
 
 
-def _runs(command: JobCommand, code: str, *, dry_run: bool) -> bool:
-    """Return whether ``command`` can run the check ``code`` at all."""
-    family = code.rstrip("0123456789")
-    available_family = family not in _FAMILIES_NOT_RUN.get(command, ()) or code in (
-        _RUN_DESPITE_FAMILY.get(command, ())
-    )
-    return (
-        available_family
-        and code not in _CODES_NOT_RUN.get(command, ())
-        and not (dry_run and code in _RELEASE_CHECKS)
-    )
-
-
 def _named(codes: list[str]) -> str:
     """Name up to ``_MAX_NAMED_CODES`` codes and count the rest."""
     shown = ", ".join(codes[:_MAX_NAMED_CODES])
@@ -226,13 +151,15 @@ def _named(codes: list[str]) -> str:
 
 def _alternative(command: JobCommand, code: str, default: str) -> str:
     """Point to a command that can run an unavailable check."""
+    if code == "FMT001":
+        return "fledge fmt checks formatting"
     if command is JobCommand.PREPARE:
         return default
     if code.startswith("FMT"):
         return "fledge fmt checks formatting"
-    if code in _PREPARATION_CHECKS:
+    if is_preparation_check(code):
         return "fledge prepare runs the preparation checks"
-    if command is JobCommand.PDF and code in _CODES_NOT_RUN[JobCommand.PDF]:
+    if command is JobCommand.PDF and code.startswith(("CMP", "PDF")):
         return "fledge check on the sources runs them when configured"
     return default
 
@@ -268,7 +195,7 @@ def check_selection_note(
     chosen = list(
         dict.fromkeys(code for item in resolved if item != "ALL" for code in selected_codes(item))
     )
-    not_run = [code for code in chosen if not _runs(command, code, dry_run=dry_run)]
+    not_run = [code for code in chosen if not command_runs_rule(command, code, dry_run=dry_run)]
     if not not_run:
         return None
     reason, default = _NOT_RUN_REASONS[command]

@@ -844,10 +844,121 @@ class CheckPolicyMapTests(unittest.TestCase):
             incomplete=True,
             details={"missing_tools": ["biber"]},
         )
-        warned = selected_findings(
-            [biber_missing], CheckSelection(), missing_optional_tools="warn"
-        )
+        warned = selected_findings([biber_missing], CheckSelection(), missing_optional_tools="warn")
         self.assertEqual(warned[0].severity, "warning")
+
+    def test_newer_opt_in_rules_are_cleared_when_deselected_and_preserved_when_selected(
+        self,
+    ) -> None:
+        from latexprep.core.options.pdf_inspection_options import PdfInspectionOptions
+
+        cases: tuple[tuple[str, Settings], ...] = (
+            ("BIB114", Settings(bibliography_checks=BibliographyOptions(check_tex_escapes=True))),
+            (
+                "BIB115",
+                Settings(bibliography_checks=BibliographyOptions(check_author_syntax=True)),
+            ),
+            ("BIB116", Settings(bibliography_checks=BibliographyOptions(check_identifiers=True))),
+            (
+                "BIB117",
+                Settings(bibliography_checks=BibliographyOptions(check_field_hygiene=True)),
+            ),
+            (
+                "BIB118",
+                Settings(bibliography_checks=BibliographyOptions(check_bibtex_ordering=True)),
+            ),
+            (
+                "BIB119",
+                Settings(bibliography_checks=BibliographyOptions(validate_biber_datamodel=True)),
+            ),
+            ("BIB120", Settings(bibliography_checks=BibliographyOptions(max_references=50))),
+            (
+                "MAN017",
+                Settings(manuscript_checks=ManuscriptCheckOptions(forbid_line_numbers=True)),
+            ),
+            (
+                "MAN018",
+                Settings(manuscript_checks=ManuscriptCheckOptions(forbid_output_drivers=True)),
+            ),
+            (
+                "MAN019",
+                Settings(manuscript_checks=ManuscriptCheckOptions(require_document_metadata=True)),
+            ),
+            (
+                "MAN020",
+                Settings(manuscript_checks=ManuscriptCheckOptions(check_template_boilerplate=True)),
+            ),
+            (
+                "MAN021",
+                Settings(manuscript_checks=ManuscriptCheckOptions(check_revision_colors=True)),
+            ),
+            (
+                "MAN022",
+                Settings(manuscript_checks=ManuscriptCheckOptions(required_commands=("keywords",))),
+            ),
+            (
+                "MAN023",
+                Settings(manuscript_checks=ManuscriptCheckOptions(manuscript_max_words=8000)),
+            ),
+            ("MAN024", Settings(manuscript_checks=ManuscriptCheckOptions(max_figures=10))),
+            ("PDF110", Settings(pdf=PdfInspectionOptions(require_unicode_maps=True))),
+            ("PDF111", Settings(pdf=PdfInspectionOptions(require_subset_fonts=True))),
+            ("PDF112", Settings(pdf=PdfInspectionOptions(allowed_font_families=("Times",)))),
+            ("PDF113", Settings(pdf=PdfInspectionOptions(min_pdf_version="1.4"))),
+            ("PDF114", Settings(pdf=PdfInspectionOptions(max_image_aspect_distortion=1.5))),
+            ("PDF115", Settings(pdf=PdfInspectionOptions(forbidden_image_encodings=("jbig2",)))),
+            ("PDF217", Settings(pdf_checks=PdfCheckOptions(forbid_bookmarks=True))),
+            ("PDF218", Settings(pdf_checks=PdfCheckOptions(forbid_transparency=True))),
+            ("PDF219", Settings(pdf_checks=PdfCheckOptions(forbid_optional_content=True))),
+            ("PDF220", Settings(pdf_checks=PdfCheckOptions(forbid_signatures=True))),
+            ("PDF221", Settings(pdf_checks=PdfCheckOptions(check_link_destinations=True))),
+            ("PDF222", Settings(pdf_checks=PdfCheckOptions(forbid_link_borders=True))),
+            ("PDF223", Settings(pdf_checks=PdfCheckOptions(check_pdf_structure_integrity=True))),
+            ("PDF224", Settings(pdf_checks=PdfCheckOptions(require_display_doc_title=True))),
+            (
+                "PDF225",
+                Settings(
+                    pdf_checks=PdfCheckOptions(rendered_printable_margins_pt=(18, 18, 18, 18))
+                ),
+            ),
+            ("PDF226", Settings(pdf_checks=PdfCheckOptions(detect_invisible_text=True))),
+            ("PDF227", Settings(pdf_checks=PdfCheckOptions(max_ink_coverage_pct=300.0))),
+            ("PDF228", Settings(pdf_checks=PdfCheckOptions(report_color_pages=True))),
+            ("PDF229", Settings(pdf_checks=PdfCheckOptions(forbid_rich_black_text=True))),
+            ("PDF230", Settings(pdf_checks=PdfCheckOptions(forbid_white_overprint=True))),
+            ("PDF231", Settings(pdf_checks=PdfCheckOptions(check_stranded_headings=True))),
+            ("PDF406", Settings(pdf_checks=PdfCheckOptions(verapdf_profile="ua2"))),
+            ("PRV008", Settings(submission_checks=SubmissionOptions(scan_dead_regions=True))),
+            (
+                "NET009",
+                Settings(online_checks=OnlineOptions(online=True, online_grounding=True)),
+            ),
+            ("STY402", Settings(manuscript_checks=ManuscriptCheckOptions(check_prose_typos=True))),
+        )
+        activation = opt_in_activation()
+        for code, configured in cases:
+            with self.subTest(code=code):
+                kept = effective_settings(replace(configured, checks=selection(code)))
+                cleared = effective_settings(replace(configured, checks=selection()))
+                for group, fields_map in activation[code]:
+                    for name, disabled in fields_map.items():
+                        kept_val = (
+                            kept.top_level_values()[name]
+                            if group is None
+                            else getattr(getattr(kept, group), name)
+                        )
+                        cleared_val = (
+                            cleared.top_level_values()[name]
+                            if group is None
+                            else getattr(getattr(cleared, group), name)
+                        )
+                        orig_val = (
+                            configured.top_level_values()[name]
+                            if group is None
+                            else getattr(getattr(configured, group), name)
+                        )
+                        self.assertEqual(kept_val, orig_val)
+                        self.assertEqual(cleared_val, disabled)
 
 
 if __name__ == "__main__":

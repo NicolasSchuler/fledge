@@ -27,7 +27,7 @@ from latexprep.core.options.submission_options import SubmissionOptions
 from latexprep.core.raster_pixels import read_pnm_raster
 from latexprep.core.resource_budget import ResourceBudget
 from latexprep.core.settings import Settings
-from latexprep.runtime.command_runner import CommandResult
+from latexprep.runtime.command_runner import CommandResult, RunOptions
 from latexprep.runtime.runner import ToolRunner
 from latexprep.workflow.job_context import pdf_check_settings
 from latexprep.workflow.pdf_pipeline import run_standalone_pdf_checks
@@ -74,6 +74,7 @@ class RecordingPdfRunner(FakePdfRunner):
         *,
         readonly_inputs: tuple[Path, ...] = (),
         memory_mb: int | None = None,
+        options: RunOptions | None = None,
     ) -> CommandResult:
         """Record and count the command, await the hook, then answer it as described above.
 
@@ -141,6 +142,7 @@ class FailingTextRunner(FakePdfRunner):
         *,
         readonly_inputs: tuple[Path, ...] = (),
         memory_mb: int | None = None,
+        options: RunOptions | None = None,
     ) -> CommandResult:
         """Raise ``error`` for text extraction and answer every other command as the base does.
 
@@ -167,6 +169,7 @@ class ImageOnlyRunner(FakePdfRunner):
         *,
         readonly_inputs: tuple[Path, ...] = (),
         memory_mb: int | None = None,
+        options: RunOptions | None = None,
     ) -> CommandResult:
         r"""Answer as the base does, except that text extraction prints only a form feed.
 

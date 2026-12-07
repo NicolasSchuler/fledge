@@ -15,16 +15,22 @@ import re
 import shutil
 from dataclasses import KW_ONLY, dataclass, replace
 from pathlib import Path, PurePosixPath
-from typing import NamedTuple, TypedDict, Unpack
+from typing import ClassVar, NamedTuple, TypedDict, Unpack
 
 from ..core.cancellation import run_in_thread
 from ..core.errors import PreparationError, ToolUnavailableError
 from ..core.file_safety import open_regular_file
 from ..core.findings import Finding
-from ..core.options.option_config import require_unique_strings, validate_scalars
+from ..core.options.option_config import Bounds, require_unique_strings, validate_scalars
 from ..core.path_safety import is_relative_posix_path
 from ..core.setting_choices import BibliographyBackend, Engine, EngineSetting
-from ..runtime.command_runner import CommandFailure, CommandResult, RuntimeLimits, ToolVersion
+from ..runtime.command_runner import (
+    CommandFailure,
+    CommandResult,
+    RunOptions,
+    RuntimeLimits,
+    ToolVersion,
+)
 from ..runtime.runner import ToolRunner
 from ..runtime.tool_launch import kept_tex_cache_directory, tool_state_directory
 from .bibliography_controls import read_bibliography_evidence
@@ -59,15 +65,25 @@ from .build_workspace import BuildLayout, prepare_layout
 from .engine_selection import (
     DEFAULT_ENGINE,
     ENGINE_LABELS,
+    LUAOTFLOAD_CONFIGURATION_NAMES,
     EngineChoice,
     choose_engine,
     engine_finding,
     find_latexmk_configurations,
+    find_luaotfload_configurations,
     latexmk_configuration_finding,
+    luaotfload_configuration_finding,
     read_engine_comment,
 )
 from .font_cache import attach_font_cache, prepare_font_cache, prepared_font_cache
-from .latexmk_command import BiberPlan, controlled_rules, latexmk_command
+from .latexmk_command import (
+    MAX_BIBTEX_MIN_CROSSREFS,
+    MAX_CONFIGURABLE_LATEXMK_PASSES,
+    MAX_LATEXMK_PASSES,
+    BiberPlan,
+    controlled_rules,
+    latexmk_command,
+)
 from .loaded_options import (
     BuildEvidence,
     LoadedOptionsEvidence,
@@ -117,7 +133,14 @@ class BuildRequest:
             ``SELECTABLE_BUILD_ERRORS``, that do not fail the build.
         kept_generated: The suffixes of shipped generated files that the build reads as
             they are, without running the tools that write them.
+        max_build_passes: Maximum latexmk compilation passes (1 to 10).
+        bibtex_min_crossrefs: Optional ``-min-crossrefs`` value passed to BibTeX.
     """
+
+    FIELD_BOUNDS: ClassVar[dict[str, Bounds]] = {
+        "max_build_passes": Bounds(1, MAX_CONFIGURABLE_LATEXMK_PASSES),
+        "bibtex_min_crossrefs": Bounds(1, MAX_BIBTEX_MIN_CROSSREFS),
+    }
 
     source: Path
     main: str
@@ -128,6 +151,8 @@ class BuildRequest:
     inventory_loaded_options: bool = False
     ignored_log_checks: tuple[str, ...] = ()
     kept_generated: frozenset[str] = frozenset()
+    max_build_passes: int = MAX_LATEXMK_PASSES
+    bibtex_min_crossrefs: int | None = None
 
     def __post_init__(self) -> None:
         validate_scalars(self)
@@ -186,12 +211,16 @@ class BuildOptions(TypedDict, total=False):
         ignored_log_checks: The deselected policy-level log errors.
         kept_generated: The suffixes of shipped generated files that the build reads as
             they are, without running the tools that write them.
+        max_build_passes: Maximum latexmk compilation passes.
+        bibtex_min_crossrefs: Optional BibTeX ``-min-crossrefs`` threshold.
     """
 
     bibliography_backend: BibliographyBackend
     inventory_loaded_options: bool
     ignored_log_checks: tuple[str, ...]
     kept_generated: frozenset[str]
+    max_build_passes: int
+    bibtex_min_crossrefs: int | None
 
 
 async def build_project(
@@ -268,13 +297,19 @@ def _engine_findings(choice: EngineChoice, source: Path, main: str) -> list[Find
     Returns:
         The engine finding, then one finding per latexmk configuration file.
     """
-    return [
+    findings = [
         engine_finding(choice, main),
         *(
             latexmk_configuration_finding(configuration, choice, main)
             for configuration in find_latexmk_configurations(source, main)
         ),
     ]
+    if choice.engine == "lualatex":
+        findings.extend(
+            luaotfload_configuration_finding(name)
+            for name in find_luaotfload_configurations(source, main)
+        )
+    return findings
 
 
 async def _build_once(request: BuildRequest, runner: ToolRunner, biber: BiberPlan) -> BuildResult:
@@ -296,6 +331,8 @@ async def _build_once(request: BuildRequest, runner: ToolRunner, biber: BiberPla
     layout = await run_in_thread(
         prepare_layout, request.source, request.main, request.work, runner.limits.max_copy_bytes
     )
+    if request.engine == "lualatex":
+        _strip_luaotfload_configs(layout)
     staged = _stage_loaded_options(request, layout)
     biber_setup = await prepare_biber(
         request.bibliography_backend, runner, biber, layout.work.parent
@@ -305,6 +342,8 @@ async def _build_once(request: BuildRequest, runner: ToolRunner, biber: BiberPla
         biber,
         biber_setup.executable,
         kept_generated=request.kept_generated,
+        max_passes=request.max_build_passes,
+        bibtex_min_crossrefs=request.bibtex_min_crossrefs,
     )
     command = latexmk_command(request.engine, request.main, layout, rules)
     policy = ExecutionPolicy(runner.sandbox.description, runner.limits, runner.source_date_epoch)
@@ -312,7 +351,14 @@ async def _build_once(request: BuildRequest, runner: ToolRunner, biber: BiberPla
     try:
         versions.update(await _probe_build_tools(request, runner, layout))
         await _prepare_engine(request, runner, layout)
-        execution = await runner.run(command, cwd=layout.cwd, workspace=layout.work)
+        execution = await runner.run(
+            command,
+            cwd=layout.cwd,
+            workspace=layout.work,
+            options=RunOptions(provide_isolated_home=True)
+            if request.engine == "lualatex"
+            else None,
+        )
     except PreparationError as error:
         return BuildResult(
             success=False,
@@ -478,6 +524,15 @@ async def _probe_build_tools(
             [request.engine, "--version"], workspace=layout.work
         ),
     }
+
+
+def _strip_luaotfload_configs(layout: BuildLayout) -> None:
+    """Remove project-level luaotfload configs from the disposable build copy."""
+    for folder in dict.fromkeys((layout.cwd, layout.project)):
+        for name in LUAOTFLOAD_CONFIGURATION_NAMES:
+            candidate = folder / name
+            if candidate.is_file() or candidate.is_symlink():
+                candidate.unlink()
 
 
 async def _prepare_engine(request: BuildRequest, runner: ToolRunner, layout: BuildLayout) -> None:

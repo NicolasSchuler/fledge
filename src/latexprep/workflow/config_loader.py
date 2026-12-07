@@ -227,6 +227,35 @@ def _line_format(values: dict[str, Any], table: object) -> dict[str, Any]:
     return {name: values.pop(name) for name in FORMATTING_KEYS if name in values}
 
 
+def _read_option_tables(remaining: dict[str, Any], line_format: dict[str, Any]) -> dict[str, Any]:
+    """Read option-group tables from ``remaining`` and merge validated ``line_format``."""
+    # Validate top-level wrap_length/tab_size first so errors keep their top-level names.
+    validated_line = read_top_level_options(FormattingOptions, line_format) if line_format else None
+    tables: dict[str, Any] = {}
+    for name, kind in OPTION_GROUP_TABLES.items():
+        if name not in remaining:
+            continue
+        value = remaining.pop(name)
+        if name == "bibliography_transform":
+            value = _bibliography_edit_tables(value)
+        elif name == "formatting_options" and line_format and isinstance(value, dict):
+            value = {**value, **line_format}
+        sharing = [group for group, table in SHARED_TABLES.items() if table == name]
+        if sharing:
+            kinds = [kind, *(OPTION_TYPES[group] for group in sharing)]
+            tables.update(
+                zip([name, *sharing], read_option_groups(kinds, value, name), strict=True)
+            )
+        else:
+            tables[name] = read_options(kind, value, name)
+    if line_format:
+        explicit = tuple(sorted(line_format))
+        base = tables.get("formatting_options", validated_line)
+        assert base is not None
+        tables["formatting_options"] = replace(base, _explicit_line_fields=explicit)
+    return tables
+
+
 def _build_settings(values: Mapping[str, Any], path: Path | None) -> Settings:
     """Construct Settings from TOML-layout values that use only current names.
 
@@ -243,24 +272,7 @@ def _build_settings(values: Mapping[str, Any], path: Path | None) -> Settings:
     """
     remaining = dict(values)
     line_format = _line_format(remaining, remaining.get("formatting_options"))
-    tables: dict[str, Any] = {}
-    for name, kind in OPTION_GROUP_TABLES.items():
-        if name in remaining:
-            value = remaining.pop(name)
-            if name == "bibliography_transform":
-                value = _bibliography_edit_tables(value)
-            sharing = [group for group, table in SHARED_TABLES.items() if table == name]
-            if sharing:
-                kinds = [kind, *(OPTION_TYPES[group] for group in sharing)]
-                tables.update(
-                    zip([name, *sharing], read_option_groups(kinds, value, name), strict=True)
-                )
-            else:
-                tables[name] = read_options(kind, value, name)
-    if line_format:
-        # The options validate these values with the messages of top-level settings.
-        formatting = tables.get("formatting_options", FormattingOptions())
-        tables["formatting_options"] = replace(formatting, **line_format)
+    tables = _read_option_tables(remaining, line_format)
     grouped: dict[str, dict[str, Any]] = {group: {} for group in FLATTENED_GROUPS}
     for name in [name for name in remaining if TOP_LEVEL_FIELDS.get(name) in grouped]:
         grouped[TOP_LEVEL_FIELDS[name]][name] = remaining.pop(name)
@@ -282,7 +294,12 @@ def _resolve_relative_paths(settings: Settings, directory: Path) -> Settings:
         """Resolve ``name``, after expanding a leading ``~``, against ``directory``."""
         return str((directory / Path(name).expanduser()).resolve())
 
-    workflow, submission = settings.workflow, settings.submission_checks
+    workflow, submission, prose, pdf_checks = (
+        settings.workflow,
+        settings.submission_checks,
+        settings.prose_checks,
+        settings.pdf_checks,
+    )
     return replace(
         settings,
         workflow=replace(
@@ -299,6 +316,28 @@ def _resolve_relative_paths(settings: Settings, directory: Path) -> Settings:
             template_references=tuple(
                 (project, resolved(reference))
                 for project, reference in submission.template_references
+            ),
+        ),
+        prose_checks=replace(
+            prose,
+            vale_styles_path=(
+                resolved(prose.vale_styles_path) if prose.vale_styles_path is not None else None
+            ),
+            hunspell_dictionary_paths=tuple(
+                resolved(path) for path in prose.hunspell_dictionary_paths
+            ),
+        ),
+        pdf_checks=replace(
+            pdf_checks,
+            verapdf_profile_file=(
+                resolved(pdf_checks.verapdf_profile_file)
+                if pdf_checks.verapdf_profile_file is not None
+                else None
+            ),
+            ink_coverage_icc_profile=(
+                resolved(pdf_checks.ink_coverage_icc_profile)
+                if pdf_checks.ink_coverage_icc_profile is not None
+                else None
             ),
         ),
     )
@@ -392,6 +431,96 @@ def load_settings(
     """
     values = read_settings_file(path) if path is not None else {}
     return _settings_from_values(values, overrides, path=path, preset=preset)
+
+
+def _outside_config_root(raw_path: object, config_root: Path) -> bool:
+    """Return whether a raw configured path resolves outside ``config_root``."""
+    if not isinstance(raw_path, str):
+        return False
+    return not (config_root / Path(raw_path).expanduser()).resolve().is_relative_to(config_root)
+
+
+def _check_autodiscovered_paths(
+    config_path: Path,
+    pdf_table: Mapping[str, object],
+    prose_table: Mapping[str, object],
+) -> None:
+    """Refuse host filesystem path escapes in an auto-discovered project settings file."""
+    config_root = config_path.parent.resolve()
+    if _outside_config_root(pdf_table.get("ink_coverage_icc_profile"), config_root):
+        raise RequestError(
+            f"Auto-discovered settings file {config_path.name!r} cannot point "
+            "pdf_checks.ink_coverage_icc_profile outside the project directory.",
+            f"Pass --config {config_path} explicitly to trust external profile paths, or "
+            "keep pdf_checks.ink_coverage_icc_profile inside the project folder.",
+        )
+    if _outside_config_root(prose_table.get("vale_styles_path"), config_root):
+        raise RequestError(
+            f"Auto-discovered settings file {config_path.name!r} cannot point "
+            "prose_checks.vale_styles_path outside the project directory.",
+            f"Pass --config {config_path} explicitly to trust external style paths, or "
+            "keep prose_checks.vale_styles_path inside the project folder.",
+        )
+    hunspell_paths = prose_table.get("hunspell_dictionary_paths")
+    if isinstance(hunspell_paths, list) and any(
+        _outside_config_root(item, config_root) for item in hunspell_paths
+    ):
+        raise RequestError(
+            f"Auto-discovered settings file {config_path.name!r} cannot point "
+            "prose_checks.hunspell_dictionary_paths outside the project directory.",
+            f"Pass --config {config_path} explicitly to trust external dictionary paths, or "
+            "keep prose_checks.hunspell_dictionary_paths inside the project folder.",
+        )
+
+
+def check_autodiscovered_config_safety(
+    config_path: Path,
+    *,
+    effective_online: bool,
+) -> None:
+    """Refuse privilege- or boundary-expanding settings in an auto-discovered config file.
+
+    Inspects the raw TOML table of ``config_path`` directly so CLI overrides and explicit
+    ``--preset`` layers are never falsely attributed to an auto-discovered project config,
+    and valid ``fledge.toml`` + CLI override combinations never fail standalone parsing.
+
+    Args:
+        config_path: Auto-discovered project settings file (not passed via ``--config``).
+        effective_online: Whether online checks are active for this command run.
+
+    Raises:
+        RequestError: The auto-discovered file requests prose upload, custom LanguageTool
+            endpoints, executable veraPDF XML profiles, or out-of-project host paths.
+    """
+    raw = read_settings_file(config_path)
+    online_raw = raw.get("online_checks")
+    online_table: Mapping[str, object] = online_raw if isinstance(online_raw, dict) else {}
+    pdf_raw = raw.get("pdf_checks")
+    pdf_table: Mapping[str, object] = pdf_raw if isinstance(pdf_raw, dict) else {}
+    prose_raw = raw.get("prose_checks")
+    prose_table: Mapping[str, object] = prose_raw if isinstance(prose_raw, dict) else {}
+
+    raw_online_lt = bool(online_table.get("online_languagetool"))
+    raw_online = bool(online_table.get("online"))
+    if online_table.get("languagetool_server_url") is not None or (
+        raw_online_lt and (effective_online or raw_online)
+    ):
+        raise RequestError(
+            f"Auto-discovered settings file {config_path.name!r} cannot enable "
+            "online_languagetool or set languagetool_server_url, because that authorizes "
+            "sending manuscript prose to an external or configured endpoint.",
+            f"Pass --config {config_path} explicitly to trust this configuration file, or "
+            "remove online_languagetool and languagetool_server_url from the project config.",
+        )
+    if pdf_table.get("verapdf_profile_file") is not None:
+        raise RequestError(
+            f"Auto-discovered settings file {config_path.name!r} cannot set "
+            "pdf_checks.verapdf_profile_file, because custom veraPDF XML profiles evaluate "
+            "executable rule expressions inside the veraPDF JVM.",
+            f"Pass --config {config_path} explicitly to trust a custom veraPDF profile, or "
+            "use a built-in pdf_checks.verapdf_profile flavour.",
+        )
+    _check_autodiscovered_paths(config_path, pdf_table, prose_table)
 
 
 def parse_settings_text(text: str, path: Path) -> Settings:

@@ -26,7 +26,7 @@ from latexprep.core.findings import Finding, has_blockers
 from latexprep.core.report import RedactedReport
 from latexprep.core.resource_budget import ResourceBudget
 from latexprep.core.settings import Settings
-from latexprep.runtime.command_runner import CommandResult, RuntimeLimits, ToolVersion
+from latexprep.runtime.command_runner import CommandResult, RunOptions, RuntimeLimits, ToolVersion
 from latexprep.tex.analysed_source import AnalysedSource
 from latexprep.tex.citation_graph import resource_declarations, selected_bibliography
 from latexprep.tex.expanded_document import reachable_sources
@@ -81,6 +81,7 @@ class KpsewhichRunner:
         *,
         readonly_inputs: tuple[Path, ...] = (),
         memory_mb: int | None = None,
+        options: RunOptions | None = None,
     ) -> CommandResult:
         """Record the lookup, check that it runs in an empty folder, and answer it."""
         self.calls.append(argv)
