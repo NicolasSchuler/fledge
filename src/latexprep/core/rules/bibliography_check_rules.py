@@ -255,4 +255,137 @@ RULES = (
         suggestion=True,
         reference_url="https://www.issn.org/services/online-services/access-to-the-ltwa/",
     ),
+    Rule(
+        code="BIB114",
+        name="bibliography.tex_escapes",
+        title="Unescaped TeX specials or non-ASCII text in .bib fields",
+        description=(
+            "Opt-in (bibliography_checks.check_tex_escapes): flag unescaped &, %, #, and _ in "
+            "literal bibliography text fields (outside inline math) and raw non-ASCII UTF-8 "
+            "characters when compiling with classic 8-bit BibTeX."
+        ),
+        tests=(
+            "tests.unit.checks.bibliography.test_bibliography_checks.BibliographyCheckTests.test_bibliography_hygiene_checks",
+        ),
+        fix=(
+            "Escape TeX special characters (\\&, \\%, \\#, \\_) or switch to biblatex/Biber "
+            "for UTF-8."
+        ),
+        reviewable=True,
+        triggers=(
+            SettingTrigger(group="bibliography_checks", fields=(("check_tex_escapes", False),)),
+        ),
+    ),
+    Rule(
+        code="BIB115",
+        name="bibliography.author_syntax",
+        title="Malformed BibTeX author or editor list",
+        description=(
+            "Opt-in (bibliography_checks.check_author_syntax): flag literal 'et al.' instead of "
+            "'and others', semicolon or ampersand author separators, dangling 'and', "
+            "comma-separated lists missing 'and', and unbraced multi-word organizational authors."
+        ),
+        tests=(
+            "tests.unit.checks.bibliography.test_bibliography_checks.BibliographyCheckTests.test_bibliography_hygiene_checks",
+        ),
+        fix=(
+            "Separate authors with 'and', use 'and others' for truncation, and wrap "
+            "organizations in {...}."
+        ),
+        reviewable=True,
+        triggers=(
+            SettingTrigger(group="bibliography_checks", fields=(("check_author_syntax", False),)),
+        ),
+    ),
+    Rule(
+        code="BIB116",
+        name="bibliography.identifiers",
+        title="Invalid ISBN or ISSN checksum in bibliography",
+        description=(
+            "Opt-in (bibliography_checks.check_identifiers): validate literal ISBN-10, ISBN-13, "
+            "and ISSN check digits deterministically."
+        ),
+        tests=(
+            "tests.unit.checks.bibliography.test_bibliography_checks.BibliographyCheckTests.test_bibliography_hygiene_checks",
+        ),
+        fix="Verify the ISBN or ISSN against the publisher record and fix mistyped digits.",
+        reviewable=True,
+        triggers=(
+            SettingTrigger(group="bibliography_checks", fields=(("check_identifiers", False),)),
+        ),
+    ),
+    Rule(
+        code="BIB117",
+        name="bibliography.field_hygiene",
+        title="Bibliography field hygiene issues",
+        description=(
+            "Opt-in (bibliography_checks.check_field_hygiene): flag placeholder or non-4-digit "
+            "years, quoted 3-letter months, empty fields, single-hyphen numeric page ranges, "
+            "fully double-braced {{Title}} values, and reference-manager bloat fields."
+        ),
+        tests=(
+            "tests.unit.checks.bibliography.test_bibliography_checks.BibliographyCheckTests.test_bibliography_hygiene_checks",
+        ),
+        fix=(
+            "Replace placeholder dates, use -- for page ranges, drop double-braced titles and "
+            "manager bloat fields (or enable bibliography_transform.strip_manager_fields = true)."
+        ),
+        reviewable=True,
+        triggers=(
+            SettingTrigger(group="bibliography_checks", fields=(("check_field_hygiene", False),)),
+        ),
+    ),
+    Rule(
+        code="BIB118",
+        name="bibliography.bibtex_ordering",
+        title="Classic BibTeX single-pass ordering error",
+        description=(
+            "Opt-in (bibliography_checks.check_bibtex_ordering): flag crossref parents appearing "
+            "before their children and @string macros used before their definition when using "
+            "classic single-pass BibTeX (skipped for biblatex/Biber)."
+        ),
+        tests=(
+            "tests.unit.checks.bibliography.test_bibliography_checks.BibliographyCheckTests.test_bibliography_hygiene_checks",
+        ),
+        fix="Move @string definitions to the top and crossref parent entries after their children.",
+        reviewable=True,
+        triggers=(
+            SettingTrigger(group="bibliography_checks", fields=(("check_bibtex_ordering", False),)),
+        ),
+    ),
+    Rule(
+        code="BIB119",
+        name="bibliography.biber_datamodel",
+        title="Biber datamodel validation",
+        description=(
+            "Opt-in (bibliography_checks.validate_biber_datamodel): run sandboxed "
+            "biber --tool --validate-datamodel on declared .bib files to verify biblatex "
+            "datamodel constraints without modifying originals."
+        ),
+        tests=(
+            "tests.unit.checks.pdf.test_pdf_conformance.PdfConformanceAndToolAdapterTests.test_biber_texcount_and_prose_linter_adapters",
+        ),
+        fix="Fix the biblatex datamodel field or date errors reported by Biber.",
+        reviewable=True,
+        triggers=(
+            SettingTrigger(
+                group="bibliography_checks", fields=(("validate_biber_datamodel", False),)
+            ),
+        ),
+    ),
+    Rule(
+        code="BIB120",
+        name="bibliography.reference_limit",
+        title="Configured bibliography reference count limit",
+        description=(
+            "Opt-in (bibliography_checks.max_references): enforce an explicit user-configured "
+            "upper limit on the number of cited/reachable bibliography references."
+        ),
+        tests=(
+            "tests.unit.checks.style.test_editorial_suggestions.EditorialSuggestionTests.test_generic_caps_and_stranded_headings",
+        ),
+        fix="Trim the bibliography to fit the configured reference limit or update max_references.",
+        reviewable=True,
+        triggers=(SettingTrigger(group="bibliography_checks", fields=(("max_references", None),)),),
+    ),
 )

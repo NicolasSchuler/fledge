@@ -21,6 +21,27 @@ from .option_config import (
 
 _KEY = re.compile(r"(?!\*$)[^\s\\{}#$^~&%\x00-\x1f\x7f\"'(),=]+")
 _FIELD_NAME_FORMAT = TextFormat(LOWERCASE_NAME, "a lowercase field name")
+MANAGER_BLOAT_FIELDS = frozenset(
+    {
+        "file",
+        "local-url",
+        "mendeley-groups",
+        "mendeley-tags",
+        "readstatus",
+        "groups",
+        "owner",
+        "timestamp",
+        "date-added",
+        "date-modified",
+    }
+)
+MANAGER_BLOAT_PREFIXES = ("bdsk-file-", "bdsk-url-")
+
+
+def is_manager_bloat_field(name: str) -> bool:
+    """Return whether ``name`` is a reference-manager private/export bloat field."""
+    lowered = name.lower()
+    return lowered in MANAGER_BLOAT_FIELDS or lowered.startswith(MANAGER_BLOAT_PREFIXES)
 
 
 def _require_key(name: str, value: object) -> None:
@@ -142,6 +163,8 @@ class BibliographyTransformOptions:
             are literal contents, including any TeX brace protection. ``None`` means an
             absent field; a ``None`` replacement removes the selected field.
         order_entries: Whether to sort each document's entries by key.
+        strip_manager_fields: Whether to strip reference-manager bloat fields (``file``,
+            ``local-url``, ``bdsk-file-*``, ``mendeley-groups``, etc.) from copied ``.bib`` files.
     """
 
     format_entries: bool = False
@@ -151,6 +174,7 @@ class BibliographyTransformOptions:
     merge_keys: tuple[tuple[str, str], ...] = ()
     field_edits: tuple[FieldEdit, ...] = ()
     order_entries: bool = False
+    strip_manager_fields: bool = False
 
     def __post_init__(self) -> None:
         validate_scalars(self)

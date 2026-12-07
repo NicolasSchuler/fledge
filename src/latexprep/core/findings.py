@@ -202,13 +202,15 @@ class Finding:
         """A result that says Fledge could not check something, not that the paper needs a fix.
 
         These are the rules in ``COULD_NOT_CHECK_RULES``, every diagnostic of a measurement
-        that could not run (a rule name ending in ``_unavailable``) and every result of the
-        setup diagnostics (``doctor.*``).
+        that could not run (a rule name ending in ``_unavailable``), every result of the
+        setup diagnostics (``doctor.*``), and any inconclusive finding caused by missing
+        external tools recorded in ``details["missing_tools"]``.
         """
         return (
             self.rule in COULD_NOT_CHECK_RULES
             or self.rule.endswith(_UNAVAILABLE_SUFFIX)
             or self.rule.startswith(_SETUP_FAMILY)
+            or (self.status == "inconclusive" and bool(self.details.get(DetailKey.MISSING_TOOLS)))
         )
 
     @property

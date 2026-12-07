@@ -281,4 +281,25 @@ RULES = (
             SettingTrigger(group="submission_checks", fields=(("template_references", ()),)),
         ),
     ),
+    Rule(
+        code="PRV008",
+        name="privacy.dead_regions",
+        title="Leftover or private content in dead TeX regions",
+        description=(
+            "Opt-in (submission_checks.scan_dead_regions): scans \\begin{comment} blocks, "
+            "\\iffalse...\\fi, and trailing text after \\end{document}/\\endinput for leftover "
+            "blocks, private markers or configured identity terms without echoing matched text."
+        ),
+        tests=(
+            "tests.unit.checks.submission.test_submission_readiness.SourceHygieneTests.test_dead_regions_scan_and_stripping",
+        ),
+        fix=(
+            "Remove dead comment/\\iffalse/trailing blocks, or enable "
+            "source_transforms.strip_dead_regions = true."
+        ),
+        reviewable=True,
+        triggers=(
+            SettingTrigger(group="submission_checks", fields=(("scan_dead_regions", False),)),
+        ),
+    ),
 )

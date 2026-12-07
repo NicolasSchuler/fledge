@@ -9,8 +9,8 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 
-from .errors import PreparationError
-from .findings import EvidenceKind, Finding, Severity
+from .errors import PreparationError, ToolUnavailableError
+from .findings import DetailKey, EvidenceKind, Finding, Severity
 
 # Violations kept in a finding's details; the count of all of them is kept separately.
 MAX_SAMPLES = 100
@@ -40,6 +40,13 @@ def unavailable_finding(
     Returns:
         An inconclusive finding with incomplete evidence.
     """
+    merged = {} if details is None else dict(details)
+    if (
+        isinstance(error, ToolUnavailableError)
+        and error.tool
+        and DetailKey.MISSING_TOOLS not in merged
+    ):
+        merged[DetailKey.MISSING_TOOLS] = [error.tool]
     return Finding(
         rule,
         str(error),
@@ -47,7 +54,7 @@ def unavailable_finding(
         status="inconclusive",
         incomplete=True,
         suggestion=suggestion,
-        details={} if details is None else dict(details),
+        details=merged,
     )
 
 
@@ -139,6 +146,7 @@ async def findings_or_unavailable(
     measurement: Callable[[], Awaitable[list[Finding]]],
     *,
     suggestion: str = EVIDENCE_LIMITATION_SUGGESTION,
+    severities: Mapping[str, Severity] | None = None,
 ) -> list[Finding]:
     """Run ``measurement``, reporting each of ``rules`` as unavailable evidence if it fails.
 
@@ -151,6 +159,8 @@ async def findings_or_unavailable(
         rules: The rules the measurement feeds.
         measurement: The measurement to await.
         suggestion: The suggestion of each unavailable finding.
+        severities: Optional per-rule severity overrides for unavailable findings; rules
+            not listed default to ``"error"``.
 
     Returns:
         The findings of ``measurement``, or one unavailable finding per rule.
@@ -158,4 +168,12 @@ async def findings_or_unavailable(
     try:
         return await measurement()
     except (PreparationError, OSError) as error:
-        return [unavailable_finding(rule, error, suggestion=suggestion) for rule in rules]
+        return [
+            unavailable_finding(
+                rule,
+                error,
+                severity=severities.get(rule, "error") if severities else "error",
+                suggestion=suggestion,
+            )
+            for rule in rules
+        ]

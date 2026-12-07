@@ -32,6 +32,22 @@ class PdfRule(StrEnum):
         COLOR_SPACE_POLICY: Rendering color-space policy.
         ASSUMED_TEXT_CONTRAST: Text contrast against supplied background.
         GRAYSCALE_SEPARATION: Grayscale color separation candidates.
+        BOOKMARKS_POLICY: PDF bookmarks/outlines presence policy.
+        TRANSPARENCY_POLICY: PDF transparency and blending policy.
+        OPTIONAL_CONTENT_POLICY: PDF optional content groups (layers) policy.
+        SIGNATURES_POLICY: PDF digital signature policy.
+        LINK_INTEGRITY: PDF link destination and URI integrity.
+        LINK_BORDERS: PDF link annotation visible border boxes.
+        STRUCTURAL_INTEGRITY: PDF structural integrity via qpdf --check.
+        VIEWER_AND_XMP_SYNC: PDF DisplayDocTitle and XMP-vs-InfoDict synchronization.
+        RENDERED_MARGIN_BLEED: Rendered page-margin ink bleed candidates.
+        INVISIBLE_TEXT: Hidden, invisible, or micro-font text candidates.
+        VERAPDF_CONFORMANCE: veraPDF ISO PDF/UA and PDF/A conformance validation.
+        INK_COVERAGE: Ghostscript CMYK total area ink coverage limit.
+        COLOR_PAGES: Ghostscript per-page color vs grayscale page inventory.
+        RICH_BLACK_TEXT: MuPDF CMYK 4-plate rich-black text candidates.
+        WHITE_OVERPRINT: qpdf ExtGState overprint policy.
+        STRANDED_HEADINGS: Stranded headings at column or page bottoms.
         PAGE_LIMIT: Total PDF page limit.
         PAGE_DIMENSIONS: Expected PDF page dimensions.
         PAGE_SIZE_CONSISTENCY: Consistent PDF page dimensions.
@@ -42,6 +58,13 @@ class PdfRule(StrEnum):
         FORMS_POLICY: PDF forms.
         JAVASCRIPT_POLICY: PDF JavaScript.
         ATTACHMENTS_POLICY: Embedded PDF attachments.
+        UNICODE_MAPS: PDF font ToUnicode CMap presence.
+        FONT_SUBSETTING: PDF font subsetting policy.
+        FONT_FAMILY_POLICY: PDF font family allow/deny policy.
+        VERSION_POLICY: PDF compatibility version policy.
+        IMAGE_ASPECT_DISTORTION: Raster aspect-ratio distortion policy.
+        IMAGE_ENCODING_POLICY: Raster encoding, bit-depth, byte-size and DPI policy.
+        GARBLED_TEXT: Garbled or control-character extracted text.
         EXPECTED_HEADINGS: Explicit rendered heading expectations.
         TABLE_STRUCTURE: Tagged table row and cell structure.
         LINK_STRUCTURE: Link tag and annotation associations.
@@ -86,6 +109,22 @@ class PdfRule(StrEnum):
     COLOR_SPACE_POLICY = "pdf.color_space_policy"
     ASSUMED_TEXT_CONTRAST = "pdf.assumed_text_contrast"
     GRAYSCALE_SEPARATION = "pdf.grayscale_separation"
+    BOOKMARKS_POLICY = "pdf.bookmarks_policy"
+    TRANSPARENCY_POLICY = "pdf.transparency_policy"
+    OPTIONAL_CONTENT_POLICY = "pdf.optional_content_policy"
+    SIGNATURES_POLICY = "pdf.signatures_policy"
+    LINK_INTEGRITY = "pdf.link_integrity"
+    LINK_BORDERS = "pdf.link_borders"
+    STRUCTURAL_INTEGRITY = "pdf.structural_integrity"
+    VIEWER_AND_XMP_SYNC = "pdf.viewer_and_xmp_sync"
+    RENDERED_MARGIN_BLEED = "pdf.rendered_margin_bleed"
+    INVISIBLE_TEXT = "pdf.invisible_text"
+    VERAPDF_CONFORMANCE = "pdf.verapdf_conformance"
+    INK_COVERAGE = "pdf.ink_coverage"
+    COLOR_PAGES = "pdf.color_pages"
+    RICH_BLACK_TEXT = "pdf.rich_black_text"
+    WHITE_OVERPRINT = "pdf.white_overprint"
+    STRANDED_HEADINGS = "pdf.stranded_headings"
     # Acceptance policies of the PDF inspection (pdf_inspection).
     PAGE_LIMIT = "pdf.page_limit"
     PAGE_DIMENSIONS = "pdf.page_dimensions"
@@ -97,6 +136,13 @@ class PdfRule(StrEnum):
     FORMS_POLICY = "pdf.forms_policy"
     JAVASCRIPT_POLICY = "pdf.javascript_policy"
     ATTACHMENTS_POLICY = "pdf.attachments_policy"
+    UNICODE_MAPS = "pdf.unicode_maps"
+    FONT_SUBSETTING = "pdf.font_subsetting"
+    FONT_FAMILY_POLICY = "pdf.font_family_policy"
+    VERSION_POLICY = "pdf.version_policy"
+    IMAGE_ASPECT_DISTORTION = "pdf.image_aspect_distortion"
+    IMAGE_ENCODING_POLICY = "pdf.image_encoding_policy"
+    GARBLED_TEXT = "pdf.garbled_text"
     # Tagged-structure and heading checks (pdf_structure_checks).
     EXPECTED_HEADINGS = "pdf.expected_headings"
     TABLE_STRUCTURE = "pdf.table_structure"

@@ -14,6 +14,7 @@ from typing import ClassVar
 from ..errors import SettingsError
 from .option_config import (
     NONZERO_FRACTION,
+    POSITIVE_INTEGER,
     Bounds,
     TextFormat,
     require_pairs,
@@ -100,9 +101,24 @@ class BibliographyOptions:
         check_fuzzy_duplicates: Whether to look for entries with similar titles.
         fuzzy_duplicate_threshold: The title similarity at or above which two entries
             are reported as possible duplicates, greater than 0 and at most 1.
+        check_tex_escapes: Whether to flag unescaped TeX specials (``&``, ``%``, ``#``, ``_``)
+            in literal text fields and raw non-ASCII bytes under classic BibTeX.
+        check_author_syntax: Whether to flag malformed ``author``/``editor`` name lists
+            (literal ``et al.``, semicolon/ampersand separators, dangling ``and``, unbraced orgs).
+        check_identifiers: Whether to validate ISBN-10, ISBN-13, and ISSN checksums.
+        check_field_hygiene: Whether to flag placeholder years, quoted month names, empty fields,
+            single-hyphen page ranges, over-braced whole titles, and reference-manager bloat fields.
+        check_bibtex_ordering: Whether to flag classic single-pass BibTeX ordering errors
+            (``crossref`` parent before child and ``@string`` used before definition).
+        validate_biber_datamodel: Whether to run ``biber --tool --validate-datamodel`` on
+            selected ``.bib`` files (``BIB119``).
+        max_references: Maximum allowed count of cited/included bibliography entries (``BIB120``).
     """
 
-    FIELD_BOUNDS: ClassVar[dict[str, Bounds]] = {"fuzzy_duplicate_threshold": NONZERO_FRACTION}
+    FIELD_BOUNDS: ClassVar[dict[str, Bounds]] = {
+        "fuzzy_duplicate_threshold": NONZERO_FRACTION,
+        "max_references": POSITIVE_INTEGER,
+    }
 
     check_citation_coverage: bool = True
     check_uncited_entries: bool = True
@@ -114,6 +130,13 @@ class BibliographyOptions:
     check_capitalization: bool = False
     check_fuzzy_duplicates: bool = False
     fuzzy_duplicate_threshold: float = 0.93
+    check_tex_escapes: bool = False
+    check_author_syntax: bool = False
+    check_identifiers: bool = False
+    check_field_hygiene: bool = False
+    check_bibtex_ordering: bool = False
+    validate_biber_datamodel: bool = False
+    max_references: int | None = None
 
     def __post_init__(self) -> None:
         validate_scalars(self)
@@ -140,5 +163,12 @@ class BibliographyOptions:
                 self.check_urls,
                 self.check_capitalization,
                 self.check_fuzzy_duplicates,
+                self.check_tex_escapes,
+                self.check_author_syntax,
+                self.check_identifiers,
+                self.check_field_hygiene,
+                self.check_bibtex_ordering,
+                self.validate_biber_datamodel,
+                self.max_references is not None,
             )
         )

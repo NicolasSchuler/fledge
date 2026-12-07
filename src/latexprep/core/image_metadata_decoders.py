@@ -282,7 +282,8 @@ class _ExifReader:
             PreparationError: The directories are cyclic, hold too many entries, or have
                 an entry or value outside the block.
         """
-        pending = [self.integer(4, 4)]
+        first_ifd = self.integer(4, 4)
+        pending = [first_ifd]
         seen: set[int] = set()
         total = 0
         while pending:
@@ -299,7 +300,10 @@ class _ExifReader:
             for index in range(entries):
                 entry = self._entry(offset + 2 + _IFD_ENTRY_BYTES * index)
                 self._record(entry, pending)
-            pending.append(self.integer(offset + 2 + _IFD_ENTRY_BYTES * entries, 4))
+            next_ifd = self.integer(offset + 2 + _IFD_ENTRY_BYTES * entries, 4)
+            if offset == first_ifd and next_ifd:
+                self.result.append("EXIF Thumbnail", "Embedded IFD1 thumbnail present")
+            pending.append(next_ifd)
 
     def _entry(self, offset: int) -> _IfdEntry:
         """Read and validate the entry at ``offset``; its value is copied only when used.
@@ -347,6 +351,8 @@ class _ExifReader:
         if tag in _SUBDIRECTORY_TAGS:
             if kind != _KIND_LONG or entry.count != 1:
                 raise PreparationError("Unsupported EXIF subdirectory pointer")
+            if tag == _TAG_GPS_IFD:
+                self.result.append("EXIF GPS", "GPS coordinate IFD present")
             pending.append(self.integer(entry.field_offset, 4))
         elif tag == _TAG_MAKER_NOTE:
             # MakerNote holds an undocumented vendor structure whose own byte

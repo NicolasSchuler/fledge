@@ -261,4 +261,137 @@ RULES = (
         suggestion=True,
         reference_url="https://ctan.org/pkg/bibtex",
     ),
+    Rule(
+        code="BLD016",
+        name="build.duplicate_destination",
+        title="Duplicate PDF link destinations",
+        description=(
+            "Report pdfTeX/LuaTeX warnings that multiple hyperref anchors share one destination "
+            "identifier, which causes internal hyperlinks to jump to the wrong page."
+        ),
+        tests=(
+            "tests.unit.build.test_build_log.NewLogRuleTests.test_extended_log_rules_report_and_stay_quiet_on_clean_log",
+        ),
+        fix=(
+            "Ensure counters reset cleanly (for example with hypertexnames=false or distinct "
+            "\\theH<counter> definitions) and verify links in the rebuilt PDF."
+        ),
+        reviewable=True,
+    ),
+    Rule(
+        code="BLD017",
+        name="build.included_pdf_version",
+        title="Included PDF figure exceeds output PDF version",
+        description=(
+            "Report pdfTeX/LuaTeX warnings that an included PDF figure has a newer PDF version "
+            "than the document's configured output PDF version."
+        ),
+        tests=(
+            "tests.unit.build.test_build_log.NewLogRuleTests.test_extended_log_rules_report_and_stay_quiet_on_clean_log",
+        ),
+        fix=(
+            "Re-export the figure to a compatible PDF version or raise \\pdfminorversion to "
+            "match the target specification."
+        ),
+        reviewable=True,
+    ),
+    Rule(
+        code="BLD018",
+        name="build.undefined_cref_format",
+        title="Undefined cleveref reference format",
+        description=(
+            "Report cleveref warnings for an undefined reference format, which typesets '??' "
+            "without triggering LaTeX's standard undefined-reference diagnostic (BLD002)."
+        ),
+        tests=(
+            "tests.unit.build.test_build_log.NewLogRuleTests.test_extended_log_rules_report_and_stay_quiet_on_clean_log",
+        ),
+        fix=(
+            "Declare the missing \\crefname / \\Crefname (or load cleveref after theorem "
+            "definitions)."
+        ),
+        reviewable=True,
+    ),
+    Rule(
+        code="BLD019",
+        name="build.empty_bibliography",
+        title="Empty bibliography in build log",
+        description=(
+            "Report LaTeX or biblatex warnings that the bibliography environment was empty."
+        ),
+        tests=(
+            "tests.unit.build.test_build_log.NewLogRuleTests.test_extended_log_rules_report_and_stay_quiet_on_clean_log",
+        ),
+        fix=(
+            "Verify that citations match keys in the .bib file and that BibTeX or Biber ran "
+            "cleanly."
+        ),
+        reviewable=True,
+    ),
+    Rule(
+        code="BLD020",
+        name="build.hyperref_draft_mode",
+        title="hyperref running in draft mode",
+        description=(
+            "Report hyperref's warning that draft mode is enabled, which disables hyperlinks "
+            "and PDF bookmarks."
+        ),
+        tests=(
+            "tests.unit.build.test_build_log.NewLogRuleTests.test_extended_log_rules_report_and_stay_quiet_on_clean_log",
+        ),
+        fix="Remove the draft option from \\documentclass or \\usepackage{hyperref} and rebuild.",
+        reviewable=True,
+    ),
+    Rule(
+        code="BLD021",
+        name="build.amsmath_label_warning",
+        title="Duplicate or misplaced amsmath \\label",
+        description=(
+            "Report amsmath warnings that an equation row has multiple \\label commands or a "
+            "\\label in a location where it cannot bind."
+        ),
+        tests=(
+            "tests.unit.build.test_build_log.NewLogRuleTests.test_extended_log_rules_report_and_stay_quiet_on_clean_log",
+        ),
+        fix=(
+            "Keep at most one \\label per numbered equation row and remove \\label from "
+            "unnumbered lines."
+        ),
+        reviewable=True,
+    ),
+    Rule(
+        code="BLD022",
+        name="build.lost_float",
+        title="Lost or unprocessed floats",
+        description=(
+            "Report LaTeX diagnostics that a float was lost or that too many floats remained "
+            "unprocessed."
+        ),
+        tests=(
+            "tests.unit.build.test_build_log.NewLogRuleTests.test_extended_log_rules_report_and_stay_quiet_on_clean_log",
+        ),
+        fix=(
+            "Relax float placement specifiers, remove floats from boxes/minipages, or add "
+            "\\clearpage."
+        ),
+        reviewable=True,
+    ),
+    Rule(
+        code="BLD023",
+        name="build.multiple_page_groups",
+        title="Multiple PDFs with page group on one page",
+        description=(
+            "Note pdfTeX's diagnostic that multiple included PDF figures on a single page each "
+            "carry a transparency /Group dictionary. A suggestion, off unless selected explicitly."
+        ),
+        tests=(
+            "tests.unit.build.test_build_log.NewLogRuleTests.test_extended_log_rules_report_and_stay_quiet_on_clean_log",
+        ),
+        fix=(
+            "Flatten or strip redundant page /Group dictionaries from included PDF figures, or "
+            "ignore the note if visual rendering is unaffected."
+        ),
+        reviewable=True,
+        suggestion=True,
+    ),
 )

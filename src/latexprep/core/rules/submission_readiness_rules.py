@@ -85,23 +85,24 @@ RULES = (
     Rule(
         code="TEX010",
         name="source.hyperref_load_order",
-        title="Packages that must follow hyperref",
+        title="Package load order relative to hyperref",
         description=(
             "Default advisory: in the expanded literal preamble, cleveref, hypcap, bookmark, "
-            "glossaries or glossaries-extra is declared before hyperref. Conditional, grouped "
-            "and macro-generated declarations and packages loaded inside local style files are "
-            "not interpreted, so absence of a finding is not proof of correct order."
+            "glossaries, glossaries-extra, algorithm, arydshln, autonum or ellipsis is declared "
+            "before hyperref, or float, footmisc, xr-hyper, amsmath or setspace is declared "
+            "after hyperref. Conditional, grouped and macro-generated declarations and packages "
+            "loaded inside local style files are not interpreted."
         ),
         tests=(
             "tests.unit.checks.submission.test_submission_readiness.HyperrefOrderTests.test_packages_before_hyperref_are_reported",
             "tests.unit.checks.submission.test_submission_readiness.HyperrefOrderTests.test_correct_order_conditionals_and_missing_hyperref_are_not_reported",
+            "tests.unit.checks.submission.test_submission_readiness.SourceHygieneTests.test_expanded_hyperref_order_and_package_conflicts",
         ),
         fix=(
-            "Move the reported \\usepackage after \\usepackage{hyperref}. These packages document "
-            "that requirement: cleveref and hypcap patch hyperref's reference and anchor "
-            "commands; bookmark loads hyperref itself, so later hyperref options clash; "
-            "glossaries and glossaries-extra only create hyperlinks when hyperref is "
-            "loaded first."
+            "Place packages that must precede hyperref (float, footmisc, xr-hyper, amsmath, "
+            "setspace) before \\usepackage{hyperref}, and packages that patch hyperref "
+            "(cleveref, hypcap, bookmark, glossaries, algorithm, arydshln, autonum, ellipsis) "
+            "after it."
         ),
     ),
     Rule(
@@ -204,6 +205,140 @@ RULES = (
             "lualatex) as the first line of the main file, pass --engine, or set engine in "
             "fledge.toml."
         ),
+    ),
+    Rule(
+        code="TEX015",
+        name="source.package_conflicts",
+        title="Conflicting packages or option clashes",
+        description=(
+            "Default advisory: in the expanded literal preamble, detects mutually conflicting "
+            "packages (such as natbib with biblatex, cite with natbib, subcaption with "
+            "subfigure/subfig, algorithm2e with algorithmicx/algpseudocode), legacy inputenc/"
+            "fontenc under XeLaTeX/LuaLaTeX, or duplicate \\usepackage declarations with "
+            "differing option lists."
+        ),
+        tests=(
+            "tests.unit.checks.submission.test_submission_readiness.SourceHygieneTests.test_expanded_hyperref_order_and_package_conflicts",
+        ),
+        fix="Remove the conflicting package or merge differing options into one \\usepackage call.",
+        reviewable=True,
+    ),
+    Rule(
+        code="TEX016",
+        name="source.distorted_includegraphics",
+        title="Graphics width and height without keepaspectratio",
+        description=(
+            "Default advisory: \\includegraphics specifies both width and height without "
+            "keepaspectratio (or with keepaspectratio=false), which stretches the figure if "
+            "the aspect ratios differ."
+        ),
+        tests=(
+            "tests.unit.checks.submission.test_submission_readiness.SourceHygieneTests.test_distorted_includegraphics_unnumbered_labels_tabular_footnotes_and_unicode",
+        ),
+        fix="Specify only width or height, or add keepaspectratio to \\includegraphics options.",
+        reviewable=True,
+    ),
+    Rule(
+        code="TEX017",
+        name="source.unnumbered_label",
+        title="Label attached to an unnumbered target",
+        description=(
+            "Default advisory: \\label appears inside a starred math environment, on a "
+            "\\nonumber/\\notag math row, or immediately after an unnumbered starred section "
+            "heading, causing references to bind silently to an earlier counter."
+        ),
+        tests=(
+            "tests.unit.checks.submission.test_submission_readiness.SourceHygieneTests.test_distorted_includegraphics_unnumbered_labels_tabular_footnotes_and_unicode",
+        ),
+        fix="Remove the label or attach it to a numbered heading, equation or float caption.",
+        reviewable=True,
+    ),
+    Rule(
+        code="TEX018",
+        name="source.footnote_in_tabular",
+        title="Footnote directly inside a tabular environment",
+        description=(
+            "Default advisory: \\footnote appears directly inside tabular/tabular*/tabularx/"
+            "tabulary/array outside minipage/savenotes when neither tablefootnote nor "
+            "footnotehyper is loaded; standard LaTeX silently drops the footnote text."
+        ),
+        tests=(
+            "tests.unit.checks.submission.test_submission_readiness.SourceHygieneTests.test_distorted_includegraphics_unnumbered_labels_tabular_footnotes_and_unicode",
+        ),
+        fix=(
+            "Use \\footnotemark/\\footnotetext, wrap the table in minipage/savenotes, or load "
+            "tablefootnote/footnotehyper."
+        ),
+        reviewable=True,
+    ),
+    Rule(
+        code="TEX019",
+        name="source.invisible_unicode",
+        title="Invisible, zero-width or bidi Unicode characters",
+        description=(
+            "Default advisory: active manuscript .tex and .bib files contain invisible "
+            "zero-width/soft-hyphen/mid-file-BOM/bidi-control Unicode characters, or a "
+            "non-breaking space inside a TeX key or .bib header."
+        ),
+        tests=(
+            "tests.unit.checks.submission.test_submission_readiness.SourceHygieneTests.test_distorted_includegraphics_unnumbered_labels_tabular_footnotes_and_unicode",
+        ),
+        fix="Remove the reported invisible/bidi character or replace NBSP with ASCII space.",
+        reviewable=True,
+    ),
+    Rule(
+        code="TEX020",
+        name="source.url_hygiene",
+        title="Draft, local or malformed URLs in TeX sources",
+        description=(
+            "Default advisory: checks literal \\url and \\href targets offline for scheme-less "
+            "www.* links, file:// URIs, localhost addresses, private Overleaf project URLs, and "
+            "unescaped %/# characters inside nested arguments."
+        ),
+        tests=(
+            "tests.unit.checks.submission.test_submission_readiness.SourceHygieneTests.test_url_hygiene_flags_local_draft_and_nested_special_urls",
+        ),
+        fix=(
+            "Use a public https:// URL, escape %/# inside moving arguments, or remove "
+            "local/editor links."
+        ),
+        reviewable=True,
+    ),
+    Rule(
+        code="TEX021",
+        name="source.external_documents",
+        title="External document (.aux) cross-reference integrity",
+        description=(
+            "Default advisory: inspects literal \\externaldocument[prefix]{target} commands, "
+            "verifies that each <target>.aux file exists in the project, and checks prefixed "
+            "cross-references against \\newlabel entries in <target>.aux."
+        ),
+        tests=(
+            "tests.unit.checks.submission.test_submission_readiness.SourceHygieneTests.test_xr_external_documents_and_arxiv_readme_checks",
+        ),
+        fix=(
+            "Rebuild and include each referenced <target>.aux file beside the manuscript, and "
+            "verify prefixed cross-document labels match."
+        ),
+        reviewable=True,
+    ),
+    Rule(
+        code="PKG009",
+        name="package.arxiv_readme",
+        title="arXiv 00README manifest validation",
+        description=(
+            "Default advisory: when a project ships 00README.json or 00README.XXX, validates "
+            "syntax, listed files, toplevel main file match, and declared compiler against the "
+            "selected main source and TeX engine."
+        ),
+        tests=(
+            "tests.unit.checks.submission.test_submission_readiness.SourceHygieneTests.test_xr_external_documents_and_arxiv_readme_checks",
+        ),
+        fix=(
+            "Update 00README.json / 00README.XXX so its toplevel and compiler match the "
+            "submission, or set source_transforms.emit_arxiv_readme = true."
+        ),
+        reviewable=True,
     ),
     Rule(
         code="PRV007",

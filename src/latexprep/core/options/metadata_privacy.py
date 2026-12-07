@@ -214,12 +214,16 @@ class MetadataPrivacyOptions:
     Attributes:
         edits: The selected source metadata edits, at most one per file and field.
         image_identity_terms: The identity terms that image metadata must not contain.
+        strip_image_metadata: Whether ``prepare`` strips metadata chunks from copied PNG and
+            JPEG figures (``PRV106``).
     """
 
     edits: tuple[MetadataEdit, ...] = ()
     image_identity_terms: tuple[str, ...] = ()
+    strip_image_metadata: bool = False
 
     def __post_init__(self) -> None:
+        validate_scalars(self)
         require_records(
             "edits",
             self.edits,

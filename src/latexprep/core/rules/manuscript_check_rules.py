@@ -477,4 +477,105 @@ RULES = (
             ),
         ),
     ),
+    Rule(
+        code="MAN020",
+        name="manuscript.template_boilerplate",
+        title="Unfilled template placeholders and anonymization residue",
+        description=(
+            "Opt-in (check_template_boilerplate): scan active manuscript text for common "
+            "unfilled template placeholders (such as 'Author Name', 'University of XYZ', "
+            "'XXXX-XXXX', 'Woodstock '18', 'Lorem ipsum') and anonymization residue "
+            "('Anonymous Author(s)', 'anonymous.4open.science'). Advisory."
+        ),
+        tests=(
+            "tests.unit.checks.submission.test_submission_readiness.SourceHygieneTests.test_camera_ready_boilerplate_revision_colors_and_required_commands",
+        ),
+        fix=(
+            "Replace template placeholder text and anonymization strings with final "
+            "camera-ready details."
+        ),
+        reviewable=True,
+        triggers=(
+            SettingTrigger(
+                group="manuscript_checks", fields=(("check_template_boilerplate", False),)
+            ),
+        ),
+    ),
+    Rule(
+        code="MAN021",
+        name="manuscript.revision_colors",
+        title="Revision-colored prose in document body",
+        description=(
+            "Opt-in (check_revision_colors): flag non-neutral \\textcolor / \\color highlights "
+            "in the document body that may be leftover rebuttal/revision coloring. Advisory."
+        ),
+        tests=(
+            "tests.unit.checks.submission.test_submission_readiness.SourceHygieneTests.test_camera_ready_boilerplate_revision_colors_and_required_commands",
+        ),
+        fix="Remove revision color wrappers before final publication.",
+        reviewable=True,
+        triggers=(
+            SettingTrigger(group="manuscript_checks", fields=(("check_revision_colors", False),)),
+        ),
+    ),
+    Rule(
+        code="MAN022",
+        name="manuscript.required_commands",
+        title="Required TeX commands declared in active source",
+        description=(
+            "Opt-in (required_commands): verify that every listed TeX command name (such as "
+            "ccsdesc, keywords, funding) appears in active source."
+        ),
+        tests=(
+            "tests.unit.checks.submission.test_submission_readiness.SourceHygieneTests.test_camera_ready_boilerplate_revision_colors_and_required_commands",
+        ),
+        fix="Add the missing required command declarations or update required_commands.",
+        reviewable=True,
+        triggers=(SettingTrigger(group="manuscript_checks", fields=(("required_commands", ()),)),),
+    ),
+    Rule(
+        code="MAN023",
+        name="manuscript.word_count",
+        title="TeXcount manuscript word count limit",
+        description=(
+            "Opt-in (manuscript_checks.manuscript_min_words or manuscript_max_words): "
+            "run sandboxed texcount -inc -sum -q -brief on a disposable project copy "
+            "so %TC:ignore directives and \\input trees are honored."
+        ),
+        tests=(
+            "tests.unit.checks.pdf.test_pdf_conformance.PdfConformanceAndToolAdapterTests.test_biber_texcount_and_prose_linter_adapters",
+        ),
+        fix="Adjust manuscript length or update manuscript_min_words / manuscript_max_words.",
+        reviewable=True,
+        triggers=(
+            SettingTrigger(
+                group="manuscript_checks",
+                fields=(("manuscript_min_words", None), ("manuscript_max_words", None)),
+            ),
+        ),
+    ),
+    Rule(
+        code="MAN024",
+        name="manuscript.float_limits",
+        title="Configured figure, table and float count limits",
+        description=(
+            "Opt-in (manuscript_checks.max_figures, max_tables, max_floats): enforce explicit "
+            "user-configured upper limits on figure, table, and combined float counts in the "
+            "expanded document."
+        ),
+        tests=(
+            "tests.unit.checks.style.test_editorial_suggestions.EditorialSuggestionTests.test_generic_caps_and_stranded_headings",
+        ),
+        fix=(
+            "Combine or move excess floats to supplementary material, or adjust the "
+            "configured limits."
+        ),
+        reviewable=True,
+        triggers=(
+            SettingTrigger(
+                group="manuscript_checks",
+                fields=(("max_figures", None), ("max_tables", None), ("max_floats", None)),
+            ),
+        ),
+    ),
 )

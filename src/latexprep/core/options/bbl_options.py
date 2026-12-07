@@ -11,9 +11,12 @@ import re
 from dataclasses import dataclass
 
 from ..setting_choices import ENGINES, Engine
-from .option_config import require_text, require_unique_strings, validate_scalars
+from .option_config import TextFormat, require_text, require_unique_strings, validate_scalars
 
 _BBL_FORMAT_VERSION = re.compile(r"[0-9]{1,4}(?:\.[0-9]{1,4}){0,3}")
+_COMMAND_NAME = TextFormat(
+    re.compile(r"[A-Za-z@]+"), "a TeX command name without a leading backslash"
+)
 
 
 def validate_bbl_format_version(value: object) -> None:
@@ -56,6 +59,8 @@ class BblOptions:
             either way.
         venue_engines: The engines the receiving service compiles with; empty when not
             known. A document built with another engine gets a warning.
+        extra_editing_commands: Additional project-specific editing macro names (without
+            leading backslash) to flag under ``TEX002``.
     """
 
     check_bbl_coverage: bool = False
@@ -64,11 +69,15 @@ class BblOptions:
     venue_runs_bibliography_tools: bool = True
     venue_runs_index_tools: bool = True
     venue_engines: tuple[Engine, ...] = ()
+    extra_editing_commands: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         validate_scalars(self)
         validate_bbl_format_version(self.biblatex_bbl_format_version)
         require_unique_strings("venue_engines", self.venue_engines, choices=ENGINES)
+        require_unique_strings(
+            "extra_editing_commands", self.extra_editing_commands, item_format=_COMMAND_NAME
+        )
 
     @property
     def bbl_required(self) -> bool:

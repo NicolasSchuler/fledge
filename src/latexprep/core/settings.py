@@ -47,7 +47,7 @@ from .options.source_transform_options import SourceTransformOptions
 from .options.structure_options import StructureOptions
 from .options.submission_options import SubmissionOptions
 from .options.workflow_options import PackageOptions, WorkflowOptions
-from .setting_choices import BibliographyBackend, EngineSetting, Layout
+from .setting_choices import BibliographyBackend, EngineSetting, Layout, MissingOptionalTools
 
 # Memory reserved for the coordinating process beside every build reservation.
 COORDINATOR_MEMORY_MB = 128
@@ -173,6 +173,10 @@ class Settings:
             for ``max_bytes``.
         max_depth: How many folder levels an import may hold.
         max_pages: The page limit of the document, or ``None``.
+        missing_optional_tools: How to treat checks whose optional external tool
+            (such as ``qpdf``, ``mutool``, ``pdftohtml``, ``verapdf`` or ``gs``) is not
+            installed: ``fail`` (exit 4), ``warn`` (downgrade errors to warnings) or
+            ``skip`` (record as an informational skipped note).
     """
 
     FIELD_BOUNDS: ClassVar[dict[str, Bounds]] = {
@@ -241,6 +245,7 @@ class Settings:
     max_generated_file_bytes: int | None = None
     max_depth: int = DEFAULT_MAX_FOLDER_LEVELS
     max_pages: int | None = None
+    missing_optional_tools: MissingOptionalTools = "fail"
 
     def __post_init__(self) -> None:
         for name, kind in OPTION_TYPES.items():

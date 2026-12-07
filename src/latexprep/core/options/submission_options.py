@@ -64,7 +64,7 @@ def _require_project_path(name: str, value: object) -> None:
 
 @dataclass(frozen=True, slots=True)
 class SubmissionOptions:
-    """Which submission-bundle checks run, and the values they compare against.
+    r"""Which submission-bundle checks run, and the values they compare against.
 
     Construction raises ``SettingsError`` when a field fails its check.
 
@@ -75,6 +75,8 @@ class SubmissionOptions:
         scan_identity_hints: Whether to flag possible identifying language.
         scan_secrets: Whether to scan for credential-shaped values.
         scan_private_comments: Whether to scan TeX comments for private notes.
+        scan_dead_regions: Whether to scan dead TeX regions (``\begin{comment}``,
+            ``\iffalse...\fi``, and trailing text after ``\end{document}``).
         check_shell_escape: Whether to flag literal shell-execution constructs.
         filename_max_length: The longest file basename allowed, in characters, or ``None``
             for no limit.
@@ -101,6 +103,7 @@ class SubmissionOptions:
     scan_identity_hints: bool = False
     scan_secrets: bool = False
     scan_private_comments: bool = False
+    scan_dead_regions: bool = False
     check_shell_escape: bool = False
     filename_max_length: int | None = None
     filename_allowed_characters: str | None = None

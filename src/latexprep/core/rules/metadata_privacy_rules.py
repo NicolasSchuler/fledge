@@ -98,4 +98,19 @@ RULES = (
         ),
         reviewable=True,
     ),
+    Rule(
+        code="PRV106",
+        name="privacy.strip_image_metadata",
+        title="Lossless PNG/JPEG metadata stripping",
+        description=(
+            "Opt-in (metadata_privacy.strip_image_metadata): losslessly strip text, EXIF, XMP, "
+            "IPTC and comment metadata blocks from copied PNG and JPEG figures during prepare "
+            "without altering original files or re-encoding pixels."
+        ),
+        tests=(
+            "tests.unit.checks.submission.test_submission_readiness.SourceHygieneTests.test_extra_figure_metadata_decoders_and_lossless_stripping",
+        ),
+        fix="Inspect unreadable or damaged image files and re-export them cleanly.",
+        mandatory=True,
+    ),
 )

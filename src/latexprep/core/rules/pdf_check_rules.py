@@ -299,4 +299,277 @@ RULES = (
             ),
         ),
     ),
+    Rule(
+        code="PDF217",
+        name=PdfRule.BOOKMARKS_POLICY,
+        title="PDF bookmarks/outlines presence policy",
+        description=(
+            "Check /Root /Outlines via qpdf against forbid_bookmarks or require_bookmarks."
+        ),
+        tests=(
+            "tests.unit.checks.pdf.test_pdf_checks.PdfDetailTests.test_extended_qpdf_object_policies",
+        ),
+        fix=(
+            "Enable or disable PDF bookmarks (for example hyperref bookmarks=true/false) "
+            "and rebuild."
+        ),
+        reviewable=True,
+        triggers=(
+            SettingTrigger(
+                group="pdf_checks",
+                fields=(("forbid_bookmarks", False), ("require_bookmarks", False)),
+            ),
+        ),
+    ),
+    Rule(
+        code="PDF218",
+        name=PdfRule.TRANSPARENCY_POLICY,
+        title="PDF transparency and blending policy",
+        description=(
+            "Inspect reachable PDF dictionaries via qpdf for alpha < 1 (/CA, /ca), /SMask, "
+            "or non-Normal /BM blend modes when forbid_transparency is enabled."
+        ),
+        tests=(
+            "tests.unit.checks.pdf.test_pdf_checks.PdfDetailTests.test_extended_qpdf_object_policies",
+        ),
+        fix="Flatten transparency in figures or export without transparent alpha/blending.",
+        reviewable=True,
+        triggers=(SettingTrigger(group="pdf_checks", fields=(("forbid_transparency", False),)),),
+    ),
+    Rule(
+        code="PDF219",
+        name=PdfRule.OPTIONAL_CONTENT_POLICY,
+        title="PDF optional content groups (layers) policy",
+        description=(
+            "Check /Root /OCProperties via qpdf when forbid_optional_content is enabled to "
+            "catch hidden Illustrator/Inkscape layers."
+        ),
+        tests=(
+            "tests.unit.checks.pdf.test_pdf_checks.PdfDetailTests.test_extended_qpdf_object_policies",
+        ),
+        fix="Flatten optional layers when exporting PDF figures.",
+        reviewable=True,
+        triggers=(
+            SettingTrigger(group="pdf_checks", fields=(("forbid_optional_content", False),)),
+        ),
+    ),
+    Rule(
+        code="PDF220",
+        name=PdfRule.SIGNATURES_POLICY,
+        title="PDF digital signature policy",
+        description=(
+            "Reject reachable /FT /Sig fields, /Type /Sig dictionaries, and /Perms DocMDP/UR3 "
+            "entries when forbid_signatures is enabled."
+        ),
+        tests=(
+            "tests.unit.checks.pdf.test_pdf_checks.PdfDetailTests.test_extended_qpdf_object_policies",
+        ),
+        fix="Export an unsigned PDF copy before submission.",
+        triggers=(SettingTrigger(group="pdf_checks", fields=(("forbid_signatures", False),)),),
+    ),
+    Rule(
+        code="PDF221",
+        name=PdfRule.LINK_INTEGRITY,
+        title="PDF link destination and URI integrity",
+        description=(
+            "Inspect /Subtype /Link annotations via qpdf (resolving /Names /Dests) to catch "
+            "broken internal GoTo destinations and empty/local/draft URIs on any PDF."
+        ),
+        tests=(
+            "tests.unit.checks.pdf.test_pdf_checks.PdfDetailTests.test_extended_qpdf_object_policies",
+        ),
+        fix="Repair the broken internal cross-reference or replace the draft/local URL.",
+        reviewable=True,
+        triggers=(
+            SettingTrigger(group="pdf_checks", fields=(("check_link_destinations", False),)),
+        ),
+    ),
+    Rule(
+        code="PDF222",
+        name=PdfRule.LINK_BORDERS,
+        title="Visible PDF link annotation borders",
+        description=(
+            "Flag /Subtype /Link annotations with visible rectangular border boxes (/Border or "
+            "/BS /W > 0, or absent /Border defaulting to 1 pt) when forbid_link_borders is enabled."
+        ),
+        tests=(
+            "tests.unit.checks.pdf.test_pdf_checks.PdfDetailTests.test_extended_qpdf_object_policies",
+        ),
+        fix="Use \\hypersetup{hidelinks} or colorlinks=true to suppress link border boxes.",
+        reviewable=True,
+        triggers=(SettingTrigger(group="pdf_checks", fields=(("forbid_link_borders", False),)),),
+    ),
+    Rule(
+        code="PDF223",
+        name=PdfRule.STRUCTURAL_INTEGRITY,
+        title="PDF structural integrity (qpdf --check)",
+        description=(
+            "Run qpdf --check to detect PDF syntax errors, damaged cross-reference tables, "
+            "or structural warnings when check_pdf_structure_integrity is enabled."
+        ),
+        tests=(
+            "tests.unit.checks.pdf.test_pdf_checks.PdfDetailTests.test_extended_qpdf_object_policies",
+        ),
+        fix="Re-export corrupt figures or rebuild the PDF with a clean TeX/graphics toolchain.",
+        reviewable=True,
+        triggers=(
+            SettingTrigger(group="pdf_checks", fields=(("check_pdf_structure_integrity", False),)),
+        ),
+    ),
+    Rule(
+        code="PDF224",
+        name=PdfRule.VIEWER_AND_XMP_SYNC,
+        title="DisplayDocTitle and XMP-vs-InfoDict sync",
+        description=(
+            "Check /ViewerPreferences /DisplayDocTitle = true (PDF/UA prerequisite) and/or "
+            "agreement between pdfinfo Title/Author and XMP dc:title/dc:creator."
+        ),
+        tests=(
+            "tests.unit.checks.pdf.test_pdf_checks.PdfDetailTests.test_extended_qpdf_object_policies",
+        ),
+        fix=(
+            "Enable pdfdisplaydoctitle=true in \\hypersetup and keep InfoDict/XMP Title and "
+            "Author synchronized."
+        ),
+        reviewable=True,
+        triggers=(
+            SettingTrigger(
+                group="pdf_checks",
+                fields=(("require_display_doc_title", False), ("require_xmp_info_sync", False)),
+            ),
+        ),
+    ),
+    Rule(
+        code="PDF225",
+        name=PdfRule.RENDERED_MARGIN_BLEED,
+        title="Rendered page-margin ink bleed",
+        description=(
+            "Inspect grayscale page renders for any ink outside rendered_printable_margins_pt "
+            "(exempting optional rendered_margin_exempt_bands_pt header/footer bands). Advisory."
+        ),
+        tests=(
+            "tests.unit.checks.pdf.test_pdf_checks.PdfDetailTests.test_rendered_margin_bleed_and_invisible_text",
+        ),
+        fix="Inspect overflowing figures, tables, rules or equations on the reported pages.",
+        reviewable=True,
+        triggers=(
+            SettingTrigger(group="pdf_checks", fields=(("rendered_printable_margins_pt", None),)),
+        ),
+    ),
+    Rule(
+        code="PDF226",
+        name=PdfRule.INVISIBLE_TEXT,
+        title="Hidden, transparent or micro-font PDF text",
+        description=(
+            "Inspect MuPDF text traces for Tr 3 invisible text (<ignore_text>), near-transparent "
+            "text (alpha < 0.05), or micro-font spans below min_visible_font_size_pt. Advisory."
+        ),
+        tests=(
+            "tests.unit.checks.pdf.test_pdf_checks.PdfDetailTests.test_rendered_margin_bleed_and_invisible_text",
+        ),
+        fix="Remove unintended hidden text layers or overly small figure labels.",
+        reviewable=True,
+        triggers=(SettingTrigger(group="pdf_checks", fields=(("detect_invisible_text", False),)),),
+    ),
+    Rule(
+        code="PDF406",
+        name=PdfRule.VERAPDF_CONFORMANCE,
+        title="veraPDF ISO PDF/UA and PDF/A conformance",
+        description=(
+            "Opt-in (pdf_checks.verapdf_profile): validate the built PDF against an ISO PDF/UA "
+            "or PDF/A profile (such as ua2, ua1, 2b, 4) using sandboxed veraPDF."
+        ),
+        tests=(
+            "tests.unit.checks.pdf.test_pdf_conformance.PdfConformanceAndToolAdapterTests.test_verapdf_ghostscript_rich_black_and_overprint",
+        ),
+        fix="Resolve the reported PDF/UA or PDF/A validation clauses and rebuild.",
+        reviewable=True,
+        triggers=(SettingTrigger(group="pdf_checks", fields=(("verapdf_profile", None),)),),
+    ),
+    Rule(
+        code="PDF227",
+        name=PdfRule.INK_COVERAGE,
+        title="CMYK total area ink coverage limit",
+        description=(
+            "Opt-in (pdf_checks.max_ink_coverage_pct): measure per-page CMYK total area coverage "
+            "via Ghostscript (-dSAFER -sDEVICE=ink_cov) for print-production ink limits."
+        ),
+        tests=(
+            "tests.unit.checks.pdf.test_pdf_conformance.PdfConformanceAndToolAdapterTests.test_verapdf_ghostscript_rich_black_and_overprint",
+        ),
+        fix=(
+            "Reduce heavy CMYK ink coverage on the reported pages or convert figures with a "
+            "press ICC profile."
+        ),
+        reviewable=True,
+        triggers=(SettingTrigger(group="pdf_checks", fields=(("max_ink_coverage_pct", None),)),),
+    ),
+    Rule(
+        code="PDF228",
+        name=PdfRule.COLOR_PAGES,
+        title="Color vs grayscale print-page inventory",
+        description=(
+            "Opt-in (pdf_checks.report_color_pages): list every page with non-zero C, M, or Y ink "
+            "via Ghostscript (-dSAFER -sDEVICE=ink_cov) to budget print color-page charges."
+        ),
+        tests=(
+            "tests.unit.checks.pdf.test_pdf_conformance.PdfConformanceAndToolAdapterTests.test_verapdf_ghostscript_rich_black_and_overprint",
+        ),
+        fix="Convert unintended color elements on monochrome pages to pure black/grayscale.",
+        reviewable=True,
+        triggers=(SettingTrigger(group="pdf_checks", fields=(("report_color_pages", False),)),),
+    ),
+    Rule(
+        code="PDF229",
+        name=PdfRule.RICH_BLACK_TEXT,
+        title="CMYK rich-black text",
+        description=(
+            "Opt-in (pdf_checks.forbid_rich_black_text): inspect MuPDF traces for CMYK text "
+            "painted with both heavy K and non-trivial C/M/Y plates (rich black), which causes "
+            "registration fuzziness in print. Advisory."
+        ),
+        tests=(
+            "tests.unit.checks.pdf.test_pdf_conformance.PdfConformanceAndToolAdapterTests.test_verapdf_ghostscript_rich_black_and_overprint",
+        ),
+        fix="Paint body text in pure 100% K (DeviceGray 0 or CMYK 0 0 0 1) instead of rich black.",
+        reviewable=True,
+        triggers=(SettingTrigger(group="pdf_checks", fields=(("forbid_rich_black_text", False),)),),
+    ),
+    Rule(
+        code="PDF230",
+        name=PdfRule.WHITE_OVERPRINT,
+        title="PDF overprint graphics state",
+        description=(
+            "Opt-in (pdf_checks.forbid_white_overprint): inspect reachable ExtGState dictionaries "
+            "via qpdf for /OP true or /op true overprint states that can make white elements "
+            "vanish on press RIPs."
+        ),
+        tests=(
+            "tests.unit.checks.pdf.test_pdf_conformance.PdfConformanceAndToolAdapterTests.test_verapdf_ghostscript_rich_black_and_overprint",
+        ),
+        fix="Disable overprint (/OP false /op false) in exported graphics and rebuild.",
+        reviewable=True,
+        triggers=(SettingTrigger(group="pdf_checks", fields=(("forbid_white_overprint", False),)),),
+    ),
+    Rule(
+        code="PDF231",
+        name=PdfRule.STRANDED_HEADINGS,
+        title="Stranded headings at column or page bottoms",
+        description=(
+            "Opt-in (pdf_checks.check_stranded_headings): inspect Poppler text geometry for "
+            "heading-sized text boxes isolated near the bottom of a page or column with no "
+            "following body text on that page. Advisory."
+        ),
+        tests=(
+            "tests.unit.checks.style.test_editorial_suggestions.EditorialSuggestionTests.test_generic_caps_and_stranded_headings",
+        ),
+        fix=(
+            "Keep headings with their following paragraph (avoid manual breaks or excessive "
+            "penalties)."
+        ),
+        reviewable=True,
+        triggers=(
+            SettingTrigger(group="pdf_checks", fields=(("check_stranded_headings", False),)),
+        ),
+    ),
 )

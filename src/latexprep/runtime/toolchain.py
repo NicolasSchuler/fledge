@@ -37,6 +37,17 @@ _SANDBOXED_TOOL_NAMES = (
     "pdffonts",
     "pdfdetach",
     "pdfimages",
+    "pdftohtml",
+    "qpdf",
+    "mutool",
+    "verapdf",
+    "gs",
+    "typos",
+    "vale",
+    "harper-cli",
+    "texcount",
+    "magick",
+    "inkscape",
 )
 # Interpreters and shells that tools such as latexmk start.
 _INTERPRETERS = (Path("/usr/bin/perl"), Path("/usr/bin/env"), Path("/bin/sh"), Path("/bin/bash"))
@@ -64,6 +75,14 @@ _INSTALL_HINTS: dict[str, str] = {
     ),
     "qpdf": "qpdf: brew install qpdf, or sudo apt install qpdf",
     "mutool": "MuPDF: brew install mupdf-tools, or sudo apt install mupdf-tools",
+    "verapdf": "veraPDF: brew install verapdf, or download from https://verapdf.org/",
+    "gs": "Ghostscript: brew install ghostscript, or sudo apt install ghostscript",
+    "typos": "typos: brew install typos-cli, or cargo install typos-cli",
+    "vale": "Vale: brew install vale, or https://vale.sh/",
+    "harper-cli": "Harper: cargo install harper-cli, or https://writewithharper.com/",
+    "texcount": "TeXcount: ships with TeX Live (tlmgr install texcount)",
+    "magick": "ImageMagick: brew install imagemagick, or sudo apt install imagemagick",
+    "inkscape": "Inkscape: brew install --cask inkscape, or sudo apt install inkscape",
     "tex-fmt": "tex-fmt: brew install tex-fmt, or a release binary from "
     "https://github.com/WGUNDERWOOD/tex-fmt/releases",
     "latexmk": _LATEXMK,

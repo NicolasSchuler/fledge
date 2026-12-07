@@ -9,13 +9,26 @@ options and their validation; the policies themselves are in the
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import ClassVar, Literal
 
 from ..errors import SettingsError
-from .option_config import Bounds, literal_list, require_unique_strings, validate_scalars
+from .option_config import (
+    POSITIVE_INTEGER,
+    Bounds,
+    TextFormat,
+    literal_list,
+    require_unique_strings,
+    validate_scalars,
+)
+
+_COMMAND_NAME = TextFormat(
+    re.compile(r"[A-Za-z@]+"), "a TeX command name without a leading backslash"
+)
 
 AbbreviationPolicy = Literal["forbid", "define"]
+ProseLinter = Literal["typos", "vale", "harper-cli"]
 # Sectioning commands and their depth; \section has depth one.
 HEADING_DEPTHS = {
     "part": -1,
@@ -72,11 +85,30 @@ class ManuscriptCheckOptions:
             hyperref, and packages that work with one driver only, are reported.
         require_document_metadata: Whether a ``\DocumentMetadata`` declaration with a
             language and tagging is required.
+        check_template_boilerplate: Whether to scan active text for template placeholders
+            and anonymization residue (``MAN020``).
+        check_revision_colors: Whether to scan the document body for colored revision prose
+            (``MAN021``).
+        required_commands: Command names (without leading backslash) that must appear in
+            active source (``MAN022``).
+        manuscript_min_words: Minimum total word count enforced via ``TeXcount`` (``MAN023``).
+        manuscript_max_words: Maximum total word count enforced via ``TeXcount`` (``MAN023``).
+        check_prose_typos: Whether to lint ``StyleContext.prose`` with ``prose_linter``
+            (``STY402``, non-blocking suggestions).
+        prose_linter: Optional prose linter tool (``"typos"``, ``"vale"``, or ``"harper-cli"``).
+        max_figures: Maximum allowed number of figure environments (``MAN024``).
+        max_tables: Maximum allowed number of table environments (``MAN024``).
+        max_floats: Maximum allowed combined number of figures and tables (``MAN024``).
     """
 
     # Heading depths run from part (-1) to subparagraph (5).
     FIELD_BOUNDS: ClassVar[dict[str, Bounds]] = {
-        "max_heading_depth": Bounds(min(HEADING_DEPTHS.values()), max(HEADING_DEPTHS.values()))
+        "max_heading_depth": Bounds(min(HEADING_DEPTHS.values()), max(HEADING_DEPTHS.values())),
+        "manuscript_min_words": POSITIVE_INTEGER,
+        "manuscript_max_words": POSITIVE_INTEGER,
+        "max_figures": Bounds(0, None),
+        "max_tables": Bounds(0, None),
+        "max_floats": Bounds(0, None),
     }
 
     allowed_packages: tuple[str, ...] | None = None
@@ -101,9 +133,28 @@ class ManuscriptCheckOptions:
     forbid_line_numbers: bool = False
     forbid_output_drivers: bool = False
     require_document_metadata: bool = False
+    check_template_boilerplate: bool = False
+    check_revision_colors: bool = False
+    required_commands: tuple[str, ...] = ()
+    manuscript_min_words: int | None = None
+    manuscript_max_words: int | None = None
+    check_prose_typos: bool = False
+    prose_linter: ProseLinter = "typos"
+    max_figures: int | None = None
+    max_tables: int | None = None
+    max_floats: int | None = None
 
     def __post_init__(self) -> None:
         validate_scalars(self)
+        if (
+            self.manuscript_min_words is not None
+            and self.manuscript_max_words is not None
+            and self.manuscript_min_words > self.manuscript_max_words
+        ):
+            raise SettingsError(
+                "manuscript_min_words cannot exceed manuscript_max_words",
+                ("manuscript_min_words", "manuscript_max_words"),
+            )
         if self.require_line_numbers and self.forbid_line_numbers:
             raise SettingsError(
                 "Choose require_line_numbers or forbid_line_numbers, not both",
@@ -112,6 +163,9 @@ class ManuscriptCheckOptions:
         require_unique_strings("allowed_packages", self.allowed_packages, allow_none=True)
         for name in ("abstract_abbreviation_exceptions", "required_declarations"):
             require_unique_strings(name, getattr(self, name))
+        require_unique_strings(
+            "required_commands", self.required_commands, item_format=_COMMAND_NAME
+        )
         require_unique_strings(
             "required_metadata", self.required_metadata, choices=METADATA_FIELD_NAMES
         )

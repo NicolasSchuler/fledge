@@ -154,4 +154,37 @@ RULES = (
         fix="Choose unique portable names with unchanged extensions and protected identities.",
         mandatory=True,
     ),
+    Rule(
+        code="PKG202",
+        name="source_transform.emit_arxiv_readme",
+        title="Emit deterministic arXiv 00README.json",
+        description=(
+            "Opt-in (source_transforms.emit_arxiv_readme): write a deterministic 00README.json "
+            "declaring the submission toplevel main file and TeX compiler in the prepared copy."
+        ),
+        tests=(
+            "tests.unit.checks.submission.test_submission_readiness.SourceHygieneTests.test_xr_external_documents_and_arxiv_readme_checks",
+        ),
+        fix="Ensure the main file and engine settings are valid before preparing the submission.",
+        mandatory=True,
+    ),
+    Rule(
+        code="PKG203",
+        name="source_transform.optimize_figures",
+        title="Copy-only figure optimization, SVG export and TikZ externalization",
+        description=(
+            "Opt-in (source_transforms.optimize_pdf_figures, optimize_raster_figures, "
+            "convert_svg_to_pdf, externalize_tikz): optimize copied figures or convert SVG/TikZ "
+            "inside the staging copy without modifying originals, verified afterwards by PDF103 "
+            "and CMP001-CMP003."
+        ),
+        tests=(
+            "tests.unit.transforms.test_figure_optimization.FigureOptimizationTests.test_copy_only_pdf_raster_svg_and_tikz_transforms",
+        ),
+        fix=(
+            "Install required optional tools (qpdf, magick, inkscape) or inspect figure files "
+            "that could not be optimized."
+        ),
+        mandatory=True,
+    ),
 )

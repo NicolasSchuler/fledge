@@ -24,14 +24,23 @@ RULES = (
         aliases=("source-edit-command",),
         title="Editing commands",
         description=(
-            "Find supported draft/editing commands such as todo in active source. Advisory "
-            "heuristic."
+            "Find supported draft/editing commands (such as todo, latexdiff, fixme, sout, "
+            "lipsum, includeonly), dummy example-image figures, draft/demo graphicx options, "
+            "active review packages without disable/final, and configured extra_editing_commands "
+            "in active source. Advisory heuristic."
         ),
         tests=(
             "tests.unit.tex.test_source_commands.SourceCommandTests.test_markers_labels_and_refs_are_heuristics_not_blockers",
+            "tests.unit.checks.submission.test_submission_readiness.SourceHygieneTests.test_broadened_edit_commands_and_extra_editing_commands",
         ),
-        fix="Resolve the editing note and remove its draft command.",
+        fix="Resolve the editing note and remove its draft command or placeholder.",
         reviewable=True,
+        default_observation=True,
+        triggers=(
+            SettingTrigger(
+                group="bbl_checks", fields=(("extra_editing_commands", ()),), catalogue_only=True
+            ),
+        ),
     ),
     Rule(
         code="TEX003",
@@ -770,6 +779,129 @@ RULES = (
         ),
         fix="Remove embedded file attachments from the exported PDF and inspect it again.",
         triggers=(SettingTrigger(fields=(("forbid_attachments", False),)),),
+    ),
+    Rule(
+        code="PDF110",
+        name="pdf.unicode_maps",
+        title="PDF font ToUnicode CMap coverage",
+        description=(
+            "Require non-math-symbol fonts reported by pdffonts to carry a /ToUnicode CMap "
+            "when require_unicode_maps is enabled; classic TeX math symbol fonts are exempt."
+        ),
+        tests=(
+            "tests.unit.checks.pdf.test_pdf.PdfConstraintTests.test_unicode_map_subsetting_and_font_family_policies",
+        ),
+        fix=(
+            "Add \\input{glyphtounicode}\\pdfgentounicode=1 in pdfLaTeX or re-export figures "
+            "with Unicode-mapped fonts."
+        ),
+        reviewable=True,
+        triggers=(SettingTrigger(fields=(("require_unicode_maps", False),)),),
+    ),
+    Rule(
+        code="PDF111",
+        name="pdf.font_subsetting",
+        title="PDF font subsetting policy",
+        description=(
+            "Require non-Type-3 fonts reported by pdffonts to be subsetted when "
+            "require_subset_fonts is enabled."
+        ),
+        tests=(
+            "tests.unit.checks.pdf.test_pdf.PdfConstraintTests.test_unicode_map_subsetting_and_font_family_policies",
+        ),
+        fix="Enable font subsetting when exporting the PDF or included PDF figures.",
+        reviewable=True,
+        triggers=(SettingTrigger(fields=(("require_subset_fonts", False),)),),
+    ),
+    Rule(
+        code="PDF112",
+        name="pdf.font_family_policy",
+        title="PDF font family allow/deny policy",
+        description=(
+            "Match subset-stripped font base names reported by pdffonts against "
+            "allowed_font_families and forbidden_font_families."
+        ),
+        tests=(
+            "tests.unit.checks.pdf.test_pdf.PdfConstraintTests.test_unicode_map_subsetting_and_font_family_policies",
+        ),
+        fix="Use the required font families in the document and included PDF figures.",
+        reviewable=True,
+        triggers=(
+            SettingTrigger(fields=(("allowed_font_families", ()), ("forbidden_font_families", ()))),
+        ),
+    ),
+    Rule(
+        code="PDF113",
+        name="pdf.version_policy",
+        title="PDF compatibility version policy",
+        description=(
+            "Compare pdfinfo's reported PDF version against min_pdf_version and max_pdf_version."
+        ),
+        tests=(
+            "tests.unit.checks.pdf.test_pdf.PdfConstraintTests.test_pdf_version_and_garbled_text_checks",
+        ),
+        fix="Configure the engine's PDF minor version or re-export within the allowed range.",
+        reviewable=True,
+        triggers=(SettingTrigger(fields=(("min_pdf_version", None), ("max_pdf_version", None))),),
+    ),
+    Rule(
+        code="PDF114",
+        name="pdf.image_aspect_distortion",
+        title="Raster image aspect-ratio distortion",
+        description=(
+            "Compare each raster placement's max(x_dpi, y_dpi)/min(x_dpi, y_dpi) ratio from "
+            "pdfimages against max_image_aspect_distortion."
+        ),
+        tests=(
+            "tests.unit.checks.pdf.test_pdf.PdfConstraintTests.test_image_aspect_distortion_encoding_and_mask_exclusion",
+        ),
+        fix=(
+            "Avoid setting both width and height without keepaspectratio on \\includegraphics, "
+            "or re-export the raster figure at its natural aspect ratio."
+        ),
+        reviewable=True,
+        triggers=(SettingTrigger(fields=(("max_image_aspect_distortion", None),)),),
+    ),
+    Rule(
+        code="PDF115",
+        name="pdf.image_encoding_policy",
+        title="Raster image encoding, bit-depth, size and max-DPI policy",
+        description=(
+            "Apply explicit forbidden_image_encodings, max_image_bpc, max_image_bytes and "
+            "max_image_dpi limits to pdfimages inventory rows."
+        ),
+        tests=(
+            "tests.unit.checks.pdf.test_pdf.PdfConstraintTests.test_image_aspect_distortion_encoding_and_mask_exclusion",
+        ),
+        fix="Re-encode or downsample the listed raster images to meet the configured limits.",
+        reviewable=True,
+        triggers=(
+            SettingTrigger(
+                fields=(
+                    ("forbidden_image_encodings", ()),
+                    ("max_image_bpc", None),
+                    ("max_image_bytes", None),
+                    ("max_image_dpi", None),
+                )
+            ),
+        ),
+    ),
+    Rule(
+        code="PDF116",
+        name="pdf.garbled_text",
+        title="Garbled or control-character extracted PDF text",
+        description=(
+            "Default advisory: report pages where pdftotext extracts U+FFFD replacement "
+            "characters or non-whitespace C0 control characters."
+        ),
+        tests=(
+            "tests.unit.checks.pdf.test_pdf.PdfConstraintTests.test_pdf_version_and_garbled_text_checks",
+        ),
+        fix=(
+            "Check font encoding and ToUnicode mappings (for pdfLaTeX add "
+            "\\input{glyphtounicode}\\pdfgentounicode=1) and re-export affected PDF figures."
+        ),
+        reviewable=True,
     ),
     Rule(
         code="CMP001",

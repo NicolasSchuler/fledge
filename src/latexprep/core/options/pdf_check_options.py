@@ -58,10 +58,27 @@ DEFAULT_GEOMETRY_TOLERANCE_PT = 0.5
 
 # Rules measured from one evidence source; required_pdf_check_tools maps them to tools.
 TEXT_GEOMETRY_RULES = frozenset(
-    {PdfRule.RENDERED_TEXT_SIZE, PdfRule.PRINTABLE_TEXT_BOUNDS, PdfRule.TEXT_OVERLAP}
+    {
+        PdfRule.RENDERED_TEXT_SIZE,
+        PdfRule.PRINTABLE_TEXT_BOUNDS,
+        PdfRule.TEXT_OVERLAP,
+        PdfRule.STRANDED_HEADINGS,
+    }
 )
 OBJECT_STRUCTURE_RULES = frozenset(
-    {PdfRule.DOCUMENT_LANGUAGE, PdfRule.ANNOTATION_POLICY, PdfRule.ACTION_POLICY}
+    {
+        PdfRule.DOCUMENT_LANGUAGE,
+        PdfRule.ANNOTATION_POLICY,
+        PdfRule.ACTION_POLICY,
+        PdfRule.BOOKMARKS_POLICY,
+        PdfRule.TRANSPARENCY_POLICY,
+        PdfRule.OPTIONAL_CONTENT_POLICY,
+        PdfRule.SIGNATURES_POLICY,
+        PdfRule.LINK_INTEGRITY,
+        PdfRule.LINK_BORDERS,
+        PdfRule.VIEWER_AND_XMP_SYNC,
+        PdfRule.WHITE_OVERPRINT,
+    }
 )
 PAINT_TRACE_RULES = frozenset(
     {
@@ -69,7 +86,13 @@ PAINT_TRACE_RULES = frozenset(
         PdfRule.COLOR_SPACE_POLICY,
         PdfRule.ASSUMED_TEXT_CONTRAST,
         PdfRule.GRAYSCALE_SEPARATION,
+        PdfRule.INVISIBLE_TEXT,
+        PdfRule.RICH_BLACK_TEXT,
     }
+)
+INK_COVERAGE_RULES = frozenset({PdfRule.INK_COVERAGE, PdfRule.COLOR_PAGES})
+VERAPDF_PROFILES = frozenset(
+    {"ua2", "ua1", "wt1a", "1a", "1b", "2a", "2b", "2u", "3a", "3b", "3u", "4", "4e", "4f"}
 )
 # A PDF name as /Name is written, without the slash: annotation subtypes and action types.
 _PDF_NAME = re.compile(r"[A-Za-z][A-Za-z0-9]*")
@@ -208,6 +231,27 @@ class PdfCheckOptions:
         require_embedded_figure_fonts: Whether the fonts of included PDF figures must be
             embedded.
         forbid_type3_figure_fonts: Whether included PDF figures must not use Type 3 fonts.
+        forbid_bookmarks: Whether PDF bookmarks/outlines (``/Outlines``) are forbidden.
+        require_bookmarks: Whether non-empty PDF bookmarks/outlines are required.
+        forbid_transparency: Whether PDF transparency (``/CA``/``/ca < 1``, ``/SMask``,
+            non-Normal ``/BM``) is forbidden.
+        forbid_optional_content: Whether optional content layers (``/OCProperties``) are
+            forbidden.
+        forbid_signatures: Whether PDF digital signature fields/dictionaries are forbidden.
+        check_link_destinations: Whether link annotations (GoTo destinations and URIs) are
+            checked for broken/draft targets.
+        forbid_link_borders: Whether visible link annotation border boxes are forbidden.
+        check_pdf_structure_integrity: Whether ``qpdf --check`` structural validation runs.
+        require_display_doc_title: Whether ``/ViewerPreferences /DisplayDocTitle true`` is
+            required.
+        require_xmp_info_sync: Whether XMP ``dc:title``/``dc:creator`` must match InfoDict.
+        rendered_printable_margins_pt: Margins ``(left, top, right, bottom)`` checked against
+            rendered page ink via ``pdftoppm``.
+        rendered_margin_exempt_bands_pt: ``(top_pt, bottom_pt)`` header/footer band heights
+            exempt from rendered margin bleed checks.
+        detect_invisible_text: Whether hidden, transparent, or micro-font text is flagged.
+        min_visible_font_size_pt: Minimum font size in points below which traced text is
+            flagged as micro-font text when ``detect_invisible_text`` is enabled.
     """
 
     FIELD_BOUNDS: ClassVar[dict[str, Bounds]] = {
@@ -219,6 +263,8 @@ class PdfCheckOptions:
         "min_grayscale_luminance_difference": NONZERO_FRACTION,
         "min_stroke_width_pt": POSITIVE_NUMBER,
         "min_text_contrast": CONTRAST_RATIO_BOUNDS,
+        "min_visible_font_size_pt": POSITIVE_NUMBER,
+        "max_ink_coverage_pct": Bounds(1, 400),
     }
 
     section_budgets: tuple[PdfSectionBudget, ...] = ()
@@ -247,6 +293,26 @@ class PdfCheckOptions:
     min_grayscale_luminance_difference: float | None = None
     require_embedded_figure_fonts: bool = False
     forbid_type3_figure_fonts: bool = False
+    forbid_bookmarks: bool = False
+    require_bookmarks: bool = False
+    forbid_transparency: bool = False
+    forbid_optional_content: bool = False
+    forbid_signatures: bool = False
+    check_link_destinations: bool = False
+    forbid_link_borders: bool = False
+    check_pdf_structure_integrity: bool = False
+    require_display_doc_title: bool = False
+    require_xmp_info_sync: bool = False
+    rendered_printable_margins_pt: tuple[float, float, float, float] | None = None
+    rendered_margin_exempt_bands_pt: tuple[float, float] = (0.0, 0.0)
+    detect_invisible_text: bool = False
+    min_visible_font_size_pt: float = 2.0
+    verapdf_profile: str | None = None
+    max_ink_coverage_pct: float | None = None
+    report_color_pages: bool = False
+    forbid_rich_black_text: bool = False
+    forbid_white_overprint: bool = False
+    check_stranded_headings: bool = False
 
     def __post_init__(self) -> None:
         validate_scalars(self)
@@ -291,7 +357,27 @@ class PdfCheckOptions:
             description="(left, top, right, bottom)",
             allow_none=True,
         )
+        require_numbers(
+            "rendered_printable_margins_pt",
+            self.rendered_printable_margins_pt,
+            count=4,
+            minimum=0,
+            description="(left, top, right, bottom)",
+            allow_none=True,
+        )
+        require_numbers(
+            "rendered_margin_exempt_bands_pt",
+            self.rendered_margin_exempt_bands_pt,
+            count=2,
+            minimum=0,
+            description="(top_band, bottom_band)",
+        )
         require_integers("sparse_page_exemptions", self.sparse_page_exemptions, minimum=1)
+        if self.forbid_bookmarks and self.require_bookmarks:
+            raise SettingsError(
+                "forbid_bookmarks and require_bookmarks cannot both be enabled",
+                ("forbid_bookmarks", "require_bookmarks"),
+            )
 
     def _validate_contrast(self) -> None:
         """Check the contrast background, which ``min_text_contrast`` requires.
@@ -346,6 +432,12 @@ class PdfCheckOptions:
         require_unique_strings(
             "allowed_color_spaces", self.allowed_color_spaces, allow_surrounding_whitespace=True
         )
+        if self.verapdf_profile is not None:
+            require_choice(
+                "verapdf_profile",
+                self.verapdf_profile,
+                choices=sorted(VERAPDF_PROFILES),
+            )
 
 
 def configured_pdf_check_rules(options: PdfCheckOptions) -> list[str]:
@@ -369,6 +461,24 @@ def configured_pdf_check_rules(options: PdfCheckOptions) -> list[str]:
         PdfRule.COLOR_SPACE_POLICY: bool(options.allowed_color_spaces),
         PdfRule.ASSUMED_TEXT_CONTRAST: options.min_text_contrast is not None,
         PdfRule.GRAYSCALE_SEPARATION: options.min_grayscale_luminance_difference is not None,
+        PdfRule.BOOKMARKS_POLICY: options.forbid_bookmarks or options.require_bookmarks,
+        PdfRule.TRANSPARENCY_POLICY: options.forbid_transparency,
+        PdfRule.OPTIONAL_CONTENT_POLICY: options.forbid_optional_content,
+        PdfRule.SIGNATURES_POLICY: options.forbid_signatures,
+        PdfRule.LINK_INTEGRITY: options.check_link_destinations,
+        PdfRule.LINK_BORDERS: options.forbid_link_borders,
+        PdfRule.STRUCTURAL_INTEGRITY: options.check_pdf_structure_integrity,
+        PdfRule.VIEWER_AND_XMP_SYNC: (
+            options.require_display_doc_title or options.require_xmp_info_sync
+        ),
+        PdfRule.RENDERED_MARGIN_BLEED: options.rendered_printable_margins_pt is not None,
+        PdfRule.INVISIBLE_TEXT: options.detect_invisible_text,
+        PdfRule.VERAPDF_CONFORMANCE: options.verapdf_profile is not None,
+        PdfRule.INK_COVERAGE: options.max_ink_coverage_pct is not None,
+        PdfRule.COLOR_PAGES: options.report_color_pages,
+        PdfRule.RICH_BLACK_TEXT: options.forbid_rich_black_text,
+        PdfRule.WHITE_OVERPRINT: options.forbid_white_overprint,
+        PdfRule.STRANDED_HEADINGS: options.check_stranded_headings,
     }
     return [name for name, enabled in settings.items() if enabled]
 
@@ -387,11 +497,15 @@ def required_pdf_check_tools(options: PdfCheckOptions) -> set[str]:
     tools = {"pdfinfo"} if rules else set()
     if rules & TEXT_GEOMETRY_RULES:
         tools.add("pdftohtml")
-    if rules & OBJECT_STRUCTURE_RULES:
+    if rules & OBJECT_STRUCTURE_RULES or PdfRule.STRUCTURAL_INTEGRITY in rules:
         tools.add("qpdf")
     if rules & PAINT_TRACE_RULES:
         tools.add("mutool")
-    if options.min_page_ink_ratio is not None:
+    if PdfRule.VERAPDF_CONFORMANCE in rules:
+        tools.add("verapdf")
+    if rules & INK_COVERAGE_RULES:
+        tools.add("gs")
+    if options.min_page_ink_ratio is not None or options.rendered_printable_margins_pt is not None:
         tools.add("pdftoppm")
     if figure_font_checks_enabled(options):
         tools.add("pdffonts")

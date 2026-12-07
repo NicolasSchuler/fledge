@@ -15,7 +15,13 @@ from enum import StrEnum
 from typing import ClassVar
 
 from ... import __version__
-from .option_config import Bounds, require_text, require_unique_strings, validate_scalars
+from .option_config import (
+    Bounds,
+    TextFormat,
+    require_text,
+    require_unique_strings,
+    validate_scalars,
+)
 
 # The only host that receives the contact address; Crossref's polite pool needs it there.
 CROSSREF_HOST = "api.crossref.org"
@@ -42,7 +48,10 @@ _PROVIDER_INTERVAL_BOUNDS = Bounds(0.1, 60)
 _MAX_REPLICATION_URLS = 1000
 # The longest email address that SMTP can route (RFC 5321).
 _MAX_EMAIL_CHARACTERS = 254
-# Each selectable check's option and rule, in catalogue order (NET001-NET007).
+# Supported remote metadata providers (all explicit opt-in; Crossref is the default).
+ONLINE_PROVIDERS: tuple[str, ...] = ("crossref", "dblp", "openalex", "datacite")
+_PROVIDER_PATTERN = re.compile(r"crossref|dblp|openalex|datacite")
+# Each selectable check's option and rule, in catalogue order (NET001-NET008).
 CHECK_RULES = {
     "online_doi_resolution": "online.doi_resolution",
     "online_metadata": "online.metadata",
@@ -51,6 +60,7 @@ CHECK_RULES = {
     "online_notices": "online.notices",
     "online_reference_links": "online.reference_link",
     "online_replication_links": "online.replication_link",
+    "online_grounding": "online.citation_grounding",
 }
 # The only check that reads configured and source links instead of bibliography entries.
 SOURCE_LINK_CHECK = "online_replication_links"
@@ -161,6 +171,8 @@ class OnlineOptions:
     online_notices: bool = False
     online_reference_links: bool = False
     online_replication_links: bool = False
+    online_grounding: bool = False
+    online_providers: tuple[str, ...] = ("crossref",)
     online_replication_urls: tuple[str, ...] = ()
     online_contact_email: str | None = None
     online_max_requests: int = 40
@@ -172,6 +184,20 @@ class OnlineOptions:
 
     def __post_init__(self) -> None:
         validate_scalars(self)
+        require_unique_strings(
+            "online_providers",
+            self.online_providers,
+            item_format=TextFormat(
+                _PROVIDER_PATTERN, "one of 'crossref', 'dblp', 'openalex', 'datacite'"
+            ),
+            max_items=len(ONLINE_PROVIDERS),
+        )
+        if not self.online_providers:
+            from ..errors import SettingsError
+
+            raise SettingsError(
+                "online_providers must name at least one provider", ("online_providers",)
+            )
         require_unique_strings(
             "online_replication_urls",
             self.online_replication_urls,

@@ -171,4 +171,25 @@ RULES = (
         ),
         mandatory=True,
     ),
+    Rule(
+        code="NET009",
+        name="online.citation_grounding",
+        title="DOI-less citation grounding across bibliographic providers",
+        description=(
+            "Opt-in (--online + online_checks.online_grounding): search configured metadata "
+            "providers (crossref, dblp, openalex) by title and author family names to verify "
+            "that DOI-less bibliography entries correspond to a real publication and flag "
+            "ungrounded or potentially hallucinated citations."
+        ),
+        tests=(
+            "tests.unit.checks.online.test_online_providers.OnlineProviderTests.test_multi_provider_lookup_grounding_and_bib_edits_export",
+        ),
+        fix=(
+            "Verify the entry's title, authors, year and venue against the original publication "
+            "and add a DOI or persistent URL when available."
+        ),
+        reviewable=True,
+        triggers=_online_trigger("online_grounding"),
+        activation_note=_ONLINE_NOTE,
+    ),
 )

@@ -7,7 +7,7 @@ hundreds group the suggestions: ``STY1xx`` obsolete constructs and float placeme
 accessibility, so ``STY3`` selects every typography suggestion.
 """
 
-from .rule_definition import Rule
+from .rule_definition import Rule, SettingTrigger
 
 _L2TABU = "https://mirrors.ctan.org/info/l2tabu/english/l2tabuen.pdf"
 _LSHORT = "https://ctan.org/pkg/lshort-english"
@@ -133,6 +133,25 @@ RULES = (
         reference_url="https://ctan.org/pkg/amsmath",
     ),
     Rule(
+        code="STY204",
+        name="style.author_year_citations",
+        title="Author-year citation semantics",
+        description=(
+            "Parenthetical citations used after prepositions (e.g. 'by \\citep{...}'), "
+            "textual citations inside literal parentheses '(\\citet{...})', and bare \\cite "
+            "mixed with \\citet/\\citep in the same manuscript." + _SCOPE
+        ),
+        tests=(
+            "tests.unit.checks.style.test_editorial_suggestions.EditorialSuggestionTests.test_editorial_suggestions",
+        ),
+        fix=(
+            "Use \\citet/\\textcite when authors are part of the sentence and "
+            "\\citep/\\parencite otherwise."
+        ),
+        suggestion=True,
+        reference_url="https://ctan.org/pkg/natbib",
+    ),
+    Rule(
         code="STY301",
         name="style.reference_tie",
         title="Missing tie before references and citations",
@@ -229,6 +248,138 @@ RULES = (
         reference_url="https://ctan.org/pkg/natbib",
     ),
     Rule(
+        code="STY308",
+        name="style.duplicate_words",
+        title="Duplicate consecutive words or citation keys",
+        description=(
+            "Repeated consecutive words in body prose (including across line breaks) and "
+            "duplicate keys listed inside a single citation command such as \\cite{a,a}."
+            + _PROSE
+            + _SCOPE
+        ),
+        tests=(
+            "tests.unit.checks.style.test_editorial_suggestions.EditorialSuggestionTests.test_editorial_suggestions",
+        ),
+        fix="Delete the repeated word or duplicate citation key.",
+        suggestion=True,
+        reference_url=_LSHORT,
+    ),
+    Rule(
+        code="STY309",
+        name="style.font_switch_argument",
+        title="Font switch declaration used with an argument",
+        description=(
+            "Font switch declarations (\\em, \\bfseries, \\itshape, \\ttfamily, \\scshape, "
+            "\\sffamily, \\rmfamily) followed by a brace group such as \\bfseries{text}, "
+            "which leaks the font change past the closing brace." + _SCOPE
+        ),
+        tests=(
+            "tests.unit.checks.style.test_editorial_suggestions.EditorialSuggestionTests.test_editorial_suggestions",
+        ),
+        fix="Use \\textbf{...}/\\emph{...} or scope the switch inside {\\bfseries ...}.",
+        suggestion=True,
+        reference_url=_L2TABU,
+    ),
+    Rule(
+        code="STY310",
+        name="style.math_operators_and_ellipses",
+        title="Bare math operators and ellipses in math mode",
+        description=(
+            "Common math operator names (sin, cos, log, exp, max, min, lim, etc.) typed "
+            "without a backslash and bare '...' ellipses inside math spans." + _SCOPE
+        ),
+        tests=(
+            "tests.unit.checks.style.test_editorial_suggestions.EditorialSuggestionTests.test_editorial_suggestions",
+        ),
+        fix="Prefix standard operators with a backslash (\\sin, \\log) and use \\dots/\\cdots.",
+        suggestion=True,
+        reference_url=_LSHORT,
+    ),
+    Rule(
+        code="STY311",
+        name="style.table_hygiene",
+        title="Table typography and scaling hygiene",
+        description=(
+            "Vertical rules '|' or \\hline inside tabular environments when booktabs is "
+            "loaded, \\resizebox wrapping a tabular environment, and ASCII hyphens used as "
+            "minus signs before numeric table cells." + _SCOPE
+        ),
+        tests=(
+            "tests.unit.checks.style.test_editorial_suggestions.EditorialSuggestionTests.test_editorial_suggestions",
+        ),
+        fix=(
+            "Use booktabs rules without vertical bars, avoid \\resizebox on tables, and "
+            "set minus signs in math mode."
+        ),
+        suggestion=True,
+        reference_url="https://ctan.org/pkg/booktabs",
+    ),
+    Rule(
+        code="STY312",
+        name="style.float_caption_placement",
+        title="Float caption placement conventions",
+        description=(
+            "Table captions placed below the tabular body or figure captions placed above "
+            "the graphic." + _SCOPE
+        ),
+        tests=(
+            "tests.unit.checks.style.test_editorial_suggestions.EditorialSuggestionTests.test_editorial_suggestions",
+        ),
+        fix="Place table captions above the tabular body and figure captions below the graphic.",
+        suggestion=True,
+        reference_url=_LSHORT,
+    ),
+    Rule(
+        code="STY313",
+        name="style.heading_hierarchy",
+        title="Skipped heading hierarchy levels",
+        description=(
+            "Heading levels that jump over an intermediate level (such as \\section followed "
+            "directly by \\subsubsection), breaking document outlines and PDF/UA-2 heading "
+            "hierarchy." + _SCOPE
+        ),
+        tests=(
+            "tests.unit.checks.style.test_editorial_suggestions.EditorialSuggestionTests.test_editorial_suggestions",
+        ),
+        fix="Use consecutive heading levels without skipping intermediate ones.",
+        suggestion=True,
+        reference_url=_TAGGING,
+    ),
+    Rule(
+        code="STY314",
+        name="style.long_url_wrapping",
+        title="Long URLs without xurl or breakurl",
+        description=(
+            "Literal \\url or \\href targets longer than 60 characters when neither xurl nor "
+            "breakurl is loaded, risking margin overflow." + _SCOPE
+        ),
+        tests=(
+            "tests.unit.checks.style.test_editorial_suggestions.EditorialSuggestionTests.test_editorial_suggestions",
+        ),
+        fix="Load \\usepackage{xurl} before hyperref so long URLs can wrap cleanly.",
+        suggestion=True,
+        reference_url="https://ctan.org/pkg/xurl",
+    ),
+    Rule(
+        code="STY315",
+        name="style.editorial_misc",
+        title="Editorial polish (label spacing, prose breaks, footnotes, T1 encoding)",
+        description=(
+            "Whitespace before \\label, manual \\\\ line breaks in body prose, inconsistent "
+            "footnote punctuation placement, and missing \\usepackage[T1]{fontenc} under "
+            "pdfLaTeX." + _SCOPE
+        ),
+        tests=(
+            "tests.unit.checks.style.test_editorial_suggestions.EditorialSuggestionTests.test_editorial_suggestions",
+        ),
+        fix=(
+            "Tighten \\label spacing, use blank lines for paragraphs, align footnote "
+            "placement, and add T1 fontenc under pdfLaTeX."
+        ),
+        suggestion=True,
+        reference_url=_L2TABU,
+    ),
+    Rule(
         code="STY401",
         name="style.spelling_variants",
         title="Terms spelled in two ways",
@@ -243,6 +394,24 @@ RULES = (
         fix="Choose one spelling, usually the one the venue's language variant uses.",
         suggestion=True,
         reference_url="https://en.wikipedia.org/wiki/American_and_British_English_spelling_differences",
+    ),
+    Rule(
+        code="STY402",
+        name="style.prose_typos",
+        title="Prose spelling and typo suggestions (typos/vale/harper)",
+        description=(
+            "Opt-in (manuscript_checks.check_prose_typos): run the configured optional prose "
+            "linter (typos, vale, or harper-cli) over StyleContext.prose with math, comments and "
+            "LaTeX commands blanked, mapping findings back to .tex line numbers. Non-blocking."
+        ),
+        tests=(
+            "tests.unit.checks.pdf.test_pdf_conformance.PdfConformanceAndToolAdapterTests.test_biber_texcount_and_prose_linter_adapters",
+        ),
+        fix="Review the suggested spelling or prose fix in the indicated TeX line.",
+        reviewable=True,
+        triggers=(
+            SettingTrigger(group="manuscript_checks", fields=(("check_prose_typos", False),)),
+        ),
     ),
     Rule(
         code="STY501",
