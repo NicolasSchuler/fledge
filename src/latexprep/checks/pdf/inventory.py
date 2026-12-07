@@ -28,6 +28,15 @@ from ...core.options.pdf_inspection_options import (
 from ...core.resource_budget import ResourceBudget
 from ...core.rules.pdf_rule_names import PdfRule
 from ...runtime.command_runner import CommandRunner
+from ._inventory_policies import (
+    extra_font_policy_findings,
+    extra_image_policy_findings,
+    garbled_text_finding,
+    image_resolution_finding,
+    parse_optional_int,
+    parse_size_bytes,
+    version_policy_finding,
+)
 from .job_sessions import PdfJobSessions
 from .tool_output import (
     PdfFont,
@@ -168,13 +177,16 @@ class _InspectionContext:
     configured_rules: frozenset[str]
 
 
-def _document_findings(pages: int, fields: dict[str, str], max_pages: int | None) -> list[Finding]:
+def _document_findings(
+    pages: int, fields: dict[str, str], max_pages: int | None, options: PdfInspectionOptions
+) -> list[Finding]:
     """Report the page count, the configured page limit and the document properties.
 
     Args:
         pages: The number of pages of the PDF.
         fields: The document properties.
         max_pages: The page limit, or ``None``.
+        options: The inspection options.
 
     Returns:
         The findings.
@@ -210,6 +222,8 @@ def _document_findings(pages: int, fields: dict[str, str], max_pages: int | None
             details={"properties": fields},
         )
     )
+    if (version_finding := version_policy_finding(fields, options)) is not None:
+        findings.append(version_finding)
     return findings
 
 
@@ -470,6 +484,7 @@ def _font_findings(output: str, context: _InspectionContext) -> list[Finding]:
                 details={"type3_fonts": _font_reports(type3), "inspected_fonts": len(inventory)},
             )
         )
+    findings.extend(extra_font_policy_findings(inventory, options))
     return findings
 
 
@@ -485,7 +500,7 @@ def _text_findings(output: str, context: _InspectionContext) -> list[Finding]:
     """
     text_pages = normalized_text_pages(output, context.pages)
     empty = [page for page, value in enumerate(text_pages, 1) if not value.strip()]
-    return [
+    findings = [
         Finding(
             PdfRule.TEXT,
             "Extractable text is present on every page."
@@ -503,6 +518,9 @@ def _text_findings(output: str, context: _InspectionContext) -> list[Finding]:
             },
         )
     ]
+    if (garbled := garbled_text_finding(text_pages)) is not None:
+        findings.append(garbled)
+    return findings
 
 
 def _attachment_findings(output: str, context: _InspectionContext) -> list[Finding]:
@@ -522,8 +540,8 @@ def _attachment_findings(output: str, context: _InspectionContext) -> list[Findi
     if match is None:
         raise PreparationError("pdfdetach did not report its attachment count")
     count = int(match[1])
-    entries = re.findall(r"^(\d+):\s*\S.*$", output, re.MULTILINE)
-    if [int(index) for index in entries] != list(range(1, count + 1)):
+    entries_raw = re.findall(r"^(\d+):\s*(\S.*)$", output, re.MULTILINE)
+    if [int(index) for index, _ in entries_raw] != list(range(1, count + 1)):
         raise PreparationError("pdfdetach did not return a complete attachment inventory")
     findings = [
         Finding(
@@ -535,20 +553,65 @@ def _attachment_findings(output: str, context: _InspectionContext) -> list[Findi
         )
     ]
     if context.options.forbid_attachments:
-        findings.append(
-            _policy_finding(
-                PdfRule.ATTACHMENTS_POLICY,
-                f"PDF contains {count} embedded files; configured maximum: 0.",
-                violated=count > 0,
-                details={"count": count, "inventory": output},
+        exempt: list[str] = []
+        unverified_xml: list[str] = []
+        if context.options.allow_accessibility_associated_files:
+            for _, raw_name in entries_raw:
+                cleaned = raw_name.strip()
+                lowered = cleaned.lower()
+                if lowered.endswith((".mml", ".mathml")) or (
+                    lowered.endswith(".xml") and ("mathml" in lowered or "mml" in lowered)
+                ):
+                    exempt.append(cleaned)
+                elif lowered.endswith(".xml"):
+                    unverified_xml.append(cleaned)
+        remaining = count - len(exempt) - len(unverified_xml)
+        if remaining == 0 and unverified_xml:
+            findings.append(
+                Finding(
+                    PdfRule.ATTACHMENTS_POLICY,
+                    f"PDF contains {len(unverified_xml)} XML embedded file(s) whose PDF/UA "
+                    "associated-file (/AF) status cannot be confirmed from pdfdetach alone.",
+                    severity="error",
+                    status="inconclusive",
+                    evidence_kind=EvidenceKind.DERIVED,
+                    incomplete=True,
+                    details={
+                        "count": count,
+                        "disallowed_count": remaining,
+                        "exempt_associated_files": exempt,
+                        "unverified_xml_files": unverified_xml,
+                        "inventory": output,
+                    },
+                )
             )
-        )
+        else:
+            findings.append(
+                _policy_finding(
+                    PdfRule.ATTACHMENTS_POLICY,
+                    f"PDF contains {remaining + len(unverified_xml)} disallowed embedded files"
+                    + (
+                        f" ({len(exempt)} accessibility MathML associated file(s) exempt)"
+                        if exempt
+                        else ""
+                    )
+                    + "; configured maximum: 0.",
+                    violated=(remaining + len(unverified_xml)) > 0,
+                    details={
+                        "count": count,
+                        "disallowed_count": remaining + len(unverified_xml),
+                        "exempt_associated_files": exempt,
+                        "unverified_xml_files": unverified_xml,
+                        "inventory": output,
+                    },
+                )
+            )
     return findings
 
 
 @dataclass(frozen=True, slots=True)
 class RasterPlacement:
-    """One row of the pdfimages inventory: a raster placed on a page, with its effective DPI.
+    """One row of the pdfimages inventory: a raster placed on a page, with full metadata.
 
     Attributes:
         page: The page number.
@@ -558,6 +621,15 @@ class RasterPlacement:
         height_px: The height of the image, in pixels.
         x_dpi: The effective horizontal resolution.
         y_dpi: The effective vertical resolution.
+        color_space: The color space column (such as ``rgb``, ``cmyk``, ``gray``, ``-``).
+        components: Number of color components, or ``None``.
+        bpc: Bits per component, or ``None``.
+        encoding: The stream encoding (such as ``jpeg``, ``image``, ``jbig2``).
+        interpolated: Whether interpolation is enabled, or ``None``.
+        object_number: PDF object number, or ``None`` for inline images.
+        object_id: PDF generation number, or ``None`` for inline images.
+        size_bytes: Reported stream size in bytes, or ``None``.
+        ratio: Reported compression ratio string (such as ``5.8%`` or ``-``).
     """
 
     page: int
@@ -567,6 +639,15 @@ class RasterPlacement:
     height_px: int
     x_dpi: float
     y_dpi: float
+    color_space: str = "-"
+    components: int | None = None
+    bpc: int | None = None
+    encoding: str = "-"
+    interpolated: bool | None = None
+    object_number: int | None = None
+    object_id: int | None = None
+    size_bytes: int | None = None
+    ratio: str = "-"
 
     @property
     def dpi_unknown(self) -> bool:
@@ -578,6 +659,13 @@ class RasterPlacement:
         """The lower of the two resolutions."""
         return min(self.x_dpi, self.y_dpi)
 
+    @property
+    def aspect_distortion(self) -> float | None:
+        """Return ``max(x_dpi, y_dpi) / min(x_dpi, y_dpi)``, or ``None`` when DPI is unknown."""
+        if self.dpi_unknown:
+            return None
+        return max(self.x_dpi, self.y_dpi) / min(self.x_dpi, self.y_dpi)
+
     def to_report(self) -> dict[str, object]:
         """Return the placement as a report row."""
         return {
@@ -586,8 +674,17 @@ class RasterPlacement:
             "type": self.image_type,
             "width_px": self.width_px,
             "height_px": self.height_px,
+            "color_space": self.color_space,
+            "components": self.components,
+            "bpc": self.bpc,
+            "encoding": self.encoding,
+            "interpolated": self.interpolated,
+            "object": self.object_number,
+            "id": self.object_id,
             "x_dpi": self.x_dpi,
             "y_dpi": self.y_dpi,
+            "size_bytes": self.size_bytes,
+            "ratio": self.ratio,
         }
 
 
@@ -644,14 +741,25 @@ def parse_image_inventory(output: str, pages: int) -> list[RasterPlacement]:
     for line in inventory_rows(output, header, "pdfimages"):
         values = _inventory_values(line)
         try:
+            interp_raw = values[9].lower()
+            interpolated = True if interp_raw == "yes" else False if interp_raw == "no" else None
             placement = RasterPlacement(
                 page=int(values[0]),
                 number=int(values[1]),
                 image_type=values[2],
                 width_px=int(values[3]),
                 height_px=int(values[4]),
+                color_space=values[5],
+                components=parse_optional_int(values[6]),
+                bpc=parse_optional_int(values[7]),
+                encoding=values[8],
+                interpolated=interpolated,
+                object_number=parse_optional_int(values[10]),
+                object_id=parse_optional_int(values[11]),
                 x_dpi=float(values[12]),
                 y_dpi=float(values[13]),
+                size_bytes=parse_size_bytes(values[14]),
+                ratio=values[15],
             )
         except ValueError as error:
             raise PreparationError("pdfimages returned invalid image measurements") from error
@@ -669,60 +777,8 @@ def parse_image_inventory(output: str, pages: int) -> list[RasterPlacement]:
     return inventory
 
 
-def _image_resolution_finding(inventory: list[RasterPlacement], minimum_dpi: float) -> Finding:
-    """Compare the resolution of every raster placement with ``minimum_dpi``.
-
-    A placement without a usable resolution makes the finding incomplete, and
-    inconclusive when no other placement is below the minimum.
-
-    Args:
-        inventory: The raster placements.
-        minimum_dpi: The lowest resolution allowed on both axes.
-
-    Returns:
-        The finding.
-    """
-    unknown = [item for item in inventory if item.dpi_unknown]
-    low = [item for item in inventory if 0 < item.lowest_dpi < minimum_dpi]
-    if unknown and not low:
-        return Finding(
-            PdfRule.IMAGE_RESOLUTION,
-            "No usable DPI for raster placements on pages "
-            f"{', '.join(sorted({str(item.page) for item in unknown}))}; "
-            f"configured minimum: {minimum_dpi:g} DPI.",
-            severity="error",
-            status="inconclusive",
-            evidence_kind=EvidenceKind.DERIVED,
-            suggestion="Inspect the listed raster placements for usable DPI.",
-            incomplete=True,
-            details={"minimum_dpi": minimum_dpi, "unmeasured": _placement_reports(unknown)},
-        )
-    shown = "; ".join(
-        f"page {item.page} image {item.number}: {item.x_dpi} × {item.y_dpi} DPI"
-        for item in low[:_MAX_LOW_DPI_LISTED]
-    )
-    hidden = len(low) - _MAX_LOW_DPI_LISTED
-    return _policy_finding(
-        PdfRule.IMAGE_RESOLUTION,
-        f"Minimum {minimum_dpi:g} DPI on both axes; "
-        f"{len(inventory)} raster placements inspected. Below minimum: "
-        + (shown or "none")
-        + (f"; plus {hidden} more" if hidden > 0 else ""),
-        violated=bool(low),
-        details={
-            "minimum_dpi": minimum_dpi,
-            "below_minimum": _placement_reports(low),
-            "unmeasured": _placement_reports(unknown),
-            "inspected_placements": len(inventory),
-            "includes_masks": True,
-        },
-        # Placements without a usable DPI could also be below the minimum.
-        incomplete=bool(unknown),
-    )
-
-
 def _image_findings(output: str, context: _InspectionContext) -> list[Finding]:
-    """Report the raster placements and the configured image resolution policy.
+    """Report the raster placements and the configured image policies.
 
     Args:
         output: The image list of pdfimages.
@@ -745,14 +801,21 @@ def _image_findings(output: str, context: _InspectionContext) -> list[Finding]:
             details={
                 "images": _placement_reports(inventory),
                 "scope": (
-                    "Effective x/y PPI from pdfimages for each reported placement, "
-                    "including masks; vector artwork has no raster-DPI test."
+                    "Effective x/y PPI and stream metadata from pdfimages for each reported "
+                    "placement, including masks; vector artwork has no raster-DPI test."
                 ),
             },
         )
     ]
     if context.options.min_image_dpi is not None:
-        findings.append(_image_resolution_finding(inventory, context.options.min_image_dpi))
+        findings.append(
+            image_resolution_finding(
+                inventory,
+                context.options.min_image_dpi,
+                exclude_masks=context.options.exclude_image_masks,
+            )
+        )
+    findings.extend(extra_image_policy_findings(inventory, context.options))
     return findings
 
 
@@ -804,7 +867,13 @@ def _inspection_measurements(context: _InspectionContext) -> tuple[ToolMeasureme
             "fonts",
             font_inventory_argv(),
             PdfRule.FONTS_UNAVAILABLE,
-            (PdfRule.FONT_EMBEDDING, PdfRule.TYPE3_FONTS),
+            (
+                PdfRule.FONT_EMBEDDING,
+                PdfRule.TYPE3_FONTS,
+                PdfRule.UNICODE_MAPS,
+                PdfRule.FONT_SUBSETTING,
+                PdfRule.FONT_FAMILY_POLICY,
+            ),
             _font_findings,
         ),
         measurement("text", layout_text_argv(), PdfRule.TEXT_UNAVAILABLE, (), _text_findings),
@@ -819,7 +888,11 @@ def _inspection_measurements(context: _InspectionContext) -> tuple[ToolMeasureme
             "images",
             image_list_argv(),
             PdfRule.IMAGES_UNAVAILABLE,
-            (PdfRule.IMAGE_RESOLUTION,),
+            (
+                PdfRule.IMAGE_RESOLUTION,
+                PdfRule.IMAGE_ASPECT_DISTORTION,
+                PdfRule.IMAGE_ENCODING_POLICY,
+            ),
             _image_findings,
         ),
     )
@@ -901,7 +974,7 @@ async def inspect_pdf_inventory(
     context = _InspectionContext(pages, options, frozenset(configured))
     geometry, *inventories = await run_tool_measurements(tools, _inspection_measurements(context))
     return [
-        *_document_findings(pages, fields, max_pages),
+        *_document_findings(pages, fields, max_pages, options),
         *geometry,
         *_feature_findings(fields, options),
         *(finding for findings in inventories for finding in findings),

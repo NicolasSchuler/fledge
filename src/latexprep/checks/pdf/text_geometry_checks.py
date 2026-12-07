@@ -11,10 +11,11 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterator
 from dataclasses import dataclass
+from statistics import median
 from typing import NamedTuple
 
 from ...core.errors import PreparationError
-from ...core.findings import Finding
+from ...core.findings import Finding, Severity
 from ...core.measurement_findings import (
     MAX_SAMPLES,
     findings_or_unavailable,
@@ -24,8 +25,15 @@ from ...core.measurement_findings import (
 from ...core.options.pdf_check_options import PdfCheckOptions
 from ...core.rules.pdf_rule_names import PdfRule
 from .geometry import MAX_PAIR_CHECKS, contains, finite_number, intersection_area
-from .tool_output import PageFrames, page_frames, parse_tool_xml
-from .tools import PdfToolSession, ToolMeasurement, page_boxes_argv, text_geometry_argv
+from .paint_checks import effective_span_font_size
+from .tool_output import PageFrames, page_frames, parse_mupdf_trace, parse_tool_xml
+from .tools import (
+    PdfToolSession,
+    ToolMeasurement,
+    mupdf_trace_argv,
+    page_boxes_argv,
+    text_geometry_argv,
+)
 
 # Poppler reports a font size as a whole number of points even with -noroundcoord, so a
 # size is only known to within half a point.
@@ -54,6 +62,7 @@ class _TextBox:
     index: int
     box: tuple[float, float, float, float]
     size: float
+    text: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,7 +115,8 @@ def _text_pages(output: str, pages: int) -> list[_TextPage]:
             fonts[key] = size
         boxes = []
         for index, node in enumerate(page.findall("text"), 1):
-            if not "".join(node.itertext()).strip():
+            label_text = "".join(node.itertext()).strip()
+            if not label_text:
                 continue
             left, top = finite_number(node.get("left")), finite_number(node.get("top"))
             box_width, box_height = (
@@ -121,6 +131,7 @@ def _text_pages(output: str, pages: int) -> list[_TextPage]:
                     index,
                     (left, top, left + box_width, top + box_height),
                     fonts[node.attrib["font"]],
+                    label_text,
                 )
             )
         result.append(_TextPage(number, width, height, tuple(boxes)))
@@ -188,6 +199,51 @@ def _minimum_for_box(box: _TextBox, options: PdfCheckOptions) -> _BoxMinimum:
             selected.append(region.min_text_size_pt)
     minimum = max(selected) if selected else options.min_text_size_pt
     return _BoxMinimum(minimum, tuple(touched), partly_in_region)
+
+
+def exact_trace_font_sizes(trace_xml: str, pages: int) -> dict[int, tuple[float, ...]]:
+    """Extract exact float font sizes per page from ``mutool trace`` ``trm``/``transform``."""
+    trace = parse_mupdf_trace(trace_xml, pages)
+    sizes_by_page: dict[int, tuple[float, ...]] = {}
+    for page_num, page in trace.pages:
+        sizes: list[float] = []
+        for node in page.iter():
+            if node.tag in {"fill_text", "stroke_text"}:
+                for span in node.findall("span"):
+                    val = effective_span_font_size(node, span)
+                    if val is not None and val > 0:
+                        sizes.append(val)
+        sizes_by_page[page_num] = tuple(sizes)
+    return sizes_by_page
+
+
+def _refine_text_size_with_trace(
+    finding: Finding, layout: _TextLayout, exact_by_page: dict[int, tuple[float, ...]]
+) -> Finding:
+    """Resolve global ``PDF202`` rounding ambiguity using exact float sizes from MuPDF."""
+    minimum = layout.options.min_text_size_pt
+    if minimum is None or layout.options.text_size_regions or layout.unsupported:
+        return finding
+    violations: list[object] = []
+    measured = 0
+    for page_num, sizes in sorted(exact_by_page.items()):
+        for size in sizes:
+            measured += 1
+            if size < minimum:
+                violations.append({"page": page_num, "exact_size_pt": size, "minimum_pt": minimum})
+    if measured == 0:
+        return finding
+    return measurement_finding(
+        PdfRule.RENDERED_TEXT_SIZE,
+        "Compared exact MuPDF traced text sizes with configured minimum.",
+        violations[:MAX_SAMPLES],
+        incomplete=False,
+        details={
+            "measured_text_spans": measured,
+            "precision_pt": 0.0,
+            "scope": "Exact float font sizes from MuPDF trace spans.",
+        },
+    )
 
 
 def _text_size_finding(layout: _TextLayout) -> Finding:
@@ -356,6 +412,49 @@ def _overlap_finding(layout: _TextLayout, minimum_ratio: float) -> Finding:
     )
 
 
+def _stranded_headings_finding(layout: _TextLayout) -> Finding:
+    """Detect heading-sized text boxes isolated at the bottom of a page or column (``PDF231``)."""
+    all_sizes = [box.size for page in layout.measurable_pages() for box in page.boxes]
+    body_size = float(median(all_sizes)) if all_sizes else 0.0
+    violations: list[object] = []
+    for page in layout.measurable_pages():
+        if not page.boxes:
+            continue
+        bottom_threshold = page.height * 0.85
+        for box in page.boxes:
+            if box.box[1] < bottom_threshold:
+                continue
+            if box.size <= body_size + 0.5 or len(box.text) > 120:
+                continue
+            # Check whether any non-heading body text follows below in the same horizontal band.
+            has_following_body = any(
+                other.box[1] >= box.box[3] - 1.0
+                and other.size <= body_size + 0.5
+                and other.box[0] < box.box[2] + 40.0
+                and other.box[2] > box.box[0] - 40.0
+                for other in page.boxes
+                if other is not box
+            )
+            if not has_following_body:
+                violations.append(
+                    {
+                        "page": page.page,
+                        "text": box.text[:80],
+                        "bounds_pt": box.box,
+                        "reported_size_pt": box.size,
+                        "median_body_size_pt": body_size,
+                    }
+                )
+    return heuristic_finding(
+        PdfRule.STRANDED_HEADINGS,
+        "Checked Poppler text geometry for stranded headings near page or column bottoms.",
+        violations[:MAX_SAMPLES],
+        incomplete=bool(layout.unsupported) or not all_sizes,
+        total_violations=len(violations),
+        details={"median_body_size_pt": body_size, "scope": _LAYOUT_SCOPE},
+    )
+
+
 def _layout_findings(
     pages: list[_TextPage], frames: PageFrames, options: PdfCheckOptions
 ) -> list[Finding]:
@@ -387,7 +486,16 @@ def _layout_findings(
         result.append(_printable_bounds_finding(layout))
     if options.overlap_min_area_ratio is not None:
         result.append(_overlap_finding(layout, options.overlap_min_area_ratio))
+    if options.check_stranded_headings:
+        result.append(_stranded_headings_finding(layout))
     return result
+
+
+_TEXT_GEOMETRY_UNAVAILABLE_SEVERITIES: dict[str, Severity] = {
+    PdfRule.PRINTABLE_TEXT_BOUNDS: "warning",
+    PdfRule.TEXT_OVERLAP: "warning",
+    PdfRule.STRANDED_HEADINGS: "warning",
+}
 
 
 async def measure_text_geometry(
@@ -410,11 +518,55 @@ async def measure_text_geometry(
         frames = await session.measure(
             "page-boxes", page_boxes_argv(pages), lambda result: page_frames(result.stdout, pages)
         )
-        return await ToolMeasurement(
+        text_pages_holder: list[list[_TextPage]] = []
+
+        def evaluate(result) -> list[Finding]:
+            parsed = _text_pages(result.stdout, pages)
+            text_pages_holder.append(parsed)
+            return _layout_findings(parsed, frames, options)
+
+        findings = await ToolMeasurement(
             "text-geometry",
             text_geometry_argv(),
             tuple(rules),
-            lambda result: _layout_findings(_text_pages(result.stdout, pages), frames, options),
+            evaluate,
+            severities=_TEXT_GEOMETRY_UNAVAILABLE_SEVERITIES,
         ).run(session)
+        # Refine integer rounding uncertainty for global min_text_size_pt when mutool is available.
+        if (
+            options.min_text_size_pt is not None
+            and not options.text_size_regions
+            and text_pages_holder
+            and any(
+                item.rule == PdfRule.RENDERED_TEXT_SIZE and item.status == "inconclusive"
+                for item in findings
+            )
+        ):
+            try:
+                exact = await session.measure(
+                    "trace",
+                    mupdf_trace_argv(pages),
+                    lambda res: exact_trace_font_sizes(res.stdout, pages),
+                )
+            except (PreparationError, OSError):
+                exact = None
+            if exact:
+                unsupported = set(frames.unsupported_pages)
+                for page, size in zip(text_pages_holder[0], frames.sizes, strict=True):
+                    if (
+                        abs(page.width - size[0]) > _FRAME_SIZE_TOLERANCE_PT
+                        or abs(page.height - size[1]) > _FRAME_SIZE_TOLERANCE_PT
+                    ):
+                        unsupported.add(page.page)
+                layout = _TextLayout(tuple(text_pages_holder[0]), frozenset(unsupported), options)
+                findings = [
+                    _refine_text_size_with_trace(item, layout, exact)
+                    if item.rule == PdfRule.RENDERED_TEXT_SIZE and item.status == "inconclusive"
+                    else item
+                    for item in findings
+                ]
+        return findings
 
-    return await findings_or_unavailable(rules, measure)
+    return await findings_or_unavailable(
+        rules, measure, severities=_TEXT_GEOMETRY_UNAVAILABLE_SEVERITIES
+    )

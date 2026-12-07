@@ -356,8 +356,10 @@ def effective_stroke_widths(drawing: Drawing) -> list[float]:
     width = finite_number(node.get("linewidth"))
     matrix = Matrix.of_node(node)
     determinant = abs(matrix.determinant)
-    if width <= 0 or determinant == 0 or not math.isfinite(determinant):
+    if width < 0 or determinant == 0 or not math.isfinite(determinant):
         return []
+    if width == 0:
+        return [0.0]
     path = path_segments(node)
     if not path.straight:
         scale_x, scale_y = math.hypot(matrix.a, matrix.b), math.hypot(matrix.c, matrix.d)

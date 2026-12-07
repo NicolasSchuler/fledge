@@ -266,7 +266,7 @@ class DrawingMeasurementTests(unittest.TestCase):
         (squeezed,) = self.drawings(stroke(matrix="2 0 0 .5 0 0", width=0.5))
         self.assertEqual(effective_stroke_widths(squeezed), [0.25])
         (hairline,) = self.drawings(stroke(width=0))
-        self.assertEqual(effective_stroke_widths(hairline), [])
+        self.assertEqual(effective_stroke_widths(hairline), [0.0])
         (singular,) = self.drawings(stroke(matrix="1 0 0 0 0 0"))
         self.assertEqual(effective_stroke_widths(singular), [])
 
@@ -548,11 +548,18 @@ class PdfArtworkTests(unittest.IsolatedAsyncioTestCase):
             bad.message,
             "Drawings outside the allowed drawing regions: 1; the first is an image on page 1.",
         )
+        # Cubic Bezier curves now compute exact analytic bounds: (10,10)-(20,-10)-(30,40)-(50,50)
+        # dips well below y=10, outside allowed region top=10.
         curve = (
             '<fill_path transform="1 0 0 1 0 0"><moveto x="10" y="10"/>'
-            '<curveto x1="20" y1="5" x2="30" y2="40" x3="50" y3="50"/></fill_path>'
+            '<curveto x1="20" y1="-10" x2="30" y2="40" x3="50" y3="50"/></fill_path>'
         )
-        await self.status(options, "inconclusive", trace=trace(curve))
+        await self.status(options, "failed", trace=trace(curve))
+        inside_curve = (
+            '<fill_path transform="1 0 0 1 0 0"><moveto x="20" y="20"/>'
+            '<curveto x1="30" y1="25" x2="40" y2="40" x3="50" y3="50"/></fill_path>'
+        )
+        await self.status(options, "passed", trace=trace(inside_curve))
         await self.status(options, "inconclusive", missing="mutool")
 
     async def test_clipping_tracks_rectangles_and_restores_nested_clip_state(self) -> None:
@@ -585,6 +592,12 @@ class PdfArtworkTests(unittest.IsolatedAsyncioTestCase):
         await self.status(options, "inconclusive", trace=trace())
         await self.status(options, "inconclusive", trace=trace(image() + "<future_paint/>"))
         await self.status(options, "inconclusive", trace=trace("<group>" + image() + "</group>"))
+        # Explicit opaque normal groups (emitted by modern PDFs) do not poison composition.
+        await self.status(
+            options,
+            "passed",
+            trace=trace('<group alpha="1" blendmode="Normal">' + image() + "</group>"),
+        )
         await self.status(options, "inconclusive", missing="mutool")
 
     async def test_category_dpi_measures_rotation_shear_both_axes_and_repeated_placements(
@@ -667,7 +680,7 @@ class PdfArtworkTests(unittest.IsolatedAsyncioTestCase):
             "Strokes thinner than 0.4 pt after placement: 1; the thinnest is 0.25 pt on page 1.",
         )
         await self.status(options, "passed", trace=trace(stroke(matrix="0 2 -2 0 0 0", width=0.2)))
-        await self.status(options, "inconclusive", trace=trace(stroke(width=0)))
+        await self.status(options, "failed", trace=trace(stroke(width=0)))
         curve = (
             '<stroke_path linewidth="1" transform="2 0 0 .5 0 0">'
             '<curveto x1="0" y1="0" x2="10" y2="0" x3="20" y3="20"/></stroke_path>'

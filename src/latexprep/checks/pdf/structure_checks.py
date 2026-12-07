@@ -26,7 +26,7 @@ from ...core.resource_budget import ResourceBudget
 from ...core.rules.pdf_rule_names import PdfRule
 from ...runtime.command_runner import CommandRunner
 from ._structure_tree import MAX_STRUCTURE_ITEMS, StructureElement, StructureTree
-from .qpdf_graph import QpdfObjectGraph, is_object_reference
+from .qpdf_graph import QpdfObjectGraph, is_object_reference, normalize_dest_key
 from .tool_output import split_text_pages
 from .tools import (
     SharedPdfSession,
@@ -382,7 +382,7 @@ def _link_tag_associations(tree: StructureTree) -> dict[str, list[_LinkOwner]]:
 
 
 def _destination_problem(tree: StructureTree, raw: object) -> _Problem | None:
-    """Find what is wrong with a link destination.
+    """Find what is wrong with a link destination, resolving catalog named destinations.
 
     Args:
         tree: The structure tree, whose pages a local destination must name.
@@ -394,6 +394,18 @@ def _destination_problem(tree: StructureTree, raw: object) -> _Problem | None:
     destination = tree.objects.resolve(raw)
     if destination is None or destination == [] or destination in ("u:", "b:", "/"):
         return _Problem("link destination is empty")
+    if isinstance(destination, str):
+        if not tree.objects.has_destination_table():
+            return _Problem(
+                "named or unsupported link destination is not resolved", unresolved=True
+            )
+        named = tree.objects.named_destinations()
+        key = normalize_dest_key(destination)
+        if key not in named:
+            return _Problem(f"named link destination {key!r} is missing from catalog")
+        destination = named[key]
+        if isinstance(destination, dict) and "/D" in destination:
+            destination = tree.objects.resolve(destination["/D"])
     if not isinstance(destination, list):
         return _Problem("named or unsupported link destination is not resolved", unresolved=True)
     first = destination[0] if destination else None

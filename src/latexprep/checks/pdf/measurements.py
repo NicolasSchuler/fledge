@@ -20,6 +20,7 @@ from ...core.finding_text import plural
 from ...core.findings import Finding
 from ...core.measurement_findings import measurement_finding, unavailable_finding
 from ...core.options.pdf_check_options import (
+    INK_COVERAGE_RULES,
     MAX_FIGURE_INPUTS,
     OBJECT_STRUCTURE_RULES,
     PAINT_TRACE_RULES,
@@ -31,6 +32,9 @@ from ...core.options.pdf_check_options import (
 from ...core.resource_budget import ResourceBudget
 from ...core.rules.pdf_rule_names import PdfRule
 from ...runtime.command_runner import CommandResult, CommandRunner
+from ._object_policies import measure_structural_integrity
+from ._print_and_conformance import measure_ink_coverage, measure_verapdf_conformance
+from ._rendered_margin_checks import measure_rendered_margin_bleed
 from .inventory import evaluate_font_policy
 from .object_checks import measure_object_policies
 from .paint_checks import measure_paint_trace
@@ -55,7 +59,10 @@ _MeasureFamily = Callable[
 _MEASUREMENT_FAMILIES: tuple[tuple[Collection[str], _MeasureFamily], ...] = (
     (TEXT_GEOMETRY_RULES, measure_text_geometry),
     ((PdfRule.SPARSE_PAGES,), measure_sparse_pages),
-    (OBJECT_STRUCTURE_RULES, measure_object_policies),
+    ((PdfRule.RENDERED_MARGIN_BLEED,), measure_rendered_margin_bleed),
+    ((PdfRule.STRUCTURAL_INTEGRITY,), measure_structural_integrity),
+    ((PdfRule.VERAPDF_CONFORMANCE,), measure_verapdf_conformance),
+    (INK_COVERAGE_RULES, measure_ink_coverage),
     (PAINT_TRACE_RULES, measure_paint_trace),
 )
 
@@ -97,7 +104,18 @@ async def extract_pdf_evidence(
         return result.stdout
 
     text = await preflight.session.measure("text", layout_text_argv(), extract)
-    return text, preflight.fields
+    fields = dict(preflight.fields)
+    # Include XMP metadata so PRV002 catches leaks in PDF XMP packets as well; record an
+    # explicit incomplete marker if extraction fails instead of silently pretending XMP is clean.
+    try:
+        from ._object_policies import pdfinfo_meta_argv
+
+        xmp = await preflight.session.measure("xmp", pdfinfo_meta_argv(), lambda res: res.stdout)
+        if xmp and xmp.strip():
+            fields["XMP"] = xmp
+    except (PreparationError, OSError):
+        fields["__fledge_xmp_unavailable__"] = "PDF XMP metadata could not be extracted."
+    return text, fields
 
 
 def _required_metadata_finding(fields: dict[str, str], options: PdfCheckOptions) -> Finding:
@@ -269,6 +287,12 @@ async def measure_pdf_policies(
     for family_rules, measure in _MEASUREMENT_FAMILIES:
         if selected := tuple(rule for rule in configured if rule in family_rules):
             result.extend(await measure(tools, pages, options, selected))
+    if selected_obj := tuple(rule for rule in configured if rule in OBJECT_STRUCTURE_RULES):
+        result.extend(
+            await measure_object_policies(
+                tools, pages, options, selected_obj, info_fields=preflight.fields
+            )
+        )
     return result
 
 

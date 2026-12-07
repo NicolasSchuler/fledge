@@ -398,6 +398,15 @@ class PdfStructureTests(unittest.IsolatedAsyncioTestCase):
             object_value(document, 10)["/A"] = {"/S": "/GoTo", "/D": destination}
             with self.subTest(destination=destination):
                 self.assertEqual((await self.check(options, document))[0].status, status)
+        # When catalog declares /Names /Dests, named GoTo targets resolve decisively.
+        resolved_doc = structured_pdf_objects()
+        object_value(resolved_doc, 1)["/Names"] = {
+            "/Dests": {"/Names": ["u:section.1", ["3 0 R", "/Fit"]]}
+        }
+        object_value(resolved_doc, 10)["/A"] = {"/S": "/GoTo", "/D": "u:section.1"}
+        self.assertEqual((await self.check(options, resolved_doc))[0].status, "passed")
+        object_value(resolved_doc, 10)["/A"] = {"/S": "/GoTo", "/D": "u:missing.dest"}
+        self.assertEqual((await self.check(options, resolved_doc))[0].status, "failed")
 
     async def test_figure_alt_presence_and_unreadable_strings(self) -> None:
         options = StructureOptions(require_figure_alt=True)

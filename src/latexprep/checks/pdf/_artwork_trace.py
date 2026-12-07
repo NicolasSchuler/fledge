@@ -33,7 +33,18 @@ TEXT_OPERATIONS: Final = frozenset({"fill_text", "stroke_text"})
 EXTENT_OPERATIONS: Final = frozenset({"fill_image", "fill_image_mask", "fill_path", "stroke_path"})
 # Elements that carry no painting of their own and never make a page uncertain.
 _PASSIVE_ELEMENTS: Final = frozenset(
-    {"moveto", "lineto", "curveto", "closepath", "span", "g", "layer", "structure", "metatext"}
+    {
+        "moveto",
+        "lineto",
+        "curveto",
+        "closepath",
+        "span",
+        "g",
+        "layer",
+        "structure",
+        "metatext",
+        "set_default_colorspaces",
+    }
 )
 # Elements that nest or mask painting in ways the extents here cannot follow.
 _UNCERTAIN_ELEMENTS: Final = frozenset({"group", "tile", "clip_mask"})
@@ -227,13 +238,57 @@ def path_segments(node: ET.Element) -> PathSegments:
     return PathSegments(result, bool(result))
 
 
+def _cubic_extrema(p0: float, p1: float, p2: float, p3: float) -> tuple[float, float]:
+    """Return exact ``(min, max)`` of a 1D cubic Bezier curve over ``t in [0, 1]``."""
+    values = [p0, p3]
+    a = -p0 + 3 * p1 - 3 * p2 + p3
+    b = 2 * (p0 - 2 * p1 + p2)
+    c = p1 - p0
+    roots: list[float] = []
+    if abs(a) < 1e-12:
+        if abs(b) > 1e-12:
+            roots.append(-c / b)
+    else:
+        disc = b * b - 4 * a * c
+        if disc >= 0:
+            root = math.sqrt(disc)
+            roots.extend(((-b + root) / (2 * a), (-b - root) / (2 * a)))
+    for t in roots:
+        if 0.0 < t < 1.0:
+            mt = 1.0 - t
+            values.append(mt**3 * p0 + 3 * mt**2 * t * p1 + 3 * mt * t**2 * p2 + t**3 * p3)
+    return min(values), max(values)
+
+
 def _path_box(node: ET.Element) -> Box | None:
-    """Return the transformed extent of a straight path, or ``None`` for any other path."""
-    path = path_segments(node)
-    if not path.straight:
-        return None
+    """Return the transformed extent of a straight or cubic Bezier path, else ``None``."""
     matrix = Matrix.of_node(node)
-    return Box.around([matrix.apply(point) for segment in path.segments for point in segment])
+    points: list[Point] = []
+    start: Point | None = None
+    previous: Point | None = None
+    for child in node:
+        if child.tag in {"moveto", "lineto"}:
+            current = Point(finite_number(child.get("x")), finite_number(child.get("y")))
+            if child.tag == "moveto":
+                start = current
+            elif previous is None:
+                return None
+            points.append(matrix.apply(current))
+            previous = current
+        elif child.tag == "curveto" and previous is not None:
+            p0 = matrix.apply(previous)
+            p1 = matrix.apply(Point(finite_number(child.get("x1")), finite_number(child.get("y1"))))
+            p2 = matrix.apply(Point(finite_number(child.get("x2")), finite_number(child.get("y2"))))
+            p3 = matrix.apply(Point(finite_number(child.get("x3")), finite_number(child.get("y3"))))
+            min_x, max_x = _cubic_extrema(p0.x, p1.x, p2.x, p3.x)
+            min_y, max_y = _cubic_extrema(p0.y, p1.y, p2.y, p3.y)
+            points.extend((Point(min_x, min_y), Point(max_x, max_y)))
+            previous = Point(finite_number(child.get("x3")), finite_number(child.get("y3")))
+        elif child.tag == "closepath" and previous is not None and start is not None:
+            previous = start
+        else:
+            return None
+    return Box.around(points) if len(points) >= 2 else None
 
 
 def _rectangle(node: ET.Element) -> Box | None:
@@ -354,7 +409,13 @@ def _parse_page(number: int, page: ET.Element) -> tuple[list[Drawing], Box, bool
         if node is page:
             continue
         if node.tag in _UNCERTAIN_ELEMENTS:
-            uncertain = True
+            if not (
+                node.tag == "group"
+                and node.get("alpha") is not None
+                and finite_number(node.get("alpha")) == 1.0
+                and node.get("blendmode") in {None, "Normal"}
+            ):
+                uncertain = True
         elif node.tag.startswith("clip_"):
             clip = _rectangle(node) if node.tag == "clip_path" else None
             parent = clips[-1]

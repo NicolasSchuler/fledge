@@ -100,6 +100,7 @@ class QpdfObjectGraph:
     objects: dict[str, object]
     pages: list[object]
     root: dict[str, object]
+    _named_dests: dict[str, object] | None
 
     def __init__(self, output: str, pages: int) -> None:
         document = parse_qpdf_json_v2(
@@ -107,6 +108,7 @@ class QpdfObjectGraph:
         )
         self.objects = document.objects
         self.pages = document.pages
+        self._named_dests = None
         if len(self.objects) > MAX_PARSED_NODES:
             raise PreparationError(
                 f"The PDF has {len(self.objects):,} objects; object-level checks support at most "
@@ -208,3 +210,161 @@ class QpdfObjectGraph:
             if len(pending) > MAX_PARSED_NODES:
                 raise PreparationError("qpdf object graph exceeds the bounded traversal limit")
         return result
+
+    def page_reference_set(self) -> set[str]:
+        """Return the set of page object references from ``self.pages``."""
+        refs: set[str] = set()
+        for page in self.pages:
+            if isinstance(page, dict) and isinstance(ref := page.get("object"), str):
+                refs.add(ref)
+        return refs
+
+    def has_destination_table(self) -> bool:
+        """Return whether the catalog declares ``/Names /Dests`` or legacy ``/Dests``."""
+        if "/Dests" in self.root:
+            return True
+        names = self.resolve(self.root.get("/Names"))
+        return isinstance(names, dict) and "/Dests" in names
+
+    def named_destinations(self) -> dict[str, object]:
+        """Collect named destinations from ``/Root /Names /Dests`` and legacy ``/Root /Dests``."""
+        if self._named_dests is not None:
+            return self._named_dests
+        dests: dict[str, object] = {}
+        legacy = self.resolve(self.root.get("/Dests"))
+        if isinstance(legacy, dict):
+            for key, value in legacy.items():
+                dests[normalize_dest_key(key)] = self.resolve(value)
+        names = self.resolve(self.root.get("/Names"))
+        if isinstance(names, dict) and "/Dests" in names:
+            self._walk_name_tree(names["/Dests"], dests)
+        self._named_dests = dests
+        return dests
+
+    def _walk_name_tree(self, root_node: object, out: dict[str, object]) -> None:
+        """Walk a PDF name tree (``/Kids`` and ``/Names``) with bounded traversal."""
+        pending: list[tuple[object, int]] = [(root_node, 0)]
+        seen: set[str] = set()
+        visited = 0
+        while pending:
+            raw, depth = pending.pop()
+            visited += 1
+            if visited > MAX_PARSED_NODES or depth > MAX_PDF_NESTING_LEVELS:
+                raise PreparationError("qpdf name tree exceeds the bounded traversal limit")
+            if is_object_reference(raw):
+                if raw in seen:
+                    continue
+                seen.add(raw)
+            node = self.resolve(raw)
+            if not isinstance(node, dict):
+                continue
+            pairs = self.resolve(node.get("/Names"))
+            if isinstance(pairs, list):
+                for idx in range(0, len(pairs) - 1, 2):
+                    key = pairs[idx]
+                    if isinstance(key, str):
+                        out[normalize_dest_key(key)] = self.resolve(pairs[idx + 1])
+            kids = self.resolve(node.get("/Kids"))
+            if isinstance(kids, list):
+                pending.extend((kid, depth + 1) for kid in kids)
+
+    def _record_action(
+        self, raw: object, found: list[dict[str, object]], seen_ids: set[int]
+    ) -> None:
+        """Record action dictionaries (and nested arrays / ``/Next`` chains) iteratively."""
+        pending: list[object] = [raw]
+        steps = 0
+        while pending:
+            steps += 1
+            if steps > MAX_PARSED_NODES:
+                raise PreparationError("PDF action graph exceeds the bounded traversal limit")
+            resolved = self.resolve(pending.pop())
+            if isinstance(resolved, list):
+                if id(resolved) in seen_ids:
+                    continue
+                seen_ids.add(id(resolved))
+                pending.extend(reversed(resolved))
+            elif isinstance(resolved, dict) and id(resolved) not in seen_ids:
+                seen_ids.add(id(resolved))
+                found.append(resolved)
+                if "/Next" in resolved:
+                    pending.append(resolved["/Next"])
+
+    def _name_tree_values(self, tree_root: object) -> list[object]:
+        """Collect all resolved values stored in a catalog ``/Names`` sub-tree."""
+        values: list[object] = []
+        seen: set[int] = set()
+        pending: list[tuple[object, int]] = [(tree_root, 0)]
+        while pending:
+            raw, depth = pending.pop()
+            if depth > MAX_PDF_NESTING_LEVELS:
+                continue
+            node = self.resolve(raw)
+            if not isinstance(node, dict) or id(node) in seen:
+                continue
+            seen.add(id(node))
+            pairs = self.resolve(node.get("/Names"))
+            if isinstance(pairs, list):
+                values.extend(pairs[idx + 1] for idx in range(0, len(pairs) - 1, 2))
+            kids = self.resolve(node.get("/Kids"))
+            if isinstance(kids, list):
+                pending.extend((kid, depth + 1) for kid in kids)
+        return values
+
+    def action_dictionaries(self) -> list[dict[str, object]]:
+        """Collect reachable dictionaries that are PDF action dictionaries.
+
+        A dictionary counts as an action dictionary when it declares ``/Type /Action``,
+        is stored under an action entry (``/A``, ``/OpenAction``, ``/Next``, or any value
+        inside an ``/AA`` additional-actions dictionary), or sits in the catalog
+        ``/Names /JavaScript`` name tree.
+        """
+        found: list[dict[str, object]] = []
+        seen_ids: set[int] = set()
+        names = self.resolve(self.root.get("/Names"))
+        if isinstance(names, dict) and "/JavaScript" in names:
+            for entry in self._name_tree_values(names["/JavaScript"]):
+                self._record_action(entry, found, seen_ids)
+        for node in self.reachable_dictionaries():
+            if node.get("/Type") == "/Action":
+                self._record_action(node, found, seen_ids)
+            for key in ("/A", "/OpenAction", "/Next"):
+                if key in node:
+                    self._record_action(node[key], found, seen_ids)
+            aa = self.resolve(node.get("/AA")) if "/AA" in node else None
+            if isinstance(aa, dict):
+                for entry in aa.values():
+                    self._record_action(entry, found, seen_ids)
+        return found
+
+    def font_figure_sources(self) -> dict[str, str]:
+        """Map indirect font object refs inside Form XObjects to ``/PTEX.FileName``."""
+        mapping: dict[str, str] = {}
+        for node in self.reachable_dictionaries():
+            if node.get("/Subtype") != "/Form":
+                continue
+            raw_file = self.resolve(node.get("/PTEX.FileName"))
+            if not isinstance(raw_file, str) or not raw_file.startswith("u:"):
+                continue
+            source_name = raw_file[2:].strip()
+            if not source_name:
+                continue
+            resources = self.resolve(node.get("/Resources"))
+            if not isinstance(resources, dict):
+                continue
+            fonts = self.resolve(resources.get("/Font"))
+            if not isinstance(fonts, dict):
+                continue
+            for ref in fonts.values():
+                if is_object_reference(ref):
+                    mapping.setdefault(ref, source_name)
+        return mapping
+
+
+def normalize_dest_key(raw: str) -> str:
+    """Normalize a qpdf JSON string/name destination key to a plain string."""
+    if raw.startswith(("u:", "b:")):
+        return raw[2:]
+    if raw.startswith("/"):
+        return raw[1:]
+    return raw

@@ -648,7 +648,8 @@ class PdfDetailTests(unittest.IsolatedAsyncioTestCase):
         await self.assert_status(options, "passed")
         failure = await self.assert_status(options, "failed", trace=trace_xml(width="0.2"))
         self.assertEqual(_detail_list(failure, "violations")[0]["effective_width_pt"], 0.4)
-        await self.assert_status(options, "inconclusive", trace=trace_xml(width="0"))
+        hairline = await self.assert_status(options, "failed", trace=trace_xml(width="0"))
+        self.assertTrue(_detail_list(hairline, "violations")[0]["hairline"])
         await self.assert_status(options, "inconclusive", trace=trace_xml(transform="2 0 0 1 0 0"))
         await self.assert_status(options, "inconclusive", missing="mutool")
 
@@ -831,6 +832,287 @@ class PdfDetailTests(unittest.IsolatedAsyncioTestCase):
         text, fields = await extract_pdf_evidence(self.pdf, self.work(), runner)
         self.assertIn("Body text", text)
         self.assertEqual(fields["Title"], "Paper")
+
+    async def test_extended_qpdf_object_policies(self) -> None:
+        from latexprep.checks.pdf.qpdf_graph import QpdfObjectGraph
+        from latexprep.runtime.command_runner import CommandResult
+
+        # Clean PDF passes PDF217-PDF224.
+        clean_objects = json.dumps(
+            {
+                "version": 2,
+                "pages": [{"object": "3 0 R"}],
+                "qpdf": [
+                    {"jsonversion": 2},
+                    {
+                        "trailer": {"value": {"/Root": "1 0 R"}},
+                        "obj:1 0 R": {
+                            "value": {
+                                "/Type": "/Catalog",
+                                "/Pages": "2 0 R",
+                                "/ViewerPreferences": {"/DisplayDocTitle": True},
+                                "/Names": {"/Dests": {"/Names": ["u:sec1", ["3 0 R", "/Fit"]]}},
+                            }
+                        },
+                        "obj:2 0 R": {"value": {"/Type": "/Pages", "/Kids": ["3 0 R"]}},
+                        "obj:3 0 R": {
+                            "value": {
+                                "/Type": "/Page",
+                                "/Annots": ["4 0 R"],
+                                # Opaque group + StructElem must not fire PDF211/PDF218.
+                                "/Group": {"/S": "/Transparency"},
+                            }
+                        },
+                        "obj:4 0 R": {
+                            "value": {
+                                "/Type": "/Annot",
+                                "/Subtype": "/Link",
+                                "/Border": [0, 0, 0],
+                                "/A": {"/S": "/GoTo", "/D": "u:sec1"},
+                            }
+                        },
+                    },
+                ],
+            }
+        )
+        xmp_ok = (
+            '<x:xmpmeta xmlns:x="adobe:ns:meta/">'
+            '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" '
+            'xmlns:dc="http://purl.org/dc/elements/1.1/">'
+            "<rdf:Description>"
+            "<dc:title><rdf:Alt><rdf:li>Paper</rdf:li></rdf:Alt></dc:title>"
+            "<dc:creator><rdf:Seq><rdf:li>Ada Lovelace</rdf:li></rdf:Seq></dc:creator>"
+            "</rdf:Description></rdf:RDF></x:xmpmeta>"
+        )
+
+        class ObjectPolicyRunner(DetailRunner):
+            def __init__(self, *, objects: str, xmp: str = xmp_ok, check_rc: int = 0) -> None:
+                super().__init__(objects=objects)
+                self._xmp = xmp
+                self._check_rc = check_rc
+
+            async def run(self, argv, cwd, workspace, **kwargs):
+                if argv[0] == "qpdf" and "--check" in argv:
+                    return CommandResult(
+                        self._check_rc,
+                        "",
+                        "WARNING: repaired xref" if self._check_rc else "",
+                        resolved_command=argv,
+                    )
+                if argv[0] == "pdfinfo" and "-meta" in argv:
+                    return CommandResult(0, self._xmp, "", resolved_command=argv)
+                return await super().run(argv, cwd, workspace, **kwargs)
+
+        options = PdfCheckOptions(
+            forbid_bookmarks=True,
+            forbid_transparency=True,
+            forbid_optional_content=True,
+            forbid_signatures=True,
+            check_link_destinations=True,
+            forbid_link_borders=True,
+            check_pdf_structure_integrity=True,
+            require_display_doc_title=True,
+            require_xmp_info_sync=True,
+            forbidden_action_types=("Transparency",),
+        )
+        passed = {
+            item.code: item
+            for item in await self.check(options, ObjectPolicyRunner(objects=clean_objects))
+        }
+        for code in (
+            "PDF211",
+            "PDF217",
+            "PDF218",
+            "PDF219",
+            "PDF220",
+            "PDF221",
+            "PDF222",
+            "PDF223",
+            "PDF224",
+        ):
+            self.assertEqual(passed[code].status, "passed", (code, passed[code]))
+
+        # Failing PDF triggers every single one of PDF217-PDF224 + font figure attribution.
+        bad_objects = json.dumps(
+            {
+                "version": 2,
+                "pages": [{"object": "3 0 R"}],
+                "qpdf": [
+                    {"jsonversion": 2},
+                    {
+                        "trailer": {"value": {"/Root": "1 0 R"}},
+                        "obj:1 0 R": {
+                            "value": {
+                                "/Type": "/Catalog",
+                                "/Pages": "2 0 R",
+                                "/Outlines": {"/First": "9 0 R", "/Count": 1},
+                                "/OCProperties": {"/OCGs": [{"/Name": "u:DraftLayer"}]},
+                                "/Perms": {"/DocMDP": "8 0 R"},
+                                "/ViewerPreferences": {"/DisplayDocTitle": False},
+                            }
+                        },
+                        "obj:2 0 R": {"value": {"/Type": "/Pages", "/Kids": ["3 0 R"]}},
+                        "obj:3 0 R": {
+                            "value": {
+                                "/Type": "/Page",
+                                "/Annots": ["4 0 R", "5 0 R"],
+                                "/Resources": {
+                                    "/ExtGState": {"/GS1": {"/ca": 0.5, "/BM": "/Multiply"}},
+                                    "/XObject": {"/Fm1": "6 0 R"},
+                                },
+                            }
+                        },
+                        "obj:4 0 R": {
+                            "value": {
+                                "/Type": "/Annot",
+                                "/Subtype": "/Link",
+                                "/A": {"/S": "/GoTo", "/D": "u:missing"},
+                            }
+                        },
+                        "obj:5 0 R": {
+                            "value": {
+                                "/Type": "/Annot",
+                                "/Subtype": "/Link",
+                                "/Border": [0, 0, 1],
+                                "/A": {"/S": "/URI", "/URI": "u:http://localhost:8000/test"},
+                            }
+                        },
+                        "obj:6 0 R": {
+                            "value": {
+                                "/Subtype": "/Form",
+                                "/PTEX.FileName": "u:./figs/plot.pdf",
+                                "/Resources": {"/Font": {"/F1": "7 0 R"}},
+                            }
+                        },
+                        "obj:7 0 R": {"value": {"/Type": "/Font", "/BaseFont": "/Helvetica"}},
+                        "obj:8 0 R": {"value": {"/Type": "/Sig"}},
+                        "obj:9 0 R": {"value": {"/Title": "u:Intro"}},
+                    },
+                ],
+            }
+        )
+        failed = {
+            item.code: item
+            for item in await self.check(
+                options,
+                ObjectPolicyRunner(objects=bad_objects, xmp="<xmp/>", check_rc=3),
+            )
+        }
+        for code in (
+            "PDF217",
+            "PDF218",
+            "PDF219",
+            "PDF220",
+            "PDF221",
+            "PDF222",
+            "PDF223",
+            "PDF224",
+        ):
+            self.assertEqual(failed[code].status, "failed", (code, failed[code]))
+        # Verify PTEX.FileName figure font attribution maps 7 0 R -> ./figs/plot.pdf.
+        graph = QpdfObjectGraph(bad_objects, 1)
+        self.assertEqual(graph.font_figure_sources(), {"7 0 R": "./figs/plot.pdf"})
+
+    async def test_rendered_margin_bleed_and_invisible_text(self) -> None:
+        # Clean margin render (white everywhere) passes PDF225; black pixel in margin fails PDF225.
+        w, h = 306, 396  # 612x792 pt at 36 dpi
+        white_pgm = f"P5\n{w} {h}\n255\n".encode() + bytes([255] * (w * h))
+        bleed_pixels = bytearray([255] * (w * h))
+        # Put ink in left margin (x=2, y=100) outside 36pt (18px) left margin.
+        bleed_pixels[100 * w + 2] = 0
+        bleed_pgm = f"P5\n{w} {h}\n255\n".encode() + bytes(bleed_pixels)
+        # Put ink ONLY in top header band (y=3, inside 20pt=10px exempt band).
+        header_pixels = bytearray([255] * (w * h))
+        header_pixels[3 * w + 100] = 0
+        header_pgm = f"P5\n{w} {h}\n255\n".encode() + bytes(header_pixels)
+
+        margin_opts = PdfCheckOptions(
+            rendered_printable_margins_pt=(36, 36, 36, 36),
+            rendered_margin_exempt_bands_pt=(20, 20),
+            raster_dpi=36,
+        )
+        good_margin = await self.assert_status(margin_opts, "passed", raster=white_pgm)
+        self.assertEqual(good_margin.code, "PDF225")
+        exempt_margin = await self.assert_status(margin_opts, "passed", raster=header_pgm)
+        self.assertEqual(exempt_margin.status, "passed")
+        bad_margin = await self.assert_status(margin_opts, "failed", raster=bleed_pgm)
+        self.assertEqual(_detail_list(bad_margin, "violations")[0]["bleed_edges"], ["left"])
+
+        # PDF226 invisible text: clean trace passes; ignore_text + alpha=0 + micro-font fails.
+        invis_opts = PdfCheckOptions(detect_invisible_text=True, min_visible_font_size_pt=2.0)
+        good_invis = await self.assert_status(invis_opts, "passed")
+        self.assertEqual(good_invis.code, "PDF226")
+        bad_trace = (
+            '<document filename="document.pdf"><page number="1" mediabox="0 0 612 792">'
+            '<group alpha="1" blendmode="Normal">'
+            "<ignore_text/>"
+            '<fill_text colorspace="DeviceGray" color="0" alpha="0.01" transform="1 0 0 -1 0 792">'
+            '<span font="Helvetica" wmode="0" bidi="0" trm="1 0 0 1"/></fill_text>'
+            "</group></page></document>"
+        )
+        bad_invis = await self.assert_status(invis_opts, "failed", trace=bad_trace)
+        self.assertEqual(bad_invis.details["violation_count"], 3)
+
+        # PDF202 exact float refinement resolves pdftohtml ±0.5pt rounding ambiguity via trm.
+        round_xml = (
+            '<pdf2xml><page number="1" width="612" height="792">'
+            '<fontspec id="0" size="10"/>'
+            '<text top="100" left="100" width="50" height="10" font="0">Body</text>'
+            "</page></pdf2xml>"
+        )
+        exact_trace = (
+            '<document filename="document.pdf"><page number="1" mediabox="0 0 612 792">'
+            '<fill_text colorspace="DeviceGray" color="0" transform="1 0 0 -1 0 792">'
+            '<span font="Helvetica" wmode="0" bidi="0" trm="10 0 0 10"/></fill_text>'
+            "</page></document>"
+        )
+        refined = await self.assert_status(
+            PdfCheckOptions(min_text_size_pt=10.0), "passed", xml=round_xml, trace=exact_trace
+        )
+        self.assertEqual(refined.details["precision_pt"], 0.0)
+
+    async def test_qpdf_action_cycles_document_js_name_tree_and_malformed_uri(self) -> None:
+        import json
+
+        # Cyclic action array, /Names /JavaScript without /Type /Action, and malformed URI.
+        raw = json.dumps(
+            {
+                "version": 2,
+                "pages": [{"object": "3 0 R", "pageposfrom1": 1}],
+                "qpdf": [
+                    {"jsonversion": 2},
+                    {
+                        "trailer": {"value": {"/Root": "1 0 R"}},
+                        "obj:1 0 R": {
+                            "value": {
+                                "/Type": "/Catalog",
+                                "/Pages": "2 0 R",
+                                "/Names": {"/JavaScript": {"/Names": ["u:init", "5 0 R"]}},
+                                "/OpenAction": "6 0 R",
+                            }
+                        },
+                        "obj:2 0 R": {"value": {"/Type": "/Pages", "/Kids": ["3 0 R"]}},
+                        "obj:3 0 R": {"value": {"/Type": "/Page", "/Annots": ["4 0 R"]}},
+                        "obj:4 0 R": {
+                            "value": {
+                                "/Type": "/Annot",
+                                "/Subtype": "/Link",
+                                "/A": {"/S": "/URI", "/URI": "u:http://[::1"},
+                            }
+                        },
+                        "obj:5 0 R": {"value": {"/S": "/JavaScript", "/JS": "u:app.alert(1)"}},
+                        "obj:6 0 R": {"value": ["6 0 R"]},
+                    },
+                ],
+            }
+        )
+        opts = PdfCheckOptions(
+            forbidden_action_types=("JavaScript",),
+            check_link_destinations=True,
+        )
+        findings = {item.code: item for item in await self.check(opts, DetailRunner(objects=raw))}
+        self.assertEqual(findings["PDF211"].status, "failed")
+        self.assertEqual(findings["PDF221"].status, "failed")
 
     @live_test("Opt-in live PDF tools")
     async def test_live_poppler_groups_of_one_pdf_share_each_read_only_command(self) -> None:

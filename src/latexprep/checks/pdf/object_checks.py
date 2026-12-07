@@ -9,13 +9,24 @@ look at orphan objects. This module owns the three object policies; the object g
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
 
 from ...core.errors import PreparationError
 from ...core.findings import Finding, Severity
 from ...core.measurement_findings import heuristic_finding, measurement_finding, unavailable_finding
 from ...core.options.pdf_check_options import PdfCheckOptions
 from ...core.rules.pdf_rule_names import PdfRule
+from ._object_policies import (
+    bookmarks_finding,
+    link_borders_finding,
+    link_integrity_finding,
+    optional_content_finding,
+    pdfinfo_meta_argv,
+    signatures_finding,
+    transparency_finding,
+    viewer_and_xmp_sync_finding,
+)
+from ._print_and_conformance import white_overprint_finding
 from .qpdf_graph import QpdfObjectGraph
 from .tool_output import MAX_PARSED_NODES
 from .tools import PdfToolSession, ToolMeasurement, qpdf_objects_argv
@@ -110,7 +121,11 @@ def _annotation_finding(objects: QpdfObjectGraph, options: PdfCheckOptions) -> F
 
 
 def _action_finding(objects: QpdfObjectGraph, options: PdfCheckOptions) -> Finding:
-    """Report the reachable dictionaries whose action type (``/S``) is forbidden.
+    """Report reachable PDF action dictionaries whose action type (``/S``) is forbidden.
+
+    Scoped to dictionaries carrying ``/Type /Action`` or attached to action keys
+    (``/A``, ``/AA``, ``/OpenAction``, ``/Next``), avoiding false matches on structure
+    elements or transparency groups that also use ``/S``.
 
     Args:
         objects: The object graph.
@@ -123,9 +138,7 @@ def _action_finding(objects: QpdfObjectGraph, options: PdfCheckOptions) -> Findi
         PreparationError: The traversal exceeds its bounds.
     """
     actions: list[object] = []
-    # A matching /S in reachable objects is intentionally conservative: qpdf
-    # resolves compressed dictionaries but does not classify executable semantics.
-    for node in objects.reachable_dictionaries():
+    for node in objects.action_dictionaries():
         subtype = objects.resolve(node.get("/S"))
         if (
             isinstance(subtype, str)
@@ -135,12 +148,12 @@ def _action_finding(objects: QpdfObjectGraph, options: PdfCheckOptions) -> Findi
             actions.append(subtype[1:])
     return heuristic_finding(
         PdfRule.ACTION_POLICY,
-        "Scanned reachable object dictionaries for configured action names.",
+        "Scanned reachable action dictionaries for configured action names.",
         actions,
         details={
             "forbidden_types": list(options.forbidden_action_types),
-            "scope": "Reachable /S names; a match is an action candidate requiring "
-            "context review. "
+            "scope": "Reachable action dictionaries (/Type /Action, /A, /AA, /OpenAction, /Next); "
+            "a match is an action candidate requiring context review. "
             "Opaque streams and unreferenced objects are excluded; no malware-free claim.",
         },
     )
@@ -153,11 +166,24 @@ _OBJECT_CHECKS: tuple[
     (PdfRule.DOCUMENT_LANGUAGE, _language_finding, "error"),
     (PdfRule.ANNOTATION_POLICY, _annotation_finding, "error"),
     (PdfRule.ACTION_POLICY, _action_finding, "warning"),
+    (PdfRule.BOOKMARKS_POLICY, bookmarks_finding, "error"),
+    (PdfRule.TRANSPARENCY_POLICY, transparency_finding, "error"),
+    (PdfRule.OPTIONAL_CONTENT_POLICY, optional_content_finding, "error"),
+    (PdfRule.SIGNATURES_POLICY, signatures_finding, "error"),
+    (PdfRule.LINK_INTEGRITY, link_integrity_finding, "error"),
+    (PdfRule.LINK_BORDERS, link_borders_finding, "warning"),
+    (PdfRule.WHITE_OVERPRINT, white_overprint_finding, "error"),
 )
 
 
 def _object_findings(
-    output: str, pages: int, options: PdfCheckOptions, rules: Collection[str]
+    output: str,
+    pages: int,
+    options: PdfCheckOptions,
+    rules: Collection[str],
+    *,
+    info_fields: Mapping[str, str] | None = None,
+    xmp_output: str | None = None,
 ) -> list[Finding]:
     """Run the configured object checks on qpdf's output.
 
@@ -169,6 +195,8 @@ def _object_findings(
         pages: The number of pages of the PDF.
         options: The PDF check options.
         rules: The configured object rules.
+        info_fields: Document properties from ``pdfinfo`` (for XMP sync).
+        xmp_output: Raw XML output from ``pdfinfo -meta`` (for XMP sync).
 
     Returns:
         One finding per configured rule.
@@ -186,11 +214,25 @@ def _object_findings(
             result.append(check(objects, options))
         except PreparationError as error:
             result.append(unavailable_finding(rule, error, severity=unavailable_severity))
+    if PdfRule.VIEWER_AND_XMP_SYNC in rules:
+        try:
+            result.append(
+                viewer_and_xmp_sync_finding(
+                    objects, options, info_fields=info_fields, xmp_output=xmp_output
+                )
+            )
+        except PreparationError as error:
+            result.append(unavailable_finding(PdfRule.VIEWER_AND_XMP_SYNC, error))
     return result
 
 
 async def measure_object_policies(
-    session: PdfToolSession, pages: int, options: PdfCheckOptions, rules: Collection[str]
+    session: PdfToolSession,
+    pages: int,
+    options: PdfCheckOptions,
+    rules: Collection[str],
+    *,
+    info_fields: Mapping[str, str] | None = None,
 ) -> list[Finding]:
     """Measure the configured object policies; each of ``rules`` is inconclusive if qpdf fails.
 
@@ -199,13 +241,33 @@ async def measure_object_policies(
         pages: The number of pages of the PDF.
         options: The PDF check options.
         rules: The configured object rules.
+        info_fields: Document properties from ``pdfinfo``, used when ``require_xmp_info_sync``
+            is enabled.
 
     Returns:
         One finding per configured rule.
     """
+    xmp_output: str | None = None
+    if PdfRule.VIEWER_AND_XMP_SYNC in rules and options.require_xmp_info_sync:
+        try:
+            xmp_output = await session.measure("xmp", pdfinfo_meta_argv(), lambda res: res.stdout)
+        except (PreparationError, OSError):
+            xmp_output = None
+    severities: dict[str, Severity] = {
+        **{str(rule): severity for rule, _, severity in _OBJECT_CHECKS},
+        str(PdfRule.VIEWER_AND_XMP_SYNC): "error",
+    }
     return await ToolMeasurement(
         "objects",
         qpdf_objects_argv(),
         tuple(rules),
-        lambda result: _object_findings(result.stdout, pages, options, rules),
+        lambda result: _object_findings(
+            result.stdout,
+            pages,
+            options,
+            rules,
+            info_fields=info_fields,
+            xmp_output=xmp_output,
+        ),
+        severities=severities,
     ).run(session)

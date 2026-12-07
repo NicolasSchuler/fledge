@@ -40,7 +40,7 @@ from tests.pdf_fakes import (
     ConfigurablePdfRunner,
     FakePdfRunner,
 )
-from tests.support import live_test
+from tests.support import clean_case, live_test
 
 
 def _detail_list(finding: Finding, key: str) -> list[Any]:
@@ -647,6 +647,21 @@ class PdfConstraintTests(unittest.IsolatedAsyncioTestCase):
             options, runner=ConfigurablePdfRunner(outputs={"pdfdetach": "1 embedded files\n"})
         )
         self.assertEqual(incomplete["pdf.attachments_policy"].status, "inconclusive")
+        # PDF/UA-2 MathML associated XML files can be exempted explicitly.
+        mathml_opts = PdfInspectionOptions(
+            forbid_attachments=True, allow_accessibility_associated_files=True
+        )
+        exempt = await self.inspect(
+            mathml_opts,
+            runner=ConfigurablePdfRunner(
+                outputs={"pdfdetach": "1 embedded files\n1: eq-001-mathml.xml\n"}
+            ),
+        )
+        self.assertEqual(exempt["pdf.attachments_policy"].status, "passed")
+        self.assertEqual(
+            exempt["pdf.attachments_policy"].details["exempt_associated_files"],
+            ["eq-001-mathml.xml"],
+        )
 
     async def test_each_configured_policy_is_inconclusive_when_pdfinfo_is_unavailable(self) -> None:
         options = PdfInspectionOptions(
@@ -719,10 +734,149 @@ class PdfConstraintTests(unittest.IsolatedAsyncioTestCase):
             {"page_size_tolerance_pt": -1},
             {"page_size_tolerance_pt": float("inf")},
             {"forbid_forms": "yes"},
+            {"max_image_aspect_distortion": 1.0},
+            {"min_pdf_version": "bad"},
+            {"min_pdf_version": "1.7", "max_pdf_version": "1.4"},
+            {"min_image_dpi": 300, "max_image_dpi": 150},
+            {"max_image_bpc": 0},
+            {"max_image_bytes": 0},
         )
         for values in cases:
             with self.subTest(values=values), self.assertRaises(PreparationError):
                 PdfInspectionOptions(**values)
+
+    async def test_unicode_map_subsetting_and_font_family_policies(self) -> None:
+        header = "name type encoding emb sub uni object ID\n---\n"
+        clean_fonts = (
+            header
+            + "ABCDEF+TimesNewRoman TrueType WinAnsi yes yes yes 10 0\n"
+            + "GHIJKL+CMSY10 Type 1 Builtin yes yes no 11 0\n"
+        )
+        options = PdfInspectionOptions(
+            require_unicode_maps=True,
+            require_subset_fonts=True,
+            allowed_font_families=("TimesNewRoman", "CMSY"),
+            forbidden_font_families=("Helvetica",),
+        )
+        good = await self.inspect(
+            options, runner=ConfigurablePdfRunner(outputs={"pdffonts": clean_fonts})
+        )
+        self.assertEqual(good["pdf.unicode_maps"].status, "passed")
+        self.assertEqual(good["pdf.unicode_maps"].details["exempt_math_fonts"], ["GHIJKL+CMSY10"])
+        self.assertEqual(good["pdf.font_subsetting"].status, "passed")
+        self.assertEqual(good["pdf.font_family_policy"].status, "passed")
+
+        bad_fonts = (
+            header
+            + "ABCDEF+Helvetica Type 1 Custom yes no no 10 0\n"
+            + "Bitmap Type 3 Custom yes no no 11 0\n"
+        )
+        bad = await self.inspect(
+            options, runner=ConfigurablePdfRunner(outputs={"pdffonts": bad_fonts})
+        )
+        self.assertEqual(
+            (bad["pdf.unicode_maps"].code, bad["pdf.unicode_maps"].status), ("PDF110", "failed")
+        )
+        self.assertEqual(
+            (bad["pdf.font_subsetting"].code, bad["pdf.font_subsetting"].status),
+            ("PDF111", "failed"),
+        )
+        # Type 3 is exempt from subsetting; Helvetica is not.
+        self.assertEqual(len(_detail_list(bad["pdf.font_subsetting"], "unsubset_fonts")), 1)
+        self.assertEqual(
+            (bad["pdf.font_family_policy"].code, bad["pdf.font_family_policy"].status),
+            ("PDF112", "failed"),
+        )
+
+        # Empty font inventory stays inconclusive for all three font policies.
+        empty = await self.inspect(
+            options, runner=ConfigurablePdfRunner(outputs={"pdffonts": header})
+        )
+        for rule in ("pdf.unicode_maps", "pdf.font_subsetting", "pdf.font_family_policy"):
+            self.assertEqual(empty[rule].status, "inconclusive")
+
+    @clean_case("PDF116")
+    async def test_pdf_version_and_garbled_text_checks(self) -> None:
+        options = PdfInspectionOptions(min_pdf_version="1.4", max_pdf_version="1.7")
+        good = await self.inspect(
+            options,
+            runner=ConfigurablePdfRunner(
+                outputs={"pdfinfo": "Pages: 1\nPDF version: 1.5\n", "pdftotext": "Clean prose.\f"}
+            ),
+        )
+        self.assertEqual(
+            (good["pdf.version_policy"].code, good["pdf.version_policy"].status),
+            ("PDF113", "passed"),
+        )
+        self.assertNotIn("pdf.garbled_text", good)
+
+        bad = await self.inspect(
+            options,
+            runner=ConfigurablePdfRunner(
+                outputs={
+                    "pdfinfo": "Pages: 1\nPDF version: 2.0\n",
+                    "pdftotext": "Corrupted \ufffd text \x07 here.\f",
+                }
+            ),
+        )
+        self.assertEqual(
+            (bad["pdf.version_policy"].code, bad["pdf.version_policy"].status), ("PDF113", "failed")
+        )
+        self.assertEqual(
+            (bad["pdf.garbled_text"].code, bad["pdf.garbled_text"].status), ("PDF116", "failed")
+        )
+        self.assertEqual(bad["pdf.garbled_text"].severity, "warning")
+
+        missing_ver = await self.inspect(
+            options, runner=ConfigurablePdfRunner(outputs={"pdfinfo": "Pages: 1\n"})
+        )
+        self.assertEqual(missing_ver["pdf.version_policy"].status, "inconclusive")
+
+    async def test_image_aspect_distortion_encoding_and_mask_exclusion(self) -> None:
+        header = (
+            "page num type width height color comp bpc enc interp object ID "
+            "x-ppi y-ppi size ratio\n---\n"
+        )
+        clean_rows = (
+            header
+            + "1 0 image 600 600 rgb 3 8 jpeg no 10 0 300 300 45K 12%\n"
+            + "1 1 smask 64 64 gray 1 8 image no 11 0 72 144 4K 10%\n"
+        )
+        options = PdfInspectionOptions(
+            min_image_dpi=300,
+            exclude_image_masks=True,
+            max_image_aspect_distortion=1.05,
+            forbidden_image_encodings=("jbig2", "jpx"),
+            max_image_bpc=8,
+            max_image_bytes=100_000,
+            max_image_dpi=600,
+        )
+        good = await self.inspect(
+            options, runner=ConfigurablePdfRunner(outputs={"pdfimages": clean_rows})
+        )
+        self.assertEqual(good["pdf.image_resolution"].status, "passed")
+        self.assertFalse(good["pdf.image_resolution"].details["includes_masks"])
+        self.assertEqual(
+            (good["pdf.image_aspect_distortion"].code, good["pdf.image_aspect_distortion"].status),
+            ("PDF114", "passed"),
+        )
+        self.assertEqual(
+            (good["pdf.image_encoding_policy"].code, good["pdf.image_encoding_policy"].status),
+            ("PDF115", "passed"),
+        )
+        first = _detail_list(good["pdf.images"], "images")[0]
+        self.assertEqual(first["encoding"], "jpeg")
+        self.assertEqual(first["bpc"], 8)
+        self.assertEqual(first["size_bytes"], 45 * 1024)
+
+        bad_rows = header + "1 0 image 600 600 rgb 3 16 jbig2 no 10 0 300 900 2.5M 50%\n"
+        bad = await self.inspect(
+            options, runner=ConfigurablePdfRunner(outputs={"pdfimages": bad_rows})
+        )
+        self.assertEqual(bad["pdf.image_aspect_distortion"].status, "failed")
+        self.assertEqual(bad["pdf.image_encoding_policy"].status, "failed")
+        reasons = _detail_list(bad["pdf.image_encoding_policy"], "violations")[0]["reasons"]
+        self.assertEqual(len(reasons), 4)
 
 
 if __name__ == "__main__":

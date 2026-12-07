@@ -18,10 +18,11 @@ from itertools import combinations
 from typing import NamedTuple
 
 from ...core.errors import PreparationError
-from ...core.findings import Finding
+from ...core.findings import Finding, Severity
 from ...core.measurement_findings import MAX_SAMPLES, heuristic_finding, measurement_finding
 from ...core.options.pdf_check_options import PdfCheckOptions
 from ...core.rules.pdf_rule_names import PdfRule
+from ._print_and_conformance import rich_black_text_finding
 from .geometry import (
     MAX_PAIR_CHECKS,
     finite_number,
@@ -102,7 +103,11 @@ def _stroke_measurement(node: ET.Element) -> _Stroke:
     ) and math.isclose(
         a * c + b * d, 0, abs_tol=max(1, scale_x * scale_y) * _ORTHOGONALITY_TOLERANCE
     )
-    if not uniform or width == 0 or scale_x == 0:
+    if scale_x == 0 or scale_y == 0:
+        return _Stroke(None, width, transform)
+    if width == 0:
+        return _Stroke(0.0, 0.0, transform)
+    if not uniform:
         return _Stroke(None, width, transform)
     return _Stroke(width * scale_x, width, transform)
 
@@ -138,6 +143,7 @@ def _stroke_width_finding(trace: TracedDocument, minimum: float) -> Finding:
                         "effective_width_pt": stroke.effective_width,
                         "source_width": stroke.source_width,
                         "transform": stroke.transform,
+                        "hairline": stroke.source_width == 0,
                     }
                 )
     return heuristic_finding(
@@ -332,9 +338,22 @@ def _close_pairs(
                 yield number, first, second, difference
 
 
+def _is_opaque_normal_group(node: ET.Element) -> bool:
+    """Return whether a ``<group>`` element is an explicit opaque normal wrapper."""
+    alpha_raw = node.get("alpha")
+    if alpha_raw is None:
+        return False
+    blend = node.get("blendmode")
+    return finite_number(alpha_raw) == 1.0 and blend in {None, "Normal"}
+
+
 def _has_compositing(trace: TracedDocument) -> bool:
     """Return whether any operation blends: nominal colors then say little about visible ones."""
-    return any(node.tag in _COMPOSITING_TAGS for node in trace.root.iter())
+    return any(
+        node.tag in _COMPOSITING_TAGS
+        and not (node.tag == "group" and _is_opaque_normal_group(node))
+        for node in trace.root.iter()
+    )
 
 
 def _text_contrast_finding(options: PdfCheckOptions, contrast: _TextContrast) -> Finding:
@@ -412,6 +431,63 @@ def _contrast_findings(trace: TracedDocument, options: PdfCheckOptions) -> list[
     return result
 
 
+def effective_span_font_size(text_node: ET.Element, span: ET.Element) -> float | None:
+    """Return effective placed font size in points from MuPDF ``trm`` and ``transform``."""
+    raw_trm = span.get("trm")
+    if raw_trm is not None:
+        parts = raw_trm.split()
+        if len(parts) == 4:
+            ta, tb, tc, td = (finite_number(part) for part in parts)
+            raw_ctm = (text_node.get("transform") or "").split()
+            if len(raw_ctm) == 6:
+                ca, cb, cc, cd = (finite_number(part) for part in raw_ctm[:4])
+            else:
+                ca, cb, cc, cd = 1.0, 0.0, 0.0, 1.0
+            sx = math.hypot(ta * ca + tb * cc, ta * cb + tb * cd)
+            sy = math.hypot(tc * ca + td * cc, tc * cb + td * cd)
+            size = min(sx, sy) if sx > 0 and sy > 0 else max(sx, sy)
+            return size if size > 0 else None
+    raw_size = span.get("size")
+    if raw_size is not None:
+        size = finite_number(raw_size)
+        return size if size > 0 else None
+    return None
+
+
+def _invisible_text_finding(trace: TracedDocument, min_font_size_pt: float) -> Finding:
+    """Detect hidden (Tr 3), near-transparent, or micro-font text in MuPDF trace (``PDF226``)."""
+    violations: list[object] = []
+    for page_number, page in trace.pages:
+        for node in page.iter():
+            if node.tag == "ignore_text":
+                violations.append(
+                    {"page": page_number, "reason": "invisible rendering mode (Tr 3)"}
+                )
+                continue
+            if node.tag in _TEXT_OPERATIONS:
+                alpha = finite_number(node.get("alpha", "1"))
+                if alpha < 0.05:
+                    violations.append(
+                        {"page": page_number, "reason": f"near-transparent text (alpha={alpha:g})"}
+                    )
+                for span in node.findall("span"):
+                    size = effective_span_font_size(node, span)
+                    if size is not None and 0 < size < min_font_size_pt:
+                        reason = f"micro-font text ({size:g} pt < {min_font_size_pt:g} pt)"
+                        violations.append({"page": page_number, "reason": reason, "size_pt": size})
+    return heuristic_finding(
+        PdfRule.INVISIBLE_TEXT,
+        "Scanned MuPDF text trace for hidden, transparent, or micro-font text.",
+        violations[:MAX_SAMPLES],
+        total_violations=len(violations),
+        details={
+            "min_visible_font_size_pt": min_font_size_pt,
+            "scope": "MuPDF ignore_text (Tr 3), alpha < 0.05, and traced font sizes below "
+            "min_visible_font_size_pt.",
+        },
+    )
+
+
 def _trace_findings(output: str, pages: int, options: PdfCheckOptions) -> list[Finding]:
     """Parse the MuPDF trace and return the configured paint findings.
 
@@ -421,7 +497,8 @@ def _trace_findings(output: str, pages: int, options: PdfCheckOptions) -> list[F
         options: The PDF check options.
 
     Returns:
-        The findings: stroke width, colour space, text contrast and grayscale separation.
+        The findings: stroke width, colour space, text contrast, grayscale separation and
+        invisible text.
 
     Raises:
         PreparationError: The trace cannot be parsed or holds an invalid measurement.
@@ -433,7 +510,20 @@ def _trace_findings(output: str, pages: int, options: PdfCheckOptions) -> list[F
     if options.allowed_color_spaces:
         result.append(_color_space_finding(trace, options.allowed_color_spaces))
     result.extend(_contrast_findings(trace, options))
+    if options.detect_invisible_text:
+        result.append(_invisible_text_finding(trace, options.min_visible_font_size_pt))
+    if options.forbid_rich_black_text:
+        result.append(rich_black_text_finding(trace))
     return result
+
+
+_PAINT_UNAVAILABLE_SEVERITIES: dict[str, Severity] = {
+    PdfRule.STROKE_WIDTH: "warning",
+    PdfRule.ASSUMED_TEXT_CONTRAST: "warning",
+    PdfRule.GRAYSCALE_SEPARATION: "warning",
+    PdfRule.INVISIBLE_TEXT: "warning",
+    PdfRule.RICH_BLACK_TEXT: "warning",
+}
 
 
 async def measure_paint_trace(
@@ -455,4 +545,5 @@ async def measure_paint_trace(
         mupdf_trace_argv(pages),
         tuple(rules),
         lambda result: _trace_findings(result.stdout, pages, options),
+        severities=_PAINT_UNAVAILABLE_SEVERITIES,
     ).run(session)

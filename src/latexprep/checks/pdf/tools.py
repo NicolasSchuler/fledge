@@ -26,7 +26,7 @@ from typing import Literal, Self, TypeVar
 
 from ...core.cancellation import bounded_map, run_in_thread
 from ...core.errors import PreparationError
-from ...core.findings import Finding
+from ...core.findings import Finding, Severity
 from ...core.limits import DEFAULT_LEASE_MEMORY_MB, MIB
 from ...core.measurement_findings import (
     EVIDENCE_LIMITATION_SUGGESTION,
@@ -56,9 +56,11 @@ PDF_TOOLS = frozenset(
         "pdftohtml",
         "qpdf",
         "mutool",
+        "gs",
+        "verapdf",
     }
 )
-_VERSION_ARGUMENTS = {"qpdf": "--version"}
+_VERSION_ARGUMENTS = {"qpdf": "--version", "gs": "--version", "verapdf": "--version"}
 # pdftoppm option and output file for each supported page raster.
 _RASTER_FORMATS: dict[str, tuple[tuple[str, ...], str]] = {
     "gray": (("-gray",), "page.pgm"),
@@ -956,6 +958,7 @@ class ToolMeasurement:
     rules: tuple[str, ...]
     evaluate: Callable[[CommandResult], list[Finding]]
     suggestion: str = EVIDENCE_LIMITATION_SUGGESTION
+    severities: Mapping[str, Severity] | None = None
 
     async def run(self, session: PdfToolSession) -> list[Finding]:
         """Measure through ``session`` and evaluate the output in a worker thread.
@@ -968,6 +971,7 @@ class ToolMeasurement:
             self.rules,
             partial(session.measure, self.name, self.argv, self.evaluate, in_thread=True),
             suggestion=self.suggestion,
+            severities=self.severities,
         )
 
 
