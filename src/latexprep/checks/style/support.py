@@ -12,34 +12,23 @@ document whose commands could not be read reports each selected suggestion as no
 
 from __future__ import annotations
 
-import re
 from bisect import bisect_right
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
-from ...core.cancellation import cancellation_point
 from ...core.findings import EvidenceKind, Finding
 from ...core.limits import MAX_FINDINGS_PER_RULE as MAX_FINDINGS_PER_RULE
 from ...tex.expanded_document import ExpandedDocument
-from ...tex.literal_text import HEADING_DEPTHS, TEXT_WRAPPERS
-from ...tex.tex_commands import ALL_MATH_ENVIRONMENTS
-from ...tex.tex_lexer import Command, Region, blank_regions
-from ...tex.tex_spans import command_end, merge_spans
+from ...tex.prose_projection import (
+    extract_prose_projection,
+)
+from ...tex.prose_projection import (
+    math_environment_spans as math_environment_spans,
+)
 
 # Reasons a document was not read that a not-checked suggestion lists in its details.
 _MAX_UNREAD_REASONS = 5
-# Commands whose arguments are prose, with the position of the first such argument; the
-# arguments of every other command hold keys, file names or values and are blanked.
-_PROSE_ARGUMENTS = {
-    **dict.fromkeys(TEXT_WRAPPERS, 0),
-    **dict.fromkeys(HEADING_DEPTHS, 0),
-    **dict.fromkeys(("caption", "footnote", "footnotetext", "thanks", "abstract"), 0),
-    "href": 1,
-}
-# An inline or display math delimiter that a backslash does not escape.
-_MATH_DELIMITER = re.compile(r"(?<!\\)(?:\$\$?|\\[()[\]])")
-_MATH_CLOSER = {"$$": "$$", "$": "$", "\\(": "\\)", "\\[": "\\]"}
 
 
 class Occurrence(NamedTuple):
@@ -56,73 +45,6 @@ class Occurrence(NamedTuple):
     message: str
     suggestion: str | None = None
     details: dict[str, object] | None = None
-
-
-def _math_spans(text: str) -> tuple[list[tuple[int, int]], list[int]]:
-    r"""Find inline and display mathematics delimited by dollars, ``\(`` or ``\[``.
-
-    One pass over the delimiters: an opener waits for its own closer, and mathematics left
-    open runs to the end of the text.
-
-    Args:
-        text: The text, with the math environments already blanked.
-
-    Returns:
-        The spans of mathematics, and the offsets where ``$$`` opens display mathematics.
-    """
-    spans: list[tuple[int, int]] = []
-    displays: list[int] = []
-    opener: tuple[str, int] | None = None
-    for match in _MATH_DELIMITER.finditer(text):
-        token, start = match.group(), match.start()
-        if opener is None:
-            if token in _MATH_CLOSER:
-                opener = (token, start)
-                if token == "$$":
-                    displays.append(start)
-            continue
-        if token == _MATH_CLOSER[opener[0]]:
-            spans.append((opener[1], match.end()))
-            opener = None
-        elif opener[0] == "$" and token == "$$":
-            # "$a$$b$": the first dollar closes the inline formula, the second opens one.
-            spans.append((opener[1], start + 1))
-            opener = ("$", start + 1)
-    if opener is not None:
-        spans.append((opener[1], len(text)))
-    return spans, displays
-
-
-def math_environment_spans(commands: Iterable[Command], size: int) -> list[tuple[int, int]]:
-    r"""Find the math environments, from ``\begin`` to the end of the matching ``\end``.
-
-    Args:
-        commands: The commands of the text, in order.
-        size: The length of the text, where an environment left open ends.
-
-    Returns:
-        The spans; an environment left open runs to the end of the text.
-    """
-    spans: list[tuple[int, int]] = []
-    current: tuple[str, int] | None = None
-    for command in commands:
-        name = command.arguments[0].value.strip() if command.arguments else ""
-        if current is None:
-            if command.name == "begin" and name in ALL_MATH_ENVIRONMENTS:
-                current = (name, command.start)
-        elif command.name == "end" and name == current[0]:
-            spans.append((current[1], command_end(command)))
-            current = None
-    if current is not None:
-        spans.append((current[1], size))
-    return spans
-
-
-def _argument_spans(command: Command) -> list[tuple[int, int]]:
-    """Return the spans of a command's options and of its arguments that hold no prose."""
-    first_prose = _PROSE_ARGUMENTS.get(command.name, len(command.arguments))
-    blanked = (*command.options, *command.arguments[:first_prose])
-    return [(argument.start, argument.end) for argument in blanked]
 
 
 @dataclass(slots=True)
@@ -155,18 +77,11 @@ class StyleContext:
 
     def _build_prose(self) -> None:
         """Blank the preamble, mathematics and non-prose arguments of the expanded text."""
-        document = self.document
-        body = [command for command in document.commands if command.start >= document.body_start]
-        size = len(document.text)
-        spans = [(0, document.body_start), *math_environment_spans(body, size)]
-        for command in body:
-            cancellation_point()
-            spans.extend(_argument_spans(command))
-        # Arguments nest, so the spans are merged before the text is blanked once.
-        text = blank_regions(document.text, _regions(merge_spans(spans), size))
-        math, displays = _math_spans(text)
-        self._displays = displays
-        self._prose = blank_regions(text, _regions(math, len(text)))
+        projection = extract_prose_projection(
+            self.document, include_clean=False, include_segments=False
+        )
+        self._displays = projection.display_dollars
+        self._prose = projection.prose
 
     def comment_between(self, start: int, end: int) -> bool:
         """Return whether the original source between two offsets holds a comment.
@@ -194,11 +109,6 @@ class StyleContext:
             return True
         offset = segment.source_start + start - segment.start
         return "%" in source.text[offset : offset + end - start]
-
-
-def _regions(spans: Iterable[tuple[int, int]], size: int) -> list[Region]:
-    """Turn ``(start, end)`` spans into regions for :func:`blank_regions`, clipped to ``size``."""
-    return [Region(start, min(end, size), "literal") for start, end in spans if start < size]
 
 
 def occurrence_findings(

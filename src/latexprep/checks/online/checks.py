@@ -20,8 +20,8 @@ from __future__ import annotations
 
 import contextlib
 import difflib
-from collections.abc import Callable
-from dataclasses import replace
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 from typing import NamedTuple, TypeVar
@@ -29,8 +29,9 @@ from typing import NamedTuple, TypeVar
 from ...core.cancellation import bounded_map, run_in_thread
 from ...core.findings import EvidenceKind, Finding, Status
 from ...core.options.online_options import FetchOutcome, OnlineOptions
+from ...core.options.prose_check_options import ProseCheckOptions
 from ...core.resource_budget import ResourceBudget
-from ...tex.analysed_source import AnalysedSource
+from ...tex.analysed_source import AnalysedSource, reuse_or_analyse
 from ...tex.bibliography_preprints import is_arxiv_doi, preprint_evidence
 from .comparison import MetadataComparison, compare_work, normalized_text
 from .crossref import (
@@ -62,6 +63,8 @@ from .findings import (
 )
 from .http_session import Fetch, OnlineClient, Transport
 from .inputs import BibReferenceInput, OnlineInputs, collect_inputs
+from .languagetool import RULE_NAME as LANGUAGETOOL_RULE
+from .languagetool import check_online_languagetool
 from .pinned_dns import Resolver
 from .providers import (
     check_citation_grounding,
@@ -797,6 +800,22 @@ async def _run_checks(
 _DEFAULT_OPTIONS = OnlineOptions()
 
 
+@dataclass(frozen=True, slots=True)
+class OnlineProseContext:
+    """Optional prose-check inputs passed into :func:`check_online_references`.
+
+    Attributes:
+        options: Shared ``[prose_checks]`` language and LanguageTool settings.
+        enabled: Set ``False`` for bibliography-only commands (``fledge bib check``) so
+            ``online.languagetool`` does not run there.
+        env: Process environment mapping for LanguageTool credentials (tests only).
+    """
+
+    options: ProseCheckOptions | None = None
+    enabled: bool = True
+    env: Mapping[str, str] | None = None
+
+
 async def check_online_references(
     root: Path,
     main: str | None = None,
@@ -806,16 +825,16 @@ async def check_online_references(
     resolver: Resolver | None = None,
     transport: Transport | None = None,
     analysed: AnalysedSource | None = None,
+    prose_context: OnlineProseContext | None = None,
 ) -> list[Finding]:
-    """Run the selected online checks; opt-in only, sharing identifiers and titles, never files.
+    """Run the selected online checks; opt-in only and explicitly bounded.
 
-    Only DOI/URL identifiers and titles are shared, never whole source files. Entries come
-    from the bibliography resources the selected literal source graph declares, so spare
-    copies outside the manuscript spend no request; a directory without any document root
-    falls back to every local .bib file. Source links use the same selected graph.
-    Transport availability and metadata agreement are separate checks. A request failure
-    is advisory/inconclusive, never a fabricated metadata match, and the bounded request
-    budget is reported with the findings.
+    Bibliographic checks share only DOI/URL identifiers and titles, never whole files.
+    When ``online_languagetool`` (``NET010``) is explicitly enabled and prose checks are
+    not suppressed via ``prose_context``, extracted body prose is sent to LanguageTool
+    Plus (with ``inputLogging=no``) or the configured ``languagetool_server_url``. Every
+    request failure is advisory and inconclusive, and the bounded request budget is
+    reported with the findings.
 
     Args:
         root: The project root.
@@ -827,6 +846,8 @@ async def check_online_references(
         transport: Replaces the network exchange, so that tests run without a network.
         analysed: The source analysis of the same root and main file, shared with other
             checks.
+        prose_context: Optional prose settings, enable flag, and env mapping for
+            ``online.languagetool``.
 
     Returns:
         The findings sorted by path, line, rule and message, or an empty list when no
@@ -835,16 +856,40 @@ async def check_online_references(
     Raises:
         PreparationError: ``root`` is not a directory.
     """
-    enabled = options.selected_rules
+    prose = prose_context or OnlineProseContext()
+    enabled = [
+        rule for rule in options.selected_rules if prose.enabled or rule != LANGUAGETOOL_RULE
+    ]
     if not options.online:
         return offline_findings(enabled)
     if not enabled:
         return []
-    inputs = await _collect(root, main, options, budget, analysed)
+    want_languagetool = LANGUAGETOOL_RULE in enabled
+    bib_enabled = [rule for rule in enabled if rule != LANGUAGETOOL_RULE]
     client = OnlineClient(options, budget, resolver=resolver, transport=transport)
-    findings = [sharing_finding(enabled), *await _run_checks(client, inputs, budget)]
-    findings.extend(coverage_findings(enabled, findings, inputs.gaps))
-    findings.append(request_summary(client))
+    findings: list[Finding] = [
+        sharing_finding(
+            enabled,
+            languagetool_url=options.languagetool_server_url,
+            annotated_languagetool=options.languagetool_use_annotated_text,
+        )
+    ]
+    if bib_enabled:
+        inputs = await _collect(root, main, options, budget, analysed)
+        findings.extend(await _run_checks(client, inputs, budget))
+        findings.extend(coverage_findings(bib_enabled, findings, inputs.gaps))
+    if want_languagetool:
+        analysis = await run_in_thread(reuse_or_analyse, root, main, analysed)
+        findings.extend(
+            await check_online_languagetool(
+                client,
+                analysis.expanded,
+                root=root,
+                prose_options=prose.options,
+                env=prose.env,
+            )
+        )
+    findings.append(request_summary(client, include_languagetool=want_languagetool))
     return sorted(
         findings,
         key=lambda finding: (finding.path or "", finding.line or 0, finding.rule, finding.message),

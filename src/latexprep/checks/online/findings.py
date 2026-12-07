@@ -16,6 +16,7 @@ from ...core.findings import EvidenceKind, Finding, Severity, Status
 from ...core.options.online_options import FetchOutcome, option_maximum
 from .http_session import Fetch, OnlineClient
 from .inputs import BibReferenceInput
+from .public_url import redact_url
 
 _MAX_QUOTED_CHARS = 80
 
@@ -270,18 +271,59 @@ def offline_findings(enabled: list[str]) -> list[Finding]:
     ]
 
 
-def sharing_finding(enabled: list[str]) -> Finding:
+def sharing_finding(
+    enabled: list[str],
+    *,
+    languagetool_url: str | None = None,
+    annotated_languagetool: bool = True,
+) -> Finding:
     """State what the selected checks share with which services."""
+    has_languagetool = "online.languagetool" in enabled
+    if not has_languagetool:
+        return Finding(
+            "online.sharing",
+            "Explicit online checks share DOI identifiers, URL destinations and bibliography "
+            "titles with DOI/Crossref services and selected public destination hosts. "
+            "No bibliography or manuscript file is uploaded.",
+            severity="info",
+            status="passed",
+            details={
+                "checks": enabled,
+                "shared_fields": ["DOI", "URL", "bibliographic title"],
+                "offline_default": True,
+            },
+        )
+    endpoint = redact_url(languagetool_url) if languagetool_url else "api.languagetoolplus.com"
+    has_other = any(rule != "online.languagetool" for rule in enabled)
+    mode_desc = (
+        "extracted body prose with inline LaTeX commands/math tagged as markup "
+        "(set languagetool_use_annotated_text = false to blank markup locally, inputLogging=no)"
+        if annotated_languagetool
+        else "extracted plain body prose with LaTeX markup blanked locally (inputLogging=no)"
+    )
+    shared_fields = (
+        ["DOI", "URL", "bibliographic title", "extracted manuscript prose (inputLogging=no)"]
+        if has_other
+        else ["extracted manuscript prose (inputLogging=no)"]
+    )
+    if has_other:
+        message = (
+            "Explicit online checks share DOI identifiers, URL destinations and bibliography "
+            "titles with DOI/Crossref services and selected public destination hosts, and send "
+            f"{mode_desc} to {endpoint}."
+        )
+    else:
+        message = f"Explicit online LanguageTool check sends {mode_desc} to {endpoint}."
     return Finding(
         "online.sharing",
-        "Explicit online checks share DOI identifiers, URL destinations and bibliography titles "
-        "with DOI/Crossref services and selected public destination hosts. "
-        "No bibliography or manuscript file is uploaded.",
+        message,
         severity="info",
         status="passed",
         details={
             "checks": enabled,
-            "shared_fields": ["DOI", "URL", "bibliographic title"],
+            "shared_fields": shared_fields,
+            "languagetool_endpoint": endpoint,
+            "annotated_markup": annotated_languagetool,
             "offline_default": True,
         },
     )
@@ -326,8 +368,13 @@ def coverage_findings(
     return extra
 
 
-def request_summary(client: OnlineClient) -> Finding:
+def request_summary(client: OnlineClient, *, include_languagetool: bool = False) -> Finding:
     """Report how many requests were made, against the budget."""
+    provider = (
+        "Crossref/DOI, explicitly selected public URLs and LanguageTool"
+        if include_languagetool
+        else "Crossref/DOI and explicitly selected public URLs"
+    )
     return Finding(
         "online.requests",
         "Bounded online requests completed; observations are time-specific.",
@@ -336,6 +383,6 @@ def request_summary(client: OnlineClient) -> Finding:
         details={
             "requests": client.requests,
             "maximum": client.options.online_max_requests,
-            "provider": "Crossref/DOI and explicitly selected public URLs",
+            "provider": provider,
         },
     )

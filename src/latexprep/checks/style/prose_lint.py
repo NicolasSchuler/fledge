@@ -1,227 +1,295 @@
-"""Opt-in prose spell/typo linting over ``StyleContext.prose`` (``STY402``).
+"""Opt-in offline prose linting (``STY402``) and GNU ``style`` readability (``STY403``).
 
-Runs sandboxed ``typos``, ``vale``, or ``harper-cli`` on the blanked prose projection of
-the expanded document (preserving offsets and newlines) and maps every hit back to exact
-source file and line numbers as non-blocking advisory findings.
+Runs one or more sandboxed local prose linters (``typos``, ``vale``, ``harper-cli``,
+``hunspell``, ``proselint``, GNU ``diction``, or offline ``languagetool`` CLI) over
+:attr:`ProseProjection.clean_prose` and maps every hit back to exact ``.tex`` file and
+line numbers as non-blocking advisory findings. GNU ``style`` readability metrics and
+per-sentence complexity alerts report under dedicated rule ``STY403``
+(``style.prose_readability``).
 """
 
 from __future__ import annotations
 
-import json
-import re
+from collections.abc import Sequence
 from pathlib import Path
 
 from ...core.errors import PreparationError, ToolUnavailableError
-from ...core.findings import EvidenceKind, Finding
+from ...core.findings import DetailKey, EvidenceKind, Finding
 from ...core.limits import MAX_FINDINGS_PER_RULE
 from ...core.measurement_findings import unavailable_finding
-from ...core.options.manuscript_check_options import ProseLinter
+from ...core.options.manuscript_check_options import ManuscriptCheckOptions, ProseLinter
+from ...core.options.prose_check_options import LocalProseLinter, ProseCheckOptions
 from ...runtime.command_runner import CommandRunner
 from ...tex.analysed_source import AnalysedSource, reuse_or_analyse
 from ...tex.expanded_document import ExpandedDocument
-from .support import StyleContext
+from ...tex.prose_projection import extract_prose_projection
+from ._prose_adapters import (
+    AdapterResult,
+    ProseHit,
+    run_harper,
+    run_hunspell,
+    run_typos,
+    run_vale,
+)
+from ._prose_config import load_shared_wordlists
+from ._prose_extra_adapters import (
+    StyleReadabilityResult,
+    run_diction,
+    run_gnu_style,
+    run_languagetool_cli,
+    run_proselint,
+)
 
-_RULE = "style.prose_typos"
-_HARPER_LINE_RE = re.compile(r"^[^:]+:(\d+):(\d+):\s*(.+)$")
-
-
-def _line_starts(text: str) -> list[int]:
-    """Return 0-based character offset of each 1-based line in ``text``."""
-    starts = [0]
-    for idx, ch in enumerate(text):
-        if ch == "\n":
-            starts.append(idx + 1)
-    return starts
-
-
-def _offset_for_line_col(starts: list[int], line: int, col: int) -> int:
-    """Convert 1-based ``(line, col)`` in ``prose`` to a character offset."""
-    line_idx = max(0, min(line - 1, len(starts) - 1))
-    return starts[line_idx] + max(0, col - 1)
-
-
-def _byte_offset_to_char_col(prose_lines: list[str], line: int, byte_offset: int) -> int:
-    """Convert a 0-based UTF-8 byte offset within 1-based ``line`` into a 1-based char column."""
-    if not prose_lines:
-        return 1
-    line_text = prose_lines[max(0, min(line - 1, len(prose_lines) - 1))]
-    raw = line_text.encode("utf-8")
-    prefix = raw[: max(0, min(byte_offset, len(raw)))]
-    return len(prefix.decode("utf-8", errors="ignore")) + 1
+_TYPOS_RULE = "style.prose_typos"
+_READABILITY_RULE = "style.prose_readability"
 
 
-def _parse_typos_json(output: str, prose: str) -> list[tuple[int, int, str, str]]:
-    """Parse ``typos --format json`` NDJSON lines into ``(line, col, message, suggestion)``."""
-    prose_lines = prose.splitlines()
-    hits: list[tuple[int, int, str, str]] = []
-    for raw_line in output.splitlines():
-        stripped = raw_line.strip()
-        if not stripped:
-            continue
-        try:
-            item = json.loads(stripped)
-        except json.JSONDecodeError as error:
-            raise PreparationError(f"Could not parse typos JSON output: {error}") from error
-        if not isinstance(item, dict) or item.get("type") != "typo":
-            continue
-        line = int(item.get("line_num") or 1)
-        byte_offset = int(item.get("byte_offset") or 0)
-        col = _byte_offset_to_char_col(prose_lines, line, byte_offset)
-        typo = str(item.get("typo") or "")
-        corrections = item.get("corrections")
-        corr_text = ", ".join(str(c) for c in corrections) if isinstance(corrections, list) else ""
-        msg = f"Possible typo {typo!r}" + (f" -> {corr_text}" if corr_text else "")
-        sugg = f"Replace {typo!r} with {corr_text}." if corr_text else "Review spelling."
-        hits.append((line, col, msg, sugg))
-    return hits
+def active_local_prose_linters(
+    manuscript_options: ManuscriptCheckOptions | None,
+    prose_options: ProseCheckOptions | None,
+) -> tuple[LocalProseLinter, ...]:
+    """Return the deduplicated ordered list of active ``STY402`` local prose linters."""
+    ordered: list[LocalProseLinter] = []
+    if prose_options is not None:
+        for tool in prose_options.linters:
+            if tool not in ordered:
+                ordered.append(tool)
+    if (
+        manuscript_options is not None
+        and manuscript_options.check_prose_typos
+        and manuscript_options.prose_linter not in ordered
+    ):
+        ordered.append(manuscript_options.prose_linter)
+    return tuple(ordered)
 
 
-def _parse_vale_json(output: str) -> list[tuple[int, int, str, str]]:
-    """Parse ``vale --output=JSON`` output into ``(line, col, message, suggestion)``."""
-    stripped = output.strip()
-    if not stripped:
-        raise PreparationError("Vale produced empty JSON output")
-    try:
-        data = json.loads(stripped)
-    except json.JSONDecodeError as error:
-        raise PreparationError(f"Could not parse Vale JSON output: {error}") from error
-    if not isinstance(data, dict):
-        raise PreparationError("Vale JSON output is not an object")
-    hits: list[tuple[int, int, str, str]] = []
-    for entries in data.values():
-        if not isinstance(entries, list):
-            continue
-        for item in entries:
-            if not isinstance(item, dict):
-                continue
-            line = int(item.get("Line") or 1)
-            span = item.get("Span")
-            col = int(span[0]) if isinstance(span, list) and span else 1
-            msg = str(item.get("Message") or "Prose lint note")
-            check = str(item.get("Check") or "vale")
-            hits.append((line, col, f"{check}: {msg}", "Review the Vale prose suggestion."))
-    return hits
-
-
-def _parse_harper_json(output: str) -> list[tuple[int, int, str, str]]:
-    """Parse ``harper-cli lint --format json`` output into ``(line, col, message, suggestion)``."""
-    stripped = output.strip()
-    if not stripped:
-        return []
-    try:
-        data = json.loads(stripped)
-    except json.JSONDecodeError as error:
-        raise PreparationError(f"Could not parse harper-cli JSON output: {error}") from error
-    if not isinstance(data, list):
-        raise PreparationError("harper-cli JSON output is not a list")
-    hits: list[tuple[int, int, str, str]] = []
-    for file_entry in data:
-        if not isinstance(file_entry, dict):
-            continue
-        lints = file_entry.get("lints")
-        if not isinstance(lints, list):
-            continue
-        for item in lints:
-            if not isinstance(item, dict):
-                continue
-            line = int(item.get("line") or 1)
-            col = int(item.get("column") or 1)
-            rule = str(item.get("rule") or "harper")
-            msg = str(item.get("message") or "Prose lint note")
-            suggestions = item.get("suggestions")
-            sugg = (
-                "; ".join(str(s) for s in suggestions[:3])
-                if isinstance(suggestions, list) and suggestions
-                else "Review the Harper grammar/spelling suggestion."
-            )
-            hits.append((line, col, f"{rule}: {msg}", sugg))
-    return hits
-
-
-def _parse_harper_output(output: str) -> list[tuple[int, int, str, str]]:
-    """Parse ``harper-cli lint --format json`` (or compact) output."""
-    stripped = output.strip()
-    if stripped.startswith("["):
-        return _parse_harper_json(stripped)
-    hits: list[tuple[int, int, str, str]] = []
-    for raw_line in output.splitlines():
-        match = _HARPER_LINE_RE.match(raw_line.strip())
-        if match:
-            hits.append(
-                (
-                    int(match.group(1)),
-                    int(match.group(2)),
-                    match.group(3).strip(),
-                    "Review the Harper grammar/spelling suggestion.",
-                )
-            )
-    if stripped and not hits:
-        raise PreparationError("Could not parse harper-cli output")
-    return hits
-
-
-def _linter_argv(tool: ProseLinter, prose_file: Path) -> list[str]:
-    """Return the sandboxed command line for the chosen prose linter."""
+async def _dispatch_linter(
+    tool: LocalProseLinter,
+    root: Path,
+    tool_work: Path,
+    runner: CommandRunner,
+    prose: str,
+    options: ProseCheckOptions,
+    accept_words: Sequence[str],
+) -> AdapterResult:
+    """Invoke the adapter for one local prose linter."""
     if tool == "typos":
-        return ["typos", "--format", "json", str(prose_file)]
+        return await run_typos(root, tool_work, runner, prose, options, accept_words)
+    if tool == "harper-cli":
+        return await run_harper(tool_work, runner, prose, options, accept_words)
     if tool == "vale":
-        return ["vale", "--output=JSON", str(prose_file)]
-    return ["harper-cli", "lint", "--format", "json", "--quiet", str(prose_file)]
-
-
-def _allowed_exit_codes(tool: ProseLinter) -> frozenset[int]:
-    """Return normal exit codes for ``tool`` (distinguishing lint hits from runtime errors)."""
-    if tool == "typos":
-        return frozenset({0, 2})
-    return frozenset({0, 1})
-
-
-def _parse_linter_output(
-    tool: ProseLinter, output: str, prose: str
-) -> list[tuple[int, int, str, str]]:
-    """Dispatch output parsing for ``typos``, ``vale``, or ``harper-cli``."""
-    if tool == "typos":
-        return _parse_typos_json(output, prose)
-    if tool == "vale":
-        return _parse_vale_json(output)
-    return _parse_harper_output(output)
+        return await run_vale(root, tool_work, runner, prose, options, accept_words)
+    if tool == "hunspell":
+        return await run_hunspell(tool_work, runner, prose, options, accept_words)
+    if tool == "proselint":
+        return await run_proselint(root, tool_work, runner, prose, options)
+    if tool == "diction":
+        return await run_diction(root, tool_work, runner, prose, options)
+    return await run_languagetool_cli(tool_work, runner, prose, options, accept_words)
 
 
 def _hits_to_findings(
     document: ExpandedDocument,
-    prose: str,
-    tool: ProseLinter,
-    hits: list[tuple[int, int, str, str]],
+    rule: str,
+    tool: str,
+    hits: Sequence[ProseHit],
+    *,
+    clean_message: str,
+    emit_clean_pass: bool = True,
 ) -> list[Finding]:
-    """Map prose-space line/col hits back to exact ``.tex`` source locations."""
-    starts = _line_starts(prose)
+    """Map normalized :class:`ProseHit` entries back to exact ``.tex`` source locations."""
     findings: list[Finding] = []
-    for line, col, message, suggestion in hits[:MAX_FINDINGS_PER_RULE]:
-        offset = _offset_for_line_col(starts, line, col)
-        loc = document.location(min(offset, max(0, len(document.text) - 1)))
+    max_offset = max(0, len(document.text) - 1)
+    for hit in hits[:MAX_FINDINGS_PER_RULE]:
+        loc = document.location(min(max(0, hit.offset), max_offset))
+        details: dict[str, object] = {"tool": tool}
+        if hit.rule_id:
+            details["linter_rule"] = hit.rule_id
+        if hit.details:
+            details.update(hit.details)
         findings.append(
             Finding(
-                _RULE,
-                f"{tool}: {message}",
+                rule,
+                f"{tool}: {hit.message}",
                 severity="warning",
                 status="failed",
                 path=loc.path,
                 line=loc.line,
                 evidence_kind=EvidenceKind.HEURISTIC,
-                suggestion=suggestion,
-                details={"tool": tool},
+                suggestion=hit.suggestion,
+                details=details,
             )
         )
-    if not findings:
+    hidden = len(hits) - MAX_FINDINGS_PER_RULE
+    if hidden > 0:
+        noun = "suggestion is" if hidden == 1 else "suggestions are"
         findings.append(
             Finding(
-                _RULE,
-                f"No prose typo suggestions reported by {tool}.",
+                rule,
+                f"{tool}: {hidden} more prose {noun} not listed.",
+                severity="warning",
+                status="failed",
+                path=document.graph.main,
+                evidence_kind=EvidenceKind.HEURISTIC,
+                details={"tool": tool, "not_listed": hidden},
+            )
+        )
+    if not findings and emit_clean_pass:
+        findings.append(
+            Finding(
+                rule,
+                clean_message,
                 severity="info",
                 status="passed",
                 evidence_kind=EvidenceKind.HEURISTIC,
                 details={"tool": tool},
             )
+        )
+    return findings
+
+
+def _warning_notes(
+    rule: str,
+    tool: str,
+    warnings: Sequence[str],
+    main_path: str | None,
+    *,
+    incomplete: bool = False,
+) -> list[Finding]:
+    """Turn non-fatal adapter/config warnings into advisory info or inconclusive findings."""
+    if incomplete:
+        return [
+            Finding(
+                rule,
+                f"{tool}: {note}",
+                severity="warning",
+                status="inconclusive",
+                incomplete=True,
+                path=main_path,
+                evidence_kind=EvidenceKind.HEURISTIC,
+                details={"tool": tool, "note": note},
+            )
+            for note in warnings
+        ]
+    return [
+        Finding(
+            rule,
+            f"{tool}: {note}",
+            severity="info",
+            status="passed",
+            path=main_path,
+            evidence_kind=EvidenceKind.HEURISTIC,
+            details={"tool": tool, "note": note},
+        )
+        for note in warnings
+    ]
+
+
+async def _run_one_linter(
+    tool: LocalProseLinter,
+    root: Path,
+    work: Path,
+    runner: CommandRunner,
+    document: ExpandedDocument,
+    prose: str,
+    options: ProseCheckOptions,
+    accept_words: Sequence[str],
+) -> list[Finding]:
+    """Run one linter in its own subdirectory and wrap errors as inconclusive findings."""
+    tool_work = work / tool
+    try:
+        adapter_res = await _dispatch_linter(
+            tool, root, tool_work, runner, prose, options, accept_words
+        )
+    except ToolUnavailableError as error:
+        return [
+            unavailable_finding(
+                _TYPOS_RULE,
+                error,
+                severity="warning",
+                details={"tool": tool, DetailKey.MISSING_TOOLS: [tool]},
+            )
+        ]
+    except (PreparationError, OSError, ValueError, RecursionError) as error:
+        return [
+            unavailable_finding(
+                _TYPOS_RULE,
+                error,
+                severity="warning",
+                details={"tool": tool},
+            )
+        ]
+    findings = _hits_to_findings(
+        document,
+        _TYPOS_RULE,
+        tool,
+        adapter_res.hits,
+        clean_message=f"No prose typo suggestions reported by {tool}.",
+        emit_clean_pass=not adapter_res.incomplete,
+    )
+    findings.extend(
+        _warning_notes(
+            _TYPOS_RULE,
+            tool,
+            adapter_res.warnings,
+            document.graph.main,
+            incomplete=adapter_res.incomplete,
+        )
+    )
+    if adapter_res.incomplete and not adapter_res.warnings and not findings:
+        findings.append(
+            Finding(
+                _TYPOS_RULE,
+                f"{tool}: Reported incomplete results.",
+                severity="warning",
+                status="inconclusive",
+                incomplete=True,
+                path=document.graph.main,
+                evidence_kind=EvidenceKind.HEURISTIC,
+                details={"tool": tool},
+            )
+        )
+    return findings
+
+
+async def lint_prose_with_tools(
+    root: Path,
+    main: str,
+    work: Path,
+    runner: CommandRunner,
+    *,
+    manuscript_options: ManuscriptCheckOptions | None = None,
+    prose_options: ProseCheckOptions | None = None,
+    analysed: AnalysedSource | None = None,
+) -> list[Finding]:
+    """Run all configured offline prose linters over extracted body prose (``STY402``)."""
+    options = prose_options or ProseCheckOptions()
+    linters = active_local_prose_linters(manuscript_options, options)
+    if not linters:
+        return []
+    analysis = reuse_or_analyse(root, main, analysed)
+    document = analysis.expanded
+    if document is None:
+        return []
+    prose = extract_prose_projection(document, include_segments=False).clean_prose
+    accept_words, wordlist_warnings = load_shared_wordlists(root, options)
+    findings: list[Finding] = [
+        Finding(
+            _TYPOS_RULE,
+            note,
+            severity="warning",
+            status="inconclusive",
+            path=document.graph.main,
+            evidence_kind=EvidenceKind.HEURISTIC,
+            details={"outcome": "wordlist_skipped"},
+        )
+        for note in wordlist_warnings
+    ]
+    work.mkdir(parents=True, exist_ok=True)
+    work = work.resolve()
+    for tool in linters:
+        findings.extend(
+            await _run_one_linter(tool, root, work, runner, document, prose, options, accept_words)
         )
     return findings
 
@@ -235,48 +303,112 @@ async def lint_prose_with_tool(
     tool: ProseLinter = "typos",
     analysed: AnalysedSource | None = None,
 ) -> list[Finding]:
-    """Run ``typos``, ``vale``, or ``harper-cli`` over ``StyleContext.prose`` (``STY402``)."""
+    """Backward-compatible single-tool entry point for ``STY402``."""
+    return await lint_prose_with_tools(
+        root,
+        main,
+        work,
+        runner,
+        prose_options=ProseCheckOptions(linters=(tool,)),
+        analysed=analysed,
+    )
+
+
+def _metrics_summary_finding(
+    document: ExpandedDocument,
+    result: StyleReadabilityResult,
+) -> Finding:
+    """Summarize parsed GNU ``style`` readability metrics as an informational finding."""
+    metrics = result.metrics
+    parts: list[str] = []
+    for key, label in (
+        ("kincaid", "Kincaid"),
+        ("ari", "ARI"),
+        ("flesch", "Flesch"),
+        ("fog", "Fog"),
+        ("smog", "SMOG"),
+        ("words", "words"),
+        ("sentences", "sentences"),
+    ):
+        if key in metrics:
+            parts.append(f"{label}={metrics[key]}")
+    if "passive_pct" in metrics:
+        parts.append(f"passive={metrics['passive_pct']}%")
+    summary = ", ".join(parts) if parts else "no readability scores parsed"
+    return Finding(
+        _READABILITY_RULE,
+        f"style: Readability summary ({summary}).",
+        severity="info",
+        status="passed",
+        path=document.graph.main,
+        evidence_kind=EvidenceKind.HEURISTIC,
+        details={"tool": "style", "metrics": metrics},
+    )
+
+
+async def check_prose_readability(
+    root: Path,
+    main: str,
+    work: Path,
+    runner: CommandRunner,
+    *,
+    prose_options: ProseCheckOptions | None = None,
+    analysed: AnalysedSource | None = None,
+) -> list[Finding]:
+    """Run GNU ``style`` readability metrics and sentence alerts (``STY403``)."""
+    options = prose_options or ProseCheckOptions()
+    if not options.readability_enabled:
+        return []
     analysis = reuse_or_analyse(root, main, analysed)
     document = analysis.expanded
     if document is None:
         return []
-    prose = StyleContext(document).prose
+    prose = extract_prose_projection(document, include_segments=False).clean_prose
     work.mkdir(parents=True, exist_ok=True)
-    prose_file = work / "prose.txt"
-    prose_file.write_text(prose, encoding="utf-8")
-    argv = _linter_argv(tool, prose_file)
+    style_work = work.resolve() / "style"
     try:
-        result = await runner.run(argv, work, work)
-    except (ToolUnavailableError, PreparationError, OSError) as error:
-        return [unavailable_finding(_RULE, error, severity="warning")]
-    if result.timed_out or result.output_limited or result.resource_exceeded is not None:
+        result = await run_gnu_style(style_work, runner, prose, options)
+    except ToolUnavailableError as error:
         return [
             unavailable_finding(
-                _RULE,
-                PreparationError(f"{tool} exceeded resource limits"),
+                _READABILITY_RULE,
+                error,
                 severity="warning",
+                details={"tool": "style", DetailKey.MISSING_TOOLS: ["style"]},
             )
         ]
-    if result.returncode not in _allowed_exit_codes(tool):
+    except (PreparationError, OSError, ValueError, RecursionError) as error:
         return [
             unavailable_finding(
-                _RULE,
-                PreparationError(f"{tool} failed with exit status {result.returncode}"),
+                _READABILITY_RULE,
+                error,
                 severity="warning",
+                details={"tool": "style"},
             )
         ]
-    try:
-        hits = _parse_linter_output(tool, result.stdout, prose)
-    except PreparationError as error:
-        return [unavailable_finding(_RULE, error, severity="warning")]
-    if result.returncode != 0 and not hits:
-        return [
-            unavailable_finding(
-                _RULE,
-                PreparationError(
-                    f"{tool} exited with status {result.returncode} without parseable hits"
-                ),
-                severity="warning",
+    findings: list[Finding] = []
+    if options.style_report_metrics and result.metrics:
+        findings.append(_metrics_summary_finding(document, result))
+    if result.hits:
+        findings.extend(
+            _hits_to_findings(
+                document,
+                _READABILITY_RULE,
+                "style",
+                result.hits,
+                clean_message="No readability sentence alerts reported by style.",
             )
-        ]
-    return _hits_to_findings(document, prose, tool, hits)
+        )
+    elif not findings:
+        findings.append(
+            Finding(
+                _READABILITY_RULE,
+                "No readability sentence alerts reported by style.",
+                severity="info",
+                status="passed",
+                path=document.graph.main,
+                evidence_kind=EvidenceKind.HEURISTIC,
+                details={"tool": "style", "metrics": result.metrics},
+            )
+        )
+    return findings

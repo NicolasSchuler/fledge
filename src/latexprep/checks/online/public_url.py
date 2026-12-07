@@ -22,7 +22,13 @@ from urllib.parse import (
     urlunsplit,
 )
 
-from ...core.options.online_options import FetchOutcome, NetworkFailure
+from ...core.options.online_options import (
+    RESERVED_DNS_SUFFIXES,
+    FetchOutcome,
+    NetworkFailure,
+    is_public_ip_address,
+    parse_languagetool_endpoint,
+)
 
 _SECRET_KEY = re.compile(
     r"token|secret|password|passwd|api.?key|authorization|signature|credential|session|jwt|bearer"
@@ -32,35 +38,7 @@ _SECRET_KEY = re.compile(
 _MAX_URL_CHARACTERS = 8192
 _MAX_HOST_CHARACTERS = 253
 _DNS_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
-# Names that never resolve on the public internet, or only inside a private network.
-_RESERVED_SUFFIXES = (
-    ".localhost",
-    ".local",
-    ".localdomain",
-    ".internal",
-    ".home",
-    ".onion",
-    ".test",
-    ".invalid",
-    ".example",
-)
 _STANDARD_PORTS = {"http": 80, "https": 443}
-# Special-use blocks whose is_global classification differs across supported Python
-# releases, including embedded-IPv4 transition routes.
-_SPECIAL_IPV6_NETWORKS = tuple(
-    ipaddress.IPv6Network(prefix)
-    for prefix in (
-        "64:ff9b::/96",
-        "64:ff9b:1::/48",
-        "2002::/16",
-        "2001::/23",
-        "3fff::/20",
-        "5f00::/16",
-    )
-)
-_SPECIAL_IPV4_NETWORKS = tuple(
-    ipaddress.IPv4Network(prefix) for prefix in ("192.0.0.0/24", "192.88.99.0/24")
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,28 +103,36 @@ def require_public_ip(value: str) -> str:
         raise NetworkFailure(
             FetchOutcome.UNSAFE_TARGET, "DNS returned an invalid IP address"
         ) from error
-    mapped = getattr(address, "ipv4_mapped", None)
-    checked = mapped or address
-    special = (
-        isinstance(address, ipaddress.IPv6Address)
-        and any(address in network for network in _SPECIAL_IPV6_NETWORKS)
-    ) or (
-        isinstance(checked, ipaddress.IPv4Address)
-        and any(checked in network for network in _SPECIAL_IPV4_NETWORKS)
-    )
-    if (
-        not checked.is_global
-        or special
-        or checked.is_multicast
-        or checked.is_reserved
-        or checked.is_loopback
-        or checked.is_link_local
-        or checked.is_unspecified
-        or getattr(address, "scope_id", None)
-    ):
+    if not is_public_ip_address(address):
         raise NetworkFailure(
             FetchOutcome.UNSAFE_TARGET,
             "Private, local, reserved or multicast network targets are forbidden",
+        )
+    return str(address)
+
+
+def require_loopback_ip(value: str) -> str:
+    """Normalize ``value`` as a loopback IP address (``127.0.0.0/8`` or ``::1``) only.
+
+    Used exclusively for an explicitly configured local LanguageTool server URL; refuses
+    RFC1918 LAN, link-local, cloud metadata and globally routable addresses.
+
+    Returns:
+        The normalized loopback address.
+
+    Raises:
+        NetworkFailure: ``value`` is not a loopback IP address or carries a scope id.
+    """
+    try:
+        address = ipaddress.ip_address(value)
+    except ValueError as error:
+        raise NetworkFailure(FetchOutcome.UNSAFE_TARGET, "Invalid loopback IP address") from error
+    mapped = getattr(address, "ipv4_mapped", None)
+    checked = mapped or address
+    if not checked.is_loopback or getattr(address, "scope_id", None):
+        raise NetworkFailure(
+            FetchOutcome.UNSAFE_TARGET,
+            "Loopback LanguageTool server targets must resolve strictly to a loopback address",
         )
     return str(address)
 
@@ -210,7 +196,7 @@ def _public_host(hostname: str, parts: SplitResult) -> tuple[str, int]:
             DNS name nor an IP address.
     """
     host = hostname.encode("idna").decode("ascii").lower().rstrip(".")
-    if host.endswith(_RESERVED_SUFFIXES):
+    if host.endswith(RESERVED_DNS_SUFFIXES):
         raise NetworkFailure(
             FetchOutcome.UNSAFE_TARGET, "Reserved or local DNS names are forbidden"
         )
@@ -262,3 +248,15 @@ def parse_public_url(url: str) -> Target:
         port,
         request_path,
     )
+
+
+def parse_languagetool_url(url: str) -> tuple[Target, bool]:
+    """Validate an explicit LanguageTool endpoint URL, returning ``(target, is_loopback)``.
+
+    Allows either a public ``https://`` server (including ``api.languagetoolplus.com``) or
+    an explicit loopback server (``http://127.0.0.1:<port>/...``,
+    ``http://localhost:<port>/...``, ``http://[::1]:<port>/...``). Refuses embedded
+    credentials, query parameters, fragments, and non-loopback private/LAN hosts.
+    """
+    normalized, scheme, host, port, path, is_loopback = parse_languagetool_endpoint(url)
+    return Target(normalized, scheme, host, port, path), is_loopback

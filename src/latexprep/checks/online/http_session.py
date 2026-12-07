@@ -24,11 +24,11 @@ import socket
 import ssl
 import time
 from collections import defaultdict
-from collections.abc import AsyncGenerator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from functools import cache
 from typing import NamedTuple
-from urllib.parse import urljoin
+from urllib.parse import urlencode, urljoin
 
 from ...core.limits import DEFAULT_LEASE_MEMORY_MB, IO_CHUNK_BYTES, MIB
 from ...core.options.online_options import (
@@ -40,7 +40,14 @@ from ...core.options.online_options import (
 from ...core.resource_budget import ResourceBudget
 from .http_wire import Response, build_request, read_response
 from .pinned_dns import JobResolver, Resolver
-from .public_url import Target, parse_public_url, redact_url, require_public_ip
+from .public_url import (
+    Target,
+    parse_languagetool_url,
+    parse_public_url,
+    redact_url,
+    require_loopback_ip,
+    require_public_ip,
+)
 
 # Log lines name the host and the outcome only: a URL can carry a credential or a query
 # secret, and the contact address of the user agent is never logged.
@@ -103,6 +110,9 @@ class ExchangeRequest(NamedTuple):
     max_body_bytes: int
     user_agent: str = DEFAULT_USER_AGENT
     connect_timeout: float | None = None
+    body: bytes = b""
+    content_type: str | None = None
+    allow_loopback: bool = False
 
 
 Transport = Callable[[ExchangeRequest], Awaitable[Response]]
@@ -173,13 +183,25 @@ async def exchange(request: ExchangeRequest) -> Response:
         NetworkFailure: The address is not public, or the response is malformed or over a
             bound.
     """
-    address = require_public_ip(request.address)
+    address = (
+        require_loopback_ip(request.address)
+        if request.allow_loopback
+        else require_public_ip(request.address)
+    )
     context = default_ssl_context() if request.target.scheme == "https" else None
     reader, writer = await open_pinned(
         request.target, address, ssl_context=context, connect_timeout=request.connect_timeout
     )
     try:
-        writer.write(build_request(request.method, request.target, request.user_agent))
+        writer.write(
+            build_request(
+                request.method,
+                request.target,
+                request.user_agent,
+                body=request.body,
+                content_type=request.content_type,
+            )
+        )
         await writer.drain()
         head_only = not request.want_body or request.method == "HEAD"
         return await read_response(reader, head_only=head_only, limit=request.max_body_bytes)
@@ -247,6 +269,18 @@ def _error_code(error: BaseException) -> str | None:
     if isinstance(cause, OSError) and cause.errno is not None:
         return errno.errorcode.get(cause.errno)
     return None
+
+
+@dataclass(frozen=True, slots=True)
+class _PostPayload:
+    """Optional POST body metadata passed through ``OnlineClient._one``."""
+
+    body: bytes = b""
+    content_type: str | None = None
+    allow_loopback: bool = False
+
+
+_NO_PAYLOAD = _PostPayload()
 
 
 class _BoundedCache:
@@ -407,6 +441,72 @@ class OnlineClient:
             result = await self._fetch_uncached(url, want_body=want_body)
             self.cache.put(key, result)
             return result
+
+    async def post_form(
+        self,
+        url: str,
+        fields: Sequence[tuple[str, str]],
+        *,
+        allow_loopback: bool = False,
+    ) -> Fetch:
+        """Send an uncached, non-redirecting UTF-8 form POST within the client's bounds.
+
+        Neither request fields nor bodies are cached or logged, and 3xx redirects are
+        refused so credentials cannot leak to another host.
+
+        Args:
+            url: The destination URL.
+            fields: Form ``(name, value)`` pairs encoded as ``application/x-www-form-urlencoded``.
+            allow_loopback: When ``True``, parse ``url`` via :func:`parse_languagetool_url`
+                so an explicitly configured loopback server (``127.0.0.1``/``localhost``/``::1``)
+                is permitted alongside public HTTPS servers.
+
+        Returns:
+            How the POST ended; every transport or policy failure becomes a :class:`Fetch`.
+        """
+        trail = _Trail(url)
+        allowance = _Allowance(self.options.online_timeout_seconds)
+        body = urlencode(fields).encode("utf-8")
+        content_type = "application/x-www-form-urlencoded; charset=utf-8"
+        try:
+            target, is_loopback = (
+                parse_languagetool_url(url) if allow_loopback else (parse_public_url(url), False)
+            )
+            trail.host = target.host
+            response = await self._one(
+                target,
+                "POST",
+                want_body=True,
+                allowance=allowance,
+                payload=_PostPayload(body, content_type, is_loopback),
+            )
+            if response.status in _REDIRECT_STATUSES:
+                raise NetworkFailure(
+                    FetchOutcome.UNSAFE_TARGET,
+                    "POST requests do not follow HTTP redirects",
+                )
+            outcome = _http_outcome(response.status)
+            return Fetch(
+                outcome,
+                redact_url(target.url),
+                response,
+                host=target.host,
+                elapsed_seconds=allowance.spent,
+            )
+        except NetworkFailure as error:
+            return self._failed(trail, allowance, error.outcome, str(error), error)
+        except TimeoutError as error:
+            return self._failed(
+                trail, allowance, FetchOutcome.TIMEOUT, self._timeout_reason(allowance), error
+            )
+        except ssl.SSLError as error:
+            return self._failed(
+                trail, allowance, FetchOutcome.TLS_FAILURE, _tls_reason(error), error
+            )
+        except (OSError, ValueError, asyncio.IncompleteReadError) as error:
+            return self._failed(
+                trail, allowance, FetchOutcome.UNAVAILABLE, _transport_reason(error), error
+            )
 
     async def _fetch_uncached(self, url: str, *, want_body: bool) -> Fetch:
         """Fetch ``url`` over the network, turning every network failure into a result.
@@ -584,7 +684,13 @@ class OnlineClient:
         return self.budget.lease("online request", memory_mb=DEFAULT_LEASE_MEMORY_MB)
 
     async def _one(
-        self, target: Target, method: str, *, want_body: bool, allowance: _Allowance
+        self,
+        target: Target,
+        method: str,
+        *,
+        want_body: bool,
+        allowance: _Allowance,
+        payload: _PostPayload = _NO_PAYLOAD,
     ) -> Response:
         """Make one request, spaced from the last request to the same host and counted.
 
@@ -595,6 +701,7 @@ class OnlineClient:
             method: The request method.
             want_body: Whether to read the response body.
             allowance: The fetch's remaining network time.
+            payload: Optional POST body and loopback policy.
 
         Returns:
             The response.
@@ -624,7 +731,7 @@ class OnlineClient:
                 started = time.monotonic()
                 self._next_request[host] = started + interval
                 response = await self._over_network(
-                    target, method, want_body=want_body, allowance=allowance
+                    target, method, want_body=want_body, allowance=allowance, payload=payload
                 )
                 logger.debug(
                     "online %s %s: HTTP %d in %.2f s (request %d of %d)",
@@ -641,40 +748,44 @@ class OnlineClient:
                 return response
 
     async def _over_network(
-        self, target: Target, method: str, *, want_body: bool, allowance: _Allowance
+        self,
+        target: Target,
+        method: str,
+        *,
+        want_body: bool,
+        allowance: _Allowance,
+        payload: _PostPayload = _NO_PAYLOAD,
     ) -> Response:
-        """Resolve the host and ask its first reachable public address within the time left.
-
-        The time the request takes is deducted from ``allowance``.
-
-        Args:
-            target: The URL to ask.
-            method: The request method.
-            want_body: Whether to read the response body.
-            allowance: The fetch's remaining network time.
-
-        Returns:
-            The response.
-
-        Raises:
-            TimeoutError: The request timeout or the fetch's allowance ran out.
-            NetworkFailure: An address is not public, or the exchange failed.
-        """
+        """Resolve the host and ask its first reachable address within the time left."""
         limit = min(self.options.online_timeout_seconds, allowance.remaining)
         if limit <= 0:
             raise TimeoutError
         started = time.monotonic()
         try:
             async with asyncio.timeout(limit):
-                addresses = await self._resolve(target.host, target.port)
-                # Recheck injected/resolver answers; each request pins one validated address.
-                addresses = tuple(require_public_ip(address) for address in addresses)
-                return await self._first_reachable(target, addresses, method, want_body=want_body)
+                if payload.allow_loopback:
+                    raw_addresses = (
+                        ("127.0.0.1", "::1") if target.host == "localhost" else (target.host,)
+                    )
+                    addresses = tuple(require_loopback_ip(address) for address in raw_addresses)
+                else:
+                    raw_addresses = await self._resolve(target.host, target.port)
+                    # Recheck injected/resolver answers; each request pins one validated address.
+                    addresses = tuple(require_public_ip(address) for address in raw_addresses)
+                return await self._first_reachable(
+                    target, addresses, method, want_body=want_body, payload=payload
+                )
         finally:
             allowance.remaining -= time.monotonic() - started
 
     async def _first_reachable(
-        self, target: Target, addresses: tuple[str, ...], method: str, *, want_body: bool
+        self,
+        target: Target,
+        addresses: tuple[str, ...],
+        method: str,
+        *,
+        want_body: bool,
+        payload: _PostPayload = _NO_PAYLOAD,
     ) -> Response:
         """Ask the first validated address that accepts a connection.
 
@@ -689,6 +800,7 @@ class OnlineClient:
                 are tried.
             method: The request method.
             want_body: Whether to read the response body.
+            payload: Optional POST body and loopback policy.
 
         Returns:
             The response of the first address that accepted a connection.
@@ -713,6 +825,9 @@ class OnlineClient:
                 self.options.online_max_response_bytes,
                 self.options.user_agent_for(target.host),
                 connect_timeout,
+                payload.body,
+                payload.content_type,
+                payload.allow_loopback,
             )
             try:
                 return await self._transport(request)

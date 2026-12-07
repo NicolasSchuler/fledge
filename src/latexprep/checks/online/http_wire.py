@@ -35,6 +35,7 @@ _CHUNK_SIZE_LINE = re.compile(rb"[0-9a-fA-F]+\r\n")
 # What the request asks for: JSON preferred, and the plain body, never compressed.
 _ACCEPT = "application/json, */*;q=0.1"
 _BODY_LIMIT_MESSAGE = "Metadata response exceeded its byte limit"
+_STANDARD_PORTS = {"http": 80, "https": 443}
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,25 +70,42 @@ class Response:
         return values[0] if values else None
 
 
-def build_request(method: str, target: Target, user_agent: str) -> bytes:
-    """Encode the request for ``target`` as ASCII bytes; the connection is closed after one reply.
+def build_request(
+    method: str,
+    target: Target,
+    user_agent: str,
+    *,
+    body: bytes = b"",
+    content_type: str | None = None,
+) -> bytes:
+    """Encode the request for ``target``; the connection is closed after one reply.
 
     Args:
-        method: The request method, ``GET`` or ``HEAD``.
-        target: The host and path to request; an IPv6 host is bracketed in ``Host``.
+        method: The request method (``GET``, ``HEAD`` or ``POST``).
+        target: The host, port and path to request; an IPv6 host is bracketed in ``Host``.
         user_agent: The ``User-Agent`` header value.
+        body: Optional request body bytes (for example UTF-8 form-encoded POST payload).
+        content_type: Optional ``Content-Type`` header value sent with ``body``.
 
     Returns:
-        The request head, which asks for JSON preferred and an uncompressed body.
+        The request head (ASCII) followed by ``body``.
     """
     authority = f"[{target.host}]" if ":" in target.host else target.host
-    request = (
+    if target.port != _STANDARD_PORTS.get(target.scheme) and f":{target.port}" in target.url:
+        authority = f"{authority}:{target.port}"
+    extra_headers = ""
+    if content_type:
+        extra_headers += f"Content-Type: {content_type}\r\n"
+    if body or method == "POST":
+        extra_headers += f"Content-Length: {len(body)}\r\n"
+    head = (
         f"{method} {target.path} HTTP/1.1\r\nHost: {authority}\r\n"
         f"User-Agent: {user_agent}\r\n"
         f"Accept: {_ACCEPT}\r\nAccept-Encoding: identity\r\n"
+        f"{extra_headers}"
         "Connection: close\r\n\r\n"
-    )
-    return request.encode("ascii")
+    ).encode("ascii")
+    return head + body if body else head
 
 
 async def _read_status(reader: asyncio.StreamReader) -> tuple[int, int]:
