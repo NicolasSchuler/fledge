@@ -235,7 +235,7 @@ class RuleTriggerSerializationAndSyncTests(unittest.TestCase):
     def test_rule_activation_agrees_with_rule_triggers_across_all_rules(self) -> None:
         defaults = Settings()
         top_level = defaults.top_level_values()
-        self.assertEqual(len(RULES), 241)
+        self.assertEqual(len(RULES), 307)
 
         for rule in RULES:
             with self.subTest(code=rule.code):

@@ -15,7 +15,7 @@ reads inside them do.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Collection, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field, replace
 from functools import partial
@@ -513,17 +513,41 @@ def _relative_to_source(findings: list[Finding], root: Path) -> list[Finding]:
     ]
 
 
-async def _inspect_included_figures(
-    context: _PdfCheckContext, source: AnalysedSource, main: str
-) -> list[Finding]:
-    """Apply the font and artwork policies to each literal PDF figure of the source graph.
+def _recorder_figure_inputs(root: Path, recorder_inputs: Collection[str]) -> _FigureInputs:
+    """Return the existing PDF figures recorded by a complete TeX build trace."""
+    figures = tuple(
+        root / name
+        for name in sorted(
+            {
+                name
+                for name in recorder_inputs
+                if Path(name).suffix.lower() == ".pdf" and (root / name).is_file()
+            }
+        )
+    )
+    return _FigureInputs(figures, True)
 
-    At most ``MAX_FIGURE_INPUTS`` figures are inspected.
+
+async def _inspect_included_figures(
+    context: _PdfCheckContext,
+    source: AnalysedSource,
+    main: str,
+    *,
+    recorder_inputs: Collection[str] | None = None,
+) -> list[Finding]:
+    """Apply the font and artwork policies to each included PDF figure of the build or source graph.
+
+    When a complete build recorder trace (``recorder_inputs``) is supplied, it establishes
+    the exact set of included PDF figures without inheriting unrelated source-graph
+    uncertainties. Otherwise the literal source graph is used. At most
+    ``MAX_FIGURE_INPUTS`` figures are inspected.
 
     Args:
         context: The checked PDF and what its groups share.
         source: The analysed source project.
         main: The main file.
+        recorder_inputs: Project-relative inputs recorded by a complete TeX build, or
+            ``None`` to fall back to the literal source graph.
 
     Returns:
         The scope findings, then the measured findings with source-relative paths.
@@ -533,7 +557,12 @@ async def _inspect_included_figures(
     figure_artwork = artwork_checks_enabled(settings.figure_artwork)
     if not (figure_fonts or figure_artwork):
         return []
-    paths, complete = await _read(budget, "included PDF graph", _figure_inputs, source)
+    if recorder_inputs is not None:
+        paths, complete = await _read(
+            budget, "included PDF recorder", _recorder_figure_inputs, source.root, recorder_inputs
+        )
+    else:
+        paths, complete = await _read(budget, "included PDF graph", _figure_inputs, source)
     exhaustive = complete and len(paths) <= MAX_FIGURE_INPUTS
     inspected = paths[:MAX_FIGURE_INPUTS]
     findings = []
@@ -571,6 +600,7 @@ async def run_project_pdf_checks(  # noqa: PLR0913 - preserves standalone positi
     *,
     analysed: AnalysedSource | None = None,
     sessions: PdfJobSessions | None = None,
+    recorder_inputs: Collection[str] | None = None,
 ) -> list[Finding]:
     """Inspect frozen PDF inputs; read source metadata only under shared admission.
 
@@ -585,6 +615,8 @@ async def run_project_pdf_checks(  # noqa: PLR0913 - preserves standalone positi
         analysed: Shares the source analysis of the same root and main file with other
             checks; the metadata and figure groups share one either way.
         sessions: The job's PDF session registry, or ``None``.
+        recorder_inputs: Project-relative inputs recorded by a complete TeX build trace,
+            used to scope included PDF figure checks without source-graph uncertainty.
 
     Returns:
         The findings of every group.
@@ -596,7 +628,13 @@ async def run_project_pdf_checks(  # noqa: PLR0913 - preserves standalone positi
             [
                 partial(_inspect_pdf_details_with_source_metadata, context, source, main),
                 partial(_inspect_pdf_privacy, context),
-                partial(_inspect_included_figures, context, source, main),
+                partial(
+                    _inspect_included_figures,
+                    context,
+                    source,
+                    main,
+                    recorder_inputs=recorder_inputs,
+                ),
                 partial(_inspect_pdf_artwork, context),
                 partial(_inspect_pdf_structure, context),
             ],

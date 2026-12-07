@@ -8,7 +8,7 @@ are only known once a prerequisite finished are read when the task starts.
 from __future__ import annotations
 
 import inspect
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
@@ -20,7 +20,6 @@ from ..build.latexmk_build import SELECTABLE_BUILD_ERRORS, BuildOptions
 from ..checks.bibliography.checks import check_bibliography_coverage_and_fields
 from ..checks.bibliography.integrity import check_bibliography_integrity
 from ..checks.build.build_checks import check_local_package_shadows
-from ..checks.chktex.lint import CHKTEX_MEMORY_MB, lint_with_chktex
 from ..checks.manuscript.author_records import check_author_records
 from ..checks.manuscript.constraints import check_manuscript_constraints
 from ..checks.manuscript.structure_checks import check_manuscript_structure
@@ -38,12 +37,12 @@ from ..core.options.manuscript_check_options import ManuscriptCheckOptions
 from ..core.options.submission_options import SubmissionOptions
 from ..core.options.workflow_options import ComparisonOptions
 from ..core.resource_budget import ResourceClass
-from ..core.rules.chktex_rules import CHKTEX_WARNING
 from ..core.setting_choices import Engine
 from ..core.settings import Settings
 from ..tex.analysed_source import AnalysedSource, reuse_or_analyse
 from ..tex.source_analysis import SourceAnalysis, analyze_sources
 from .job_context import JobCommand, JobContext, pdf_check_settings
+from .optional_tool_tasks import optional_tool_tasks
 from .pdf_pipeline import run_project_pdf_checks
 from .scheduler import Task
 
@@ -157,16 +156,18 @@ async def build_document(
     )
 
 
-def _accepts_sessions_keyword(callback: object) -> bool:
-    """Return whether ``callback`` accepts a ``sessions`` keyword argument or ``**kwargs``."""
+def _accepts_keyword(callback: object, name: str) -> bool:
+    """Return whether ``callback`` accepts keyword argument ``name`` or ``**kwargs``."""
+    target = getattr(callback, "side_effect", None)
+    inspected = target if callable(target) else callback
     try:
-        signature = inspect.signature(callback)  # type: ignore[arg-type]
+        signature = inspect.signature(inspected)  # type: ignore[arg-type]
     except (TypeError, ValueError):
         return False
     return any(
         parameter.kind is inspect.Parameter.VAR_KEYWORD
         or (
-            parameter.name == "sessions"
+            parameter.name == name
             and parameter.kind
             in (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
         )
@@ -188,7 +189,7 @@ def _call_compare_pdfs(
         "options": options,
         "previews": context.previews(stage),
     }
-    if _accepts_sessions_keyword(context.backends.compare_pdfs):
+    if _accepts_keyword(context.backends.compare_pdfs, "sessions"):
         kwargs["sessions"] = context.pdf_sessions
     return context.backends.compare_pdfs(
         left,
@@ -205,7 +206,7 @@ def _call_inspect_pdf(context: JobContext, pdf: Path, work: Path) -> Awaitable[l
         "options": context.settings.pdf,
         "budget": context.budget,
     }
-    if _accepts_sessions_keyword(context.backends.inspect_pdf):
+    if _accepts_keyword(context.backends.inspect_pdf, "sessions"):
         kwargs["sessions"] = context.pdf_sessions
     return context.backends.inspect_pdf(
         pdf,
@@ -627,72 +628,23 @@ def _online_references(
     )
 
 
-def _chktex_lint(context: JobContext, root: Path, main: str) -> Awaitable[list[Finding]]:
-    """Run the chktex lint of ``main`` under ``root`` in the job's ``chktex`` work folder.
-
-    Args:
-        context: The job, whose runner runs chktex and which shares the source analysis.
-        root: The source tree.
-        main: The main file.
-
-    Returns:
-        An awaitable of the lint's findings.
-    """
-    return lint_with_chktex(
-        root,
-        main,
-        context.work / "chktex",
-        context.runner,
-        analysed=_shared_analysis(context, root, main),
-    )
-
-
-def _chktex_tasks(
-    context: JobContext, snapshot: Callable[[], Path], main: str | None
-) -> list[Task[list[Finding]]]:
-    """Build the chktex lint task when CHK001 is selected and a main file is known.
-
-    The lint reads the project as imported, which ``snapshot()`` returns while the tasks are
-    built: the inputs that ``prepare`` selects later hold only the files the build read, and
-    leave out the project's ``.chktexrc``. The lint needs no build; its task holds a lease
-    for the chktex runs.
-
-    Args:
-        context: The job.
-        snapshot: Returns the source tree; called once, here.
-        main: The main file, or ``None``.
-
-    Returns:
-        The task, or nothing.
-    """
-    if main is None or not suggestion_selected(context.settings.checks, CHKTEX_WARNING.code):
-        return []
-    root, selected_main = snapshot(), main
-    return [
-        Task(
-            TaskName.CHKTEX_LINT,
-            lambda: _chktex_lint(context, root, selected_main),
-            memory_mb=CHKTEX_MEMORY_MB,
-        )
-    ]
-
-
 def _configured_pdf_checks(
-    context: JobContext, pdf: Path, root: Path, main: str, directory: str, role: BuiltPdfRole
+    context: JobContext,
+    pdf: Path,
+    root: Path,
+    main: str,
+    directory: str,
+    role: BuiltPdfRole,
+    *,
+    recorder_inputs: Collection[str] | None = None,
 ) -> Awaitable[list[Finding]]:
-    """Run the configured PDF checks of ``pdf``, with expected values read from ``root``.
-
-    Args:
-        context: The job.
-        pdf: The PDF to check.
-        root: The source tree that the expected values are read from.
-        main: The main file.
-        directory: The name of the workspace directory, under the job's work directory.
-        role: Which PDF of the job ``pdf`` is; the checks judge the PDF a job ships.
-
-    Returns:
-        An awaitable of the findings.
-    """
+    """Run configured PDF checks of ``pdf`` with expected values from ``root``."""
+    kwargs: dict[str, Any] = {
+        "analysed": _shared_analysis(context, root, main),
+        "sessions": context.pdf_sessions,
+    }
+    if recorder_inputs is not None and _accepts_keyword(run_project_pdf_checks, "recorder_inputs"):
+        kwargs["recorder_inputs"] = recorder_inputs
     return run_project_pdf_checks(
         pdf,
         root,
@@ -701,8 +653,7 @@ def _configured_pdf_checks(
         context.runner,
         replace(pdf_check_settings(context.settings), built_pdf_role=role),
         context.budget,
-        analysed=_shared_analysis(context, root, main),
-        sessions=context.pdf_sessions,
+        **kwargs,
     )
 
 
@@ -746,7 +697,7 @@ def source_analysis_tasks(
             lambda: _submission_checks(context, snapshot(), main, submission),
         )
     )
-    tasks.extend(_chktex_tasks(context, snapshot, main))
+    tasks.extend(optional_tool_tasks(context, snapshot, main))
     # A released package needs evidence about its transformed references. Run
     # online checks once per document, on the final extraction for preparation,
     # without spending a second request allowance on the original snapshot.
@@ -848,7 +799,17 @@ def baseline_pdf_tasks(
         after_baseline(
             TaskName.BASELINE_CONFIGURED_PDF_CHECKS,
             lambda: _configured_pdf_checks(
-                context, baseline_pdf(), snapshot(), main, "additional-baseline", role
+                context,
+                baseline_pdf(),
+                snapshot(),
+                main,
+                "additional-baseline",
+                role,
+                recorder_inputs=(
+                    frozenset(baseline().recorder_project_inputs)
+                    if baseline().recorder_complete
+                    else None
+                ),
             ),
         )
     ]
@@ -902,6 +863,7 @@ class FinalExtraction:
     final_pdf: Path
     submission: SubmissionOptions
     reference: Path | None
+    recorder_inputs: frozenset[str] | None = None
 
 
 def final_verification_tasks(context: JobContext, extraction: FinalExtraction) -> list[FinalTask]:
@@ -912,7 +874,7 @@ def final_verification_tasks(context: JobContext, extraction: FinalExtraction) -
 def _final_source_tasks(context: JobContext, extraction: FinalExtraction) -> list[FinalTask]:
     """Build the tasks that check the extracted sources."""
     root, main, settings = extraction.root, extraction.main, context.settings
-    return [
+    tasks: list[FinalTask] = [
         Task(
             TaskName.FINAL_SOURCE_CHECKS,
             lambda: _final_sources(context, root, main, settings),
@@ -926,6 +888,23 @@ def _final_source_tasks(context: JobContext, extraction: FinalExtraction) -> lis
             lambda: _submission_checks(context, root, main, extraction.submission),
         ),
     ]
+    if settings.bibliography_checks.validate_biber_datamodel:
+        from ..checks.bibliography.biber_datamodel import check_biber_datamodel
+
+        tasks.append(
+            Task(
+                "final biber datamodel",
+                lambda: check_biber_datamodel(
+                    root,
+                    main,
+                    context.work / "final-biber-datamodel",
+                    context.runner,
+                    analysed=_shared_analysis(context, root, main),
+                ),
+                memory_mb=settings.build_memory_mb,
+            )
+        )
+    return tasks
 
 
 def _final_pdf_tasks(context: JobContext, extraction: FinalExtraction) -> list[Task[list[Finding]]]:
@@ -955,7 +934,13 @@ def _final_pdf_tasks(context: JobContext, extraction: FinalExtraction) -> list[T
         Task.composite(
             TaskName.FINAL_CONFIGURED_PDF_CHECKS,
             lambda: _configured_pdf_checks(
-                context, final_pdf, root, main, "additional-final", BuiltPdfRole.PUBLISHED
+                context,
+                final_pdf,
+                root,
+                main,
+                "additional-final",
+                BuiltPdfRole.PUBLISHED,
+                recorder_inputs=extraction.recorder_inputs,
             ),
         ),
     ]

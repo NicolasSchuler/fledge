@@ -14,8 +14,9 @@ from collections.abc import Iterable, Mapping
 from dataclasses import is_dataclass, replace
 
 from ..core.check_selection import CheckSelection, suggestion_selected
-from ..core.findings import Finding
+from ..core.findings import DetailKey, Finding
 from ..core.rules.rules import BY_NAME, MANDATORY_CODES, RULES
+from ..core.setting_choices import OPTIONAL_TOOLS, MissingOptionalTools
 
 # Settings group (None for top-level settings) and the disabled value of each field that
 # activates an opt-in check. Names are the TOML setting names; a group is a field of
@@ -203,7 +204,61 @@ def _weighted(finding: Finding, selection: CheckSelection) -> Finding:
     return finding
 
 
-def selected_findings(findings: Iterable[Finding], selection: CheckSelection) -> list[Finding]:
+# Rules for which an otherwise-required build tool (such as ``biber``) is purely optional.
+_OPTIONAL_TOOL_RULES: dict[str, frozenset[str]] = {
+    "bibliography.biber_datamodel": frozenset({"biber"}),
+}
+
+
+def _is_optional_tool_unavailable(finding: Finding) -> bool:
+    """Return whether ``finding`` is inconclusive solely because optional tools are missing."""
+    if finding.status != "inconclusive":
+        return False
+    missing = finding.details.get(DetailKey.MISSING_TOOLS)
+    if not isinstance(missing, (list, tuple)) or not missing:
+        return False
+    allowed = OPTIONAL_TOOLS | _OPTIONAL_TOOL_RULES.get(finding.rule, frozenset())
+    return all(isinstance(tool, str) and tool in allowed for tool in missing)
+
+
+def apply_optional_tool_policy(
+    findings: Iterable[Finding], policy: MissingOptionalTools
+) -> list[Finding]:
+    """Adjust inconclusive findings caused by missing optional tools according to ``policy``.
+
+    Under ``"fail"``, findings stay unchanged (blocking checks end the run with exit code 4).
+    Under ``"warn"``, blocking missing-optional-tool findings become warnings so the check
+    stays visible without blocking. Under ``"skip"``, they become informational skipped
+    notes.
+
+    Args:
+        findings: The findings to transform.
+        policy: The configured ``missing_optional_tools`` policy.
+
+    Returns:
+        The adjusted findings, in their original order.
+    """
+    if policy == "fail":
+        return list(findings)
+    adjusted: list[Finding] = []
+    for finding in findings:
+        if not _is_optional_tool_unavailable(finding):
+            adjusted.append(finding)
+        elif policy == "skip":
+            adjusted.append(replace(finding, severity="info", status="skipped"))
+        elif finding.severity == "error":
+            adjusted.append(replace(finding, severity="warning"))
+        else:
+            adjusted.append(finding)
+    return adjusted
+
+
+def selected_findings(
+    findings: Iterable[Finding],
+    selection: CheckSelection,
+    *,
+    missing_optional_tools: MissingOptionalTools = "fail",
+) -> list[Finding]:
     """Keep selected public checks and every mandatory or uncoded diagnostic.
 
     Consult the selection for any registered code rather than an optional-check
@@ -217,6 +272,8 @@ def selected_findings(findings: Iterable[Finding], selection: CheckSelection) ->
     Args:
         findings: The findings to filter.
         selection: The check selection.
+        missing_optional_tools: How to report missing optional tools (``"fail"``,
+            ``"warn"`` or ``"skip"``).
 
     Returns:
         The findings without a code, those of mandatory rules, those of enabled checks
@@ -233,4 +290,4 @@ def selected_findings(findings: Iterable[Finding], selection: CheckSelection) ->
             or selection.enabled(finding.code)
         ):
             kept.append(_weighted(finding, selection))
-    return kept
+    return apply_optional_tool_policy(kept, missing_optional_tools)

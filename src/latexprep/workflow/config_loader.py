@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 import tomllib
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -304,24 +304,34 @@ def _resolve_relative_paths(settings: Settings, directory: Path) -> Settings:
     )
 
 
+def _preset_names(preset: str | Sequence[str] | None) -> tuple[str, ...]:
+    """Normalize one preset name, a sequence of names, or ``None`` into a tuple."""
+    if preset is None:
+        return ()
+    if isinstance(preset, str):
+        return (preset,)
+    return tuple(preset)
+
+
 def _settings_from_values(
     values: Mapping[str, object],
     overrides: Mapping[str, object],
     *,
     path: Path | None,
-    preset: str | None,
+    preset: str | Sequence[str] | None,
 ) -> Settings:
-    """Validate settings from the values of a file, a preset and overrides.
+    """Validate settings from the values of a file, preset(s) and overrides.
 
-    The file values override the preset, and the overrides that are not ``None`` override
-    both. Former setting names are accepted, and an error names each setting as the file
-    spells it.
+    Multiple presets are layered left to right, the file values override the presets, and
+    the overrides that are not ``None`` override both. Former setting names are accepted,
+    and an error names each setting as the file spells it.
 
     Args:
         values: The raw values of the settings file.
         overrides: Values from the command line or the API; ``None`` means not given.
         path: The settings file, or ``None``.
-        preset: The preset to start from, or ``None``.
+        preset: One preset name, a sequence of preset names applied left to right, or
+            ``None``.
 
     Returns:
         The validated settings.
@@ -331,8 +341,12 @@ def _settings_from_values(
         SettingsError: A value is invalid or a setting is given under two names.
     """
     selected = _current_names(values)
-    if preset is not None:
-        selected = _layer_preset(_current_names(preset_values(preset)), selected)
+    presets = _preset_names(preset)
+    if presets:
+        combined: dict[str, object] = {}
+        for name in presets:
+            combined = _layer_preset(combined, _current_names(preset_values(name)))
+        selected = _layer_preset(combined, selected)
     # An override of None means "not given", so it cannot conflict with its alias.
     requested = _current_names(
         {key: value for key, value in overrides.items() if value is not None}
@@ -355,14 +369,18 @@ def _settings_from_values(
 
 
 def load_settings(
-    path: Path | None, overrides: Mapping[str, object], *, preset: str | None = None
+    path: Path | None,
+    overrides: Mapping[str, object],
+    *,
+    preset: str | Sequence[str] | None = None,
 ) -> Settings:
-    """Layer an optional preset, then one selected file, then non-``None`` CLI/API overrides.
+    """Layer optional preset(s), then one selected file, then non-``None`` CLI/API overrides.
 
     Args:
         path: The selected settings file, or ``None``.
         overrides: Values from the command line or the API; ``None`` means not given.
-        preset: The preset to start from, or ``None``.
+        preset: One preset name, a sequence of preset names applied left to right, or
+            ``None``.
 
     Returns:
         The validated settings.

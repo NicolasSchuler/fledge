@@ -46,7 +46,9 @@ def is_blocked(report: Report, settings: Settings) -> bool:
     Returns:
         ``True`` when a selected blocking finding has not been accepted.
     """
-    selected = selected_findings(report.findings, settings.checks)
+    selected = selected_findings(
+        report.findings, settings.checks, missing_optional_tools=settings.missing_optional_tools
+    )
     return has_unaccepted_blockers(selected, settings.reporting)
 
 
@@ -62,7 +64,9 @@ def job_outcome(report: Report, settings: Settings) -> Outcome:
         remain, when a selected blocking finding has not been accepted; otherwise passed,
         with or without advisories.
     """
-    selected = selected_findings(report.findings, settings.checks)
+    selected = selected_findings(
+        report.findings, settings.checks, missing_optional_tools=settings.missing_optional_tools
+    )
     if blockers := unaccepted_blockers(selected, settings.reporting):
         return blocked_outcome(blockers)
     return outcome_from_findings(selected, blocked=False)
@@ -77,7 +81,9 @@ def select_and_review(report: Report, settings: Settings) -> None:
         report: The report to select from and review.
         settings: The settings that supply check selection and review decisions.
     """
-    report.findings = selected_findings(report.findings, settings.checks)
+    report.findings = selected_findings(
+        report.findings, settings.checks, missing_optional_tools=settings.missing_optional_tools
+    )
     reviewed = apply_reviews(report, settings.reporting)
     report.findings, report.outcome = reviewed.findings, reviewed.outcome
 

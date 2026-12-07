@@ -212,6 +212,10 @@ class OptionTableTests(ProjectTestCase):
                 ("--bibliography-backend", "biber"),
                 setting("bibliography_backend", "biber"),
             ),
+            "missing_optional_tools": (
+                ("--missing-optional-tools", "warn"),
+                setting("missing_optional_tools", "warn"),
+            ),
             "reference_pdf": (
                 ("--reference-pdf", str(root / "reference.pdf")),
                 request_field("reference_pdf", root / "reference.pdf"),
@@ -242,14 +246,100 @@ class OptionTableTests(ProjectTestCase):
         for name in ("bibliography_backend", "build_jobs"):
             pdf.pop(name)
         return {
-            ("inspect",): {**reports, **selection, **document},
-            ("check",): {**reports, **selection, **document, **builds},
-            ("prepare",): {**reports, **selection, **document, **builds, **preparation},
+            ("inspect",): {
+                **reports,
+                **selection,
+                **document,
+                "suggest": (
+                    ("--suggest",),
+                    setting(
+                        "checks.select",
+                        (
+                            "ALL",
+                            "STY1",
+                            "STY2",
+                            "STY3",
+                            "STY401",
+                            "STY501",
+                            "BIB111",
+                            "BIB112",
+                            "BIB113",
+                        ),
+                    ),
+                ),
+            },
+            ("check",): {
+                **reports,
+                **selection,
+                **document,
+                **builds,
+                "suggest": (
+                    ("--suggest",),
+                    setting(
+                        "checks.select",
+                        (
+                            "ALL",
+                            "STY1",
+                            "STY2",
+                            "STY3",
+                            "STY401",
+                            "STY501",
+                            "BIB111",
+                            "BIB112",
+                            "BIB113",
+                            "BLD013",
+                            "BLD014",
+                            "BLD015",
+                            "BLD023",
+                        ),
+                    ),
+                ),
+                "emit_bib_edits": (
+                    ("--emit-bib-edits", str(root / "edits.toml")),
+                    saved_file("edits.toml"),
+                ),
+            },
+            ("prepare",): {
+                **reports,
+                **selection,
+                **document,
+                **builds,
+                **preparation,
+                "suggest": (
+                    ("--suggest",),
+                    setting(
+                        "checks.select",
+                        (
+                            "ALL",
+                            "STY1",
+                            "STY2",
+                            "STY3",
+                            "STY401",
+                            "STY501",
+                            "BIB111",
+                            "BIB112",
+                            "BIB113",
+                            "BLD013",
+                            "BLD014",
+                            "BLD015",
+                            "BLD023",
+                        ),
+                    ),
+                ),
+            },
             ("bib", "check"): {
                 **reports,
                 **selection,
                 **document,
                 "select_checks": (("--select", "BIB"), setting("checks.select", ("BIB",))),
+                "suggest": (
+                    ("--suggest",),
+                    setting("checks.select", ("ALL", "BIB111", "BIB112", "BIB113")),
+                ),
+                "emit_bib_edits": (
+                    ("--emit-bib-edits", str(root / "edits.toml")),
+                    saved_file("edits.toml"),
+                ),
             },
             ("fmt",): {
                 **reports,
@@ -317,7 +407,7 @@ class OptionTableTests(ProjectTestCase):
             for name, (words, check) in options.items():
                 with self.subTest(command=" ".join(path), option=name):
                     check(self, self.invoke(path, words))
-                    for leftover in ("r.html", "d.zip", "r.json"):
+                    for leftover in ("r.html", "d.zip", "r.json", "edits.toml"):
                         (self.root / leftover).unlink(missing_ok=True)
 
     def test_the_debug_option_turns_debugging_on_for_every_job_command(self) -> None:

@@ -617,3 +617,43 @@ class OnlineCliTests(unittest.TestCase):
                 self.assertEqual(options.online, expected)
                 self.assertTrue(options.online_metadata)
                 self.assertEqual(json.loads(response.stdout)["outcome"], "passed")
+
+
+class RecorderScopedFigureFontTests(unittest.TestCase):
+    """Build-recorder inputs scope PDF212 without failing on unrelated graph uncertainty."""
+
+    def test_recorder_inputs_avoid_false_inconclusive_on_unrelated_conditional(self):
+        from latexprep.workflow.pdf_pipeline import (
+            AnalysedSource,
+            _figure_inputs,
+            _font_scope_finding,
+            _recorder_figure_inputs,
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            # Conditional input makes the static source graph incomplete even with 0 PDF figures.
+            (root / "main.tex").write_text(
+                "\\documentclass{article}\n"
+                "\\IfFileExists{extra.tex}{\\input{extra}}{}\n"
+                "\\begin{document}Hello.\\end{document}\n"
+            )
+            source = AnalysedSource(root, "main.tex")
+            static = _figure_inputs(source)
+            self.assertFalse(static.complete)
+            static_finding = _font_scope_finding(
+                "main.tex", static.paths, exhaustive=static.complete
+            )
+            assert static_finding is not None
+            self.assertEqual(static_finding.status, "inconclusive")
+
+            # With complete recorder_inputs, PDF212 sees 0 PDF figures cleanly.
+            recorded = _recorder_figure_inputs(root, ("main.tex",))
+            self.assertTrue(recorded.complete)
+            self.assertEqual(recorded.paths, ())
+            recorded_finding = _font_scope_finding(
+                "main.tex", recorded.paths, exhaustive=recorded.complete
+            )
+            assert recorded_finding is not None
+            self.assertEqual(recorded_finding.code, "PDF212")
+            self.assertEqual(recorded_finding.status, "passed")

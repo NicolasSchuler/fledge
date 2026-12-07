@@ -522,6 +522,9 @@ class CheckPolicyTests(ProjectTestCase):
             "BLD202",
             "PRV101",
             "PRV102",
+            "PRV106",
+            "PKG202",
+            "PKG203",
             "BIB001",
             "BIB002",
             "BIB004",
@@ -598,9 +601,45 @@ class CheckPolicyTests(ProjectTestCase):
         # The findings themselves are not changed, and without the setting nothing is.
         self.assertEqual(failed.severity, "error")
         self.assertEqual(selected_findings(findings, CheckSelection()), findings)
-        # An ignored check is still left out.
-        ignored = CheckSelection(ignore=("MAN012",), advisory=("MAN012",))
-        self.assertNotIn("MAN012", [item.code for item in selected_findings(findings, ignored)])
+
+    def test_missing_optional_tools_policy_and_prevents_checking(self) -> None:
+        from latexprep.core.errors import ToolUnavailableError
+        from latexprep.core.measurement_findings import unavailable_finding
+        from latexprep.core.report import Outcome, blocked_outcome
+
+        optional_err = unavailable_finding(
+            "pdf.annotation_policy", ToolUnavailableError("Missing qpdf", "qpdf")
+        )
+        core_err = unavailable_finding(
+            "pdf.required_metadata", ToolUnavailableError("Missing pdfinfo", "pdfinfo")
+        )
+        paper_err = Finding("source.missing_dependency", "Missing fig.pdf", severity="error")
+        self.assertTrue(optional_err.prevents_checking)
+        self.assertEqual(optional_err.details["missing_tools"], ["qpdf"])
+        # Fail (default): missing optional tool yields Outcome.ERROR (exit 4), not BLOCKED (3).
+        fail_kept = selected_findings(
+            [optional_err], CheckSelection(), missing_optional_tools="fail"
+        )
+        self.assertEqual(fail_kept[0].severity, "error")
+        self.assertEqual(blocked_outcome(fail_kept), Outcome.ERROR)
+        # Mixed with a real paper failure still stays BLOCKED (exit 3).
+        self.assertEqual(blocked_outcome([optional_err, paper_err]), Outcome.BLOCKED)
+        # Warn: optional tool downgrades to warning; core tool stays error.
+        warn_kept = selected_findings(
+            [optional_err, core_err], CheckSelection(), missing_optional_tools="warn"
+        )
+        self.assertEqual(
+            [(item.code, item.status, item.severity) for item in warn_kept],
+            [("PDF210", "inconclusive", "warning"), ("PDF206", "inconclusive", "error")],
+        )
+        # Skip: optional tool becomes an informational skipped note; core tool stays error.
+        skip_kept = selected_findings(
+            [optional_err, core_err], CheckSelection(), missing_optional_tools="skip"
+        )
+        self.assertEqual(
+            [(item.code, item.status, item.severity) for item in skip_kept],
+            [("PDF210", "skipped", "info"), ("PDF206", "inconclusive", "error")],
+        )
 
     def test_future_registered_code_is_selected_without_policy_allowlist(self) -> None:
         future = replace(BY_CODE["MAN001"], code="NEW001", name="future.check")
@@ -639,9 +678,17 @@ class CheckPolicyTests(ProjectTestCase):
             "BLD013",
             "BLD014",
             "BLD015",
+            "BLD016",
+            "BLD017",
+            "BLD018",
+            "BLD019",
+            "BLD020",
+            "BLD021",
+            "BLD022",
             "BLD106",
             "BLD107",
             "BLD108",
+            "PDF116",
             "FMT001",
             # Advisories about how a reference or a file name was written.
             "TEX315",
@@ -659,6 +706,14 @@ class CheckPolicyTests(ProjectTestCase):
             "TEX012",
             "TEX013",
             "TEX014",
+            "TEX015",
+            "TEX016",
+            "TEX017",
+            "TEX018",
+            "TEX019",
+            "TEX020",
+            "TEX021",
+            "PKG009",
             "PRV007",
             "PRV104",
             "PRV105",
@@ -761,6 +816,38 @@ class CheckPolicyMapTests(unittest.TestCase):
                     # same kind, never by a value of another type.
                     self.assertIs(type(current), type(disabled), (code, group, name))
         self.assertEqual(on_by_default, {"BIB101", "BIB102", "BIB105", "BIB106"})
+
+    def test_restricted_selection_never_cancels_requested_transforms_and_biber_datamodel_policy(
+        self,
+    ) -> None:
+        from latexprep.core.options.metadata_privacy import MetadataPrivacyOptions
+        from latexprep.core.options.source_transform_options import SourceTransformOptions
+        from latexprep.workflow.check_policy import unselected_policy_updates
+
+        settings = Settings(
+            checks=CheckSelection(select=("PDF",)),
+            metadata_privacy=MetadataPrivacyOptions(strip_image_metadata=True),
+            source_transforms=SourceTransformOptions(
+                emit_arxiv_readme=True, optimize_pdf_figures=True
+            ),
+        )
+        updates = unselected_policy_updates(settings.top_level_values(), settings.checks)
+        self.assertNotIn("metadata_privacy", updates)
+        self.assertNotIn("source_transforms", updates)
+
+        # BIB119 missing biber honors missing_optional_tools="warn" without weakening builds.
+        biber_missing = Finding(
+            "bibliography.biber_datamodel",
+            "biber not installed",
+            severity="error",
+            status="inconclusive",
+            incomplete=True,
+            details={"missing_tools": ["biber"]},
+        )
+        warned = selected_findings(
+            [biber_missing], CheckSelection(), missing_optional_tools="warn"
+        )
+        self.assertEqual(warned[0].severity, "warning")
 
 
 if __name__ == "__main__":

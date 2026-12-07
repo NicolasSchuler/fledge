@@ -227,7 +227,15 @@ class PackageVerification:
         if not final.success or final_pdf is None:
             return None
         extraction = FinalExtraction(
-            extracted.root, shipped.main, shipped.pdf, final_pdf, submission, self.reference
+            extracted.root,
+            shipped.main,
+            shipped.pdf,
+            final_pdf,
+            submission,
+            self.reference,
+            recorder_inputs=(
+                frozenset(final.recorder_project_inputs) if final.recorder_complete else None
+            ),
         )
         await self.scheduler.execute(final_verification_tasks(context, extraction))
         # The extraction's source analysis is not needed again; free its graph.

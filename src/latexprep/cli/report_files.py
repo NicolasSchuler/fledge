@@ -22,6 +22,7 @@ from ..core.findings import Finding
 from ..core.report import Outcome, RedactedReport, Report, redact_report
 from ..workflow import validate_destination
 from ..workspace.publication_folders import is_fledge_report
+from .bib_edits_export import write_bib_edits_draft
 from .command_options import record_internal_error
 from .diagnostic_bundle import export_redacted_diagnostic_bundle
 from .report_formats import OutputFormat, get_report_format, render_redacted_document
@@ -84,6 +85,7 @@ class ReportFiles:
     json: Path | None = None
     html: Path | None = None
     diagnostics: Path | None = None
+    bib_edits: Path | None = None
     replace_existing: bool = False
     earlier: dict[Path, ReportIdentity] = field(default_factory=dict)
 
@@ -187,6 +189,38 @@ def resolve_report_files(
         files.remember_earlier_report(files.html)
     if diagnostics:
         files.diagnostics = validate_destination(source, diagnostics, "--diagnostics")
+
+
+def resolve_bib_edits_file(
+    source: Path,
+    bib_edits: Path | None,
+    files: ReportFiles,
+    *,
+    output: Path | None = None,
+    preview_output: Path | None = None,
+) -> None:
+    """Validate ``--emit-bib-edits`` against ``source``, report files and output folders."""
+    if bib_edits is None:
+        return
+    resolved = bib_edits.resolve()
+    existing = [
+        path.resolve()
+        for path in (files.json, files.html, files.diagnostics)
+        if path is not None
+    ]
+    if resolved in existing:
+        raise PreparationError(
+            "Output, JSON, HTML, diagnostics and bibliography-edit destinations must be distinct"
+        )
+    folders = [path.resolve() for path in (output, preview_output) if path is not None]
+    if any(
+        resolved.is_relative_to(folder) or folder.is_relative_to(resolved) for folder in folders
+    ):
+        raise RequestError(
+            "Bibliography edit drafts must be saved outside the output and preview folders",
+            "Choose an --emit-bib-edits path outside --output and --preview-output.",
+        )
+    files.bib_edits = validate_destination(source, bib_edits, "--emit-bib-edits")
 
 
 def record_write_failure(report: Report, option: str, destination: Path, error: Exception) -> None:
@@ -356,6 +390,16 @@ def save_reports(
             export_redacted_diagnostic_bundle(public, files.diagnostics)
         except Exception as error:  # noqa: BLE001 - a failed file becomes a finding with its cause
             record_write_failure(report, "--diagnostics", files.diagnostics, error)
+            public, html_document = redact_report(report), None
+    if files.bib_edits is not None and public.outcome not in {
+        Outcome.ERROR,
+        Outcome.INTERNAL_ERROR,
+        Outcome.CANCELLED,
+    }:
+        try:
+            write_bib_edits_draft(files.bib_edits, public.findings)
+        except Exception as error:  # noqa: BLE001 - a failed file becomes a finding with its cause
+            record_write_failure(report, "--emit-bib-edits", files.bib_edits, error)
             public, html_document = redact_report(report), None
     json_document = None
     if files.json is not None and _can_write_report(files, files.json, public.outcome):

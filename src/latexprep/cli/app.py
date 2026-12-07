@@ -64,7 +64,12 @@ from .doctor_command import doctor_command
 from .exit_codes import INTERNAL_ERROR_EXIT_CODE, USAGE_EXIT_CODE, exit_code_for
 from .finding_view import CANCELLED_AFTER_PUBLICATION, RenderOptions
 from .init_command import init_command
-from .report_files import ReportFiles, resolve_report_files, save_reports
+from .report_files import (
+    ReportFiles,
+    resolve_bib_edits_file,
+    resolve_report_files,
+    save_reports,
+)
 from .report_formats import (
     OutputFormat,
     annotation_prefix,
@@ -422,6 +427,8 @@ class CommandOptions:
         timeout_seconds: The value of ``--timeout-seconds``.
         select_checks: The selectors given with ``--select``.
         ignore_checks: The selectors given with ``--ignore``.
+        suggest: Whether ``--suggest`` was given.
+        missing_optional_tools: The value of ``--missing-optional-tools``.
         preset: The value of ``--preset``.
         online: ``True`` for ``--online``, ``False`` for ``--offline``, ``None`` when neither was
             given.
@@ -463,7 +470,10 @@ class CommandOptions:
     timeout_seconds: int | None = None
     select_checks: tuple[str, ...] = ()
     ignore_checks: tuple[str, ...] = ()
-    preset: str | None = None
+    suggest: bool = False
+    missing_optional_tools: str | None = None
+    emit_bib_edits: Path | None = None
+    preset: str | tuple[str, ...] | None = None
     online: bool | None = None
     main: str | None = None
     engine: str | None = None
@@ -528,11 +538,20 @@ def _check_input(options: CommandOptions) -> None:
         )
 
 
+def _preset_label(preset: str | tuple[str, ...] | None) -> str | None:
+    """Format one or more preset names for reports and error suggestions."""
+    if not preset:
+        return None
+    if isinstance(preset, str):
+        return preset
+    return ",".join(preset)
+
+
 def settings_suggestion(
     names: tuple[str, ...],
     overrides: dict[str, object],
     config_path: Path | None,
-    preset: str | None,
+    preset: str | tuple[str, ...] | None,
 ) -> str:
     """Name where each setting at fault in a validation error was supplied.
 
@@ -540,29 +559,43 @@ def settings_suggestion(
         names: The settings at fault.
         overrides: The settings given on the command line.
         config_path: The settings file in use, if any.
-        preset: The preset in use, if any.
+        preset: The preset(s) in use, if any.
 
     Returns:
         A next step that names the command-line option, settings file or preset of each
         setting at fault; when none can be named, one that asks to correct the settings
         file or the options.
     """
+    preset_label = _preset_label(preset)
     sources = []
     for name in names:
         if name in overrides:
             flag = _SETTING_FLAGS.get(name, f"--{name.replace('_', '-')}")
             sources.append(f"{flag} on the command line")
-        elif config_path is not None and preset is not None:
-            sources.append(f"{name} in {config_path} or the {preset} preset")
+        elif config_path is not None and preset_label is not None:
+            sources.append(f"{name} in {config_path} or the {preset_label} preset")
         elif config_path is not None:
             sources.append(f"{name} in {config_path}")
-        elif preset is not None:
-            sources.append(f"{name} in the {preset} preset")
+        elif preset_label is not None:
+            sources.append(f"{name} in the {preset_label} preset")
     if sources:
         return f"Change {'; '.join(sources)}, then rerun the command."
     if config_path is not None:
         return f"Correct the settings in {config_path}, then rerun the command."
     return "Correct the options named above, then rerun the command."
+
+
+# Selectors appended by --suggest for each command that offers it. Every entry matches
+# only rules marked suggestion=True so --suggest never changes exit status.
+_STYLE_SUGGESTIONS: tuple[str, ...] = ("STY1", "STY2", "STY3", "STY401", "STY501")
+_BIB_SUGGESTIONS: tuple[str, ...] = ("BIB111", "BIB112", "BIB113")
+_BUILD_SUGGESTIONS: tuple[str, ...] = ("BLD013", "BLD014", "BLD015", "BLD023")
+_SUGGEST_SELECTORS: dict[JobCommand, tuple[str, ...]] = {
+    JobCommand.INSPECT: (*_STYLE_SUGGESTIONS, *_BIB_SUGGESTIONS),
+    JobCommand.CHECK: (*_STYLE_SUGGESTIONS, *_BIB_SUGGESTIONS, *_BUILD_SUGGESTIONS),
+    JobCommand.PREPARE: (*_STYLE_SUGGESTIONS, *_BIB_SUGGESTIONS, *_BUILD_SUGGESTIONS),
+    JobCommand.BIBLIOGRAPHY: _BIB_SUGGESTIONS,
+}
 
 
 def _load_command_settings(options: CommandOptions, report: Report) -> Settings:
@@ -582,19 +615,20 @@ def _load_command_settings(options: CommandOptions, report: Report) -> Settings:
     """
     overrides = options.setting_overrides()
     config_path = resolve_config_path(options.source, options.config, isolated=options.isolated)
+    preset_arg = options.preset or None
     record_settings_source(
         report.execution,
         config_path=str(config_path) if config_path is not None else None,
-        preset=options.preset,
+        preset=_preset_label(preset_arg),
     )
     try:
-        settings = load_settings(config_path, overrides, preset=options.preset)
+        settings = load_settings(config_path, overrides, preset=preset_arg)
     except RequestError:
         raise
     except PreparationError as error:
         names = error.settings if isinstance(error, SettingsError) else ()
         raise RequestError(
-            str(error), settings_suggestion(names, overrides, config_path, options.preset)
+            str(error), settings_suggestion(names, overrides, config_path, preset_arg)
         ) from error
     if options.select_checks or options.ignore_checks:
         try:
@@ -606,6 +640,9 @@ def _load_command_settings(options: CommandOptions, report: Report) -> Settings:
                 "a single check.",
             ) from error
         settings = replace(settings, checks=checks)
+    if options.suggest and (extra := _SUGGEST_SELECTORS.get(options.command)):
+        merged = tuple(dict.fromkeys((*settings.checks.select, *extra)))
+        settings = replace(settings, checks=replace(settings.checks, select=merged))
     if options.online is not None:
         settings = replace(
             settings, online_checks=replace(settings.online_checks, online=options.online)
@@ -801,6 +838,13 @@ def _execute(command: JobCommand, arguments: dict[str, Any]) -> int:
             diagnostics=options.diagnostics,
             files=files,
             force=options.force,
+            output=options.output,
+            preview_output=options.preview_output,
+        )
+        resolve_bib_edits_file(
+            options.source,
+            options.emit_bib_edits,
+            files,
             output=options.output,
             preview_output=options.preview_output,
         )

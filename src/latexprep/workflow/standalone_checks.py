@@ -10,6 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from ..build.formatting import format_project
+from ..checks.bibliography.biber_datamodel import check_biber_datamodel
 from ..checks.bibliography.checks import check_bibliography_coverage_and_fields
 from ..checks.bibliography.integrity import SOURCE_ERROR_NOTE_RULE, check_bibliography_integrity
 from ..checks.online.checks import check_online_references
@@ -87,6 +88,16 @@ async def check_bibliography(context: JobContext, report: Report) -> None:
             analysed=analysed,
         )
     )
+    if settings.bibliography_checks.validate_biber_datamodel:
+        report.findings.extend(
+            await check_biber_datamodel(
+                snapshot,
+                main,
+                context.work / "biber-datamodel",
+                context.runner,
+                analysed=analysed,
+            )
+        )
     report.findings.extend(
         await check_online_references(
             snapshot, main, options=settings.online_checks, budget=context.budget, analysed=analysed

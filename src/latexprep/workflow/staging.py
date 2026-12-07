@@ -12,13 +12,15 @@ from __future__ import annotations
 
 import filecmp
 import fnmatch
+import json
 import os
 import shutil
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple
 
+from ..checks.submission.cross_doc_and_arxiv import build_arxiv_readme_json
 from ..core.cancellation import cancellation_point
 from ..core.errors import PreparationError
 from ..core.file_safety import open_regular_file
@@ -26,7 +28,7 @@ from ..core.findings import Finding, has_blockers
 from ..core.limits import IO_CHUNK_BYTES
 from ..core.options.workflow_options import DocumentOptions
 from ..core.path_safety import is_contained
-from ..core.report import Change
+from ..core.report import Change, ChangeKind
 from ..core.settings import Settings
 from ..tex.source_resolution import InstalledInputs
 from ..transforms.bibliography_transform import normalize_dois, plan_bibliography
@@ -178,12 +180,31 @@ def _metadata_edit(prepared: Path, settings: Settings) -> _StagedEdit:
     )
 
 
+@dataclass(frozen=True, slots=True)
+class StagingBuildContext:
+    """Build-observed evidence forwarded into copy-only staging transforms.
+
+    Attributes:
+        observed_citations: TeX-expanded citation keys from fresh build controls, or ``None``.
+        observed_nocite_all: Whether fresh build controls recorded nocite-all (``*``).
+        resolved_engine: Resolved TeX engine name for deterministic ``00README.json`` emission.
+    """
+
+    observed_citations: Collection[str] | None = None
+    observed_nocite_all: bool = False
+    resolved_engine: str = "pdflatex"
+
+
+_DEFAULT_BUILD_CONTEXT = StagingBuildContext()
+
+
 def _bibliography_edit(
     prepared: Path,
     main: str,
     settings: Settings,
     *,
     installed: InstalledInputs | None = None,
+    build_context: StagingBuildContext = _DEFAULT_BUILD_CONTEXT,
 ) -> _StagedEdit:
     """Plan the bibliography transformation of the staged copy.
 
@@ -192,12 +213,18 @@ def _bibliography_edit(
         main: The project path of the main file.
         settings: The settings whose bibliography transformation options apply.
         installed: What the TeX installation said about bare input names, or ``None``.
+        build_context: Observed build citations and resolved engine metadata.
 
     Returns:
         The planned edit.
     """
     contents, changes, findings = plan_bibliography(
-        prepared, main, settings.bibliography_transform, installed=installed
+        prepared,
+        main,
+        settings.bibliography_transform,
+        installed=installed,
+        observed_citations=build_context.observed_citations,
+        observed_nocite_all=build_context.observed_nocite_all,
     )
     return _StagedEdit(changes, findings, lambda: apply_contents(prepared, contents))
 
@@ -276,6 +303,7 @@ def _staged_edits(
     retained: set[str],
     *,
     installed: InstalledInputs | None = None,
+    build_context: StagingBuildContext = _DEFAULT_BUILD_CONTEXT,
 ) -> Iterator[_StagedEdit]:
     """Plan each selected edit just before it is applied: later plans read the earlier results.
 
@@ -289,12 +317,19 @@ def _staged_edits(
         retained: The files shipped although the build does not read them.
         installed: What the TeX installation said about bare input names and bundled
             classes, or ``None``.
+        build_context: Observed build citations and resolved engine metadata.
 
     Yields:
         Each planned edit.
     """
     yield _metadata_edit(prepared, settings)
-    yield _bibliography_edit(prepared, main, settings, installed=installed)
+    yield _bibliography_edit(
+        prepared,
+        main,
+        settings,
+        installed=installed,
+        build_context=build_context,
+    )
     if settings.normalize_doi:
         yield _doi_edit(prepared, main, installed=installed)
     yield _source_edit(prepared, main, settings, retained, installed=installed)
@@ -348,6 +383,7 @@ def transform_sources(
     retained: set[str],
     *,
     installed: InstalledInputs | None = None,
+    build_context: StagingBuildContext = _DEFAULT_BUILD_CONTEXT,
 ) -> TransformOutcome:
     """Copy the snapshot to staging, remove debris and apply the selected edits in order.
 
@@ -364,6 +400,7 @@ def transform_sources(
             and source transformations keep.
         installed: What the TeX installation said about bare input names and bundled
             classes, or ``None``.
+        build_context: Observed build citations and resolved engine metadata.
 
     Returns:
         The staged copy with the changes and findings of the transformations.
@@ -384,7 +421,16 @@ def transform_sources(
                 candidate.unlink()
         changes.extend(cleanup)
     if _apply_edits(
-        _staged_edits(prepared, main, settings, retained, installed=installed), changes, findings
+        _staged_edits(
+            prepared,
+            main,
+            settings,
+            retained,
+            installed=installed,
+            build_context=build_context,
+        ),
+        changes,
+        findings,
     ):
         # Every edit applied, including the source edit, which keeps retained files.
         changes = [
@@ -392,6 +438,38 @@ def transform_sources(
             for change in changes
             if not (change.kind == "exclude" and change.path in retained)
         ]
+        if settings.source_transforms.emit_arxiv_readme:
+            engine = build_context.resolved_engine
+            try:
+                readme_bytes = build_arxiv_readme_json(main, engine)
+            except PreparationError as error:
+                findings.append(
+                    Finding(
+                        "source_transform.emit_arxiv_readme",
+                        str(error),
+                        severity="error",
+                        status="failed",
+                        path="00README.json",
+                    )
+                )
+            else:
+                (prepared / "00README.json").write_bytes(readme_bytes)
+                changes.append(
+                    Change(
+                        "00README.json",
+                        kind=ChangeKind.REWRITE,
+                        reason=f"Emitted arXiv 00README.json ({main}, {engine}).",
+                    )
+                )
+                findings.append(
+                    Finding(
+                        "source_transform.emit_arxiv_readme",
+                        f"Emitted deterministic 00README.json for {main} ({engine}).",
+                        severity="info",
+                        status="passed",
+                        path="00README.json",
+                    )
+                )
     return TransformOutcome(prepared, changes, findings)
 
 
@@ -510,16 +588,33 @@ def flatten_sources(
         return FlattenOutcome(shipment, main, flatten.changes, flatten.findings, {})
     flat = work / "flat"
     flat.mkdir()
+    flat_main = flatten.mapping[main]
     for old, new in sorted(flatten.mapping.items()):
         cancellation_point()
         with (flat / new).open("xb") as stream:
-            if old in flatten.contents:
+            if (
+                old == "00README.json"
+                and settings.source_transforms.emit_arxiv_readme
+                and flat_main != main
+            ):
+                # Keep the emitted arXiv manifest synchronized with the flattened main filename.
+                raw_readme = (
+                    flatten.contents[old]
+                    if old in flatten.contents
+                    else (shipment / old).read_bytes()
+                )
+                try:
+                    compiler = json.loads(raw_readme.decode("utf-8")).get("process", {}).get(
+                        "compiler", "pdflatex"
+                    )
+                    stream.write(build_arxiv_readme_json(flat_main, str(compiler)))
+                except (UnicodeDecodeError, ValueError, PreparationError):
+                    stream.write(raw_readme)
+            elif old in flatten.contents:
                 stream.write(flatten.contents[old])
             else:
                 with open_regular_file(shipment / old, root=shipment) as (source, _):
                     while chunk := source.read(IO_CHUNK_BYTES):
                         cancellation_point()
                         stream.write(chunk)
-    return FlattenOutcome(
-        flat, flatten.mapping[main], flatten.changes, flatten.findings, flatten.mapping
-    )
+    return FlattenOutcome(flat, flat_main, flatten.changes, flatten.findings, flatten.mapping)

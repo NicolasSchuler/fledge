@@ -15,7 +15,12 @@ from typing import Any
 
 import click
 
-from ..core.setting_choices import BIBLIOGRAPHY_BACKENDS, ENGINE_SETTINGS, LAYOUTS
+from ..core.setting_choices import (
+    BIBLIOGRAPHY_BACKENDS,
+    ENGINE_SETTINGS,
+    LAYOUTS,
+    MISSING_OPTIONAL_TOOLS,
+)
 from ..core.settings import MAX_CONCURRENCY, MAX_DEFAULT_JOBS, MAX_DEFAULT_RENDER_JOBS, Settings
 from ..workspace.presets import preset_names
 from .cli_completion import complete_check_selectors
@@ -51,6 +56,7 @@ ADVANCED_OPTIONS = frozenset(
         "bibliography_backend",
         "normalize_doi",
         "cleanup",
+        "missing_optional_tools",
     }
 )
 
@@ -137,9 +143,11 @@ output_option = click.option(
 preset_option = click.option(
     "--preset",
     type=click.Choice(preset_names()),
+    multiple=True,
     help=(
-        "Apply an example preset beneath the settings file and command-line options; "
-        "a starting point, not a compliance certification (fledge init --list)."
+        "Apply an example preset beneath the settings file and command-line options "
+        "(repeatable, applied left to right); a starting point, not a compliance "
+        "certification (fledge init --list)."
     ),
 )
 select_option = click.option(
@@ -163,6 +171,18 @@ ignore_option = click.option(
         "Skip these checks; same syntax as --select. Repeatable; adds to checks.ignore "
         "from configuration."
     ),
+)
+suggest_option = click.option(
+    "--suggest",
+    is_flag=True,
+    help="Also run optional style, bibliography and build-log suggestions "
+    "(never changes the exit code).",
+)
+missing_optional_tools_option = click.option(
+    "--missing-optional-tools",
+    type=click.Choice(MISSING_OPTIONAL_TOOLS),
+    help="How to treat checks whose optional tool (such as qpdf or mutool) is missing: "
+    f"fail (exit 4), warn, or skip (default {_DEFAULTS.missing_optional_tools}).",
 )
 online_option = click.option(
     "--online/--offline",
@@ -286,6 +306,14 @@ report_option = click.option(
     type=click.Path(path_type=Path),
     help="Also save the JSON report to a new file outside the input.",
 )
+emit_bib_edits_option = click.option(
+    "--emit-bib-edits",
+    "emit_bib_edits",
+    type=click.Path(dir_okay=False, path_type=Path),
+    metavar="TOML",
+    help="Write reviewable [[bibliography_transform.field_edits]] proposals from online "
+    "findings to a TOML file without modifying any .bib file.",
+)
 jobs_option = click.option(
     "--jobs",
     type=click.IntRange(1, MAX_CONCURRENCY),
@@ -340,6 +368,7 @@ inspect_options = compose_options(
     preset_option,
     select_option,
     ignore_option,
+    suggest_option,
     online_option,
     _settings_and_report,
     _report_files,
@@ -353,10 +382,12 @@ check_options = compose_options(
     preset_option,
     select_option,
     ignore_option,
+    suggest_option,
     engine_option,
     built_reference_option,
     max_pages_option,
     online_option,
+    emit_bib_edits_option,
     _settings_and_report,
     _report_files,
     preview_output_option,
@@ -367,6 +398,7 @@ check_options = compose_options(
     job_timeout_option,
     timeout_option,
     bibliography_backend_option,
+    missing_optional_tools_option,
     debug_option,
 )
 prepare_options = compose_options(
@@ -376,6 +408,7 @@ prepare_options = compose_options(
     preset_option,
     select_option,
     ignore_option,
+    suggest_option,
     engine_option,
     built_reference_option,
     max_pages_option,
@@ -395,6 +428,7 @@ prepare_options = compose_options(
     job_timeout_option,
     timeout_option,
     bibliography_backend_option,
+    missing_optional_tools_option,
     normalize_doi_option,
     cleanup_option,
     debug_option,
@@ -405,7 +439,9 @@ bibliography_check_options = compose_options(
     preset_option,
     select_option,
     ignore_option,
+    suggest_option,
     online_option,
+    emit_bib_edits_option,
     _settings_and_report,
     _report_files,
     force_option,
@@ -437,6 +473,7 @@ pdf_check_options = compose_options(
     render_jobs_option,
     job_timeout_option,
     timeout_option,
+    missing_optional_tools_option,
     debug_option,
 )
 

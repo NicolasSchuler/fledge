@@ -3,32 +3,48 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import struct
+import tempfile
 import unittest
 import zlib
 from dataclasses import replace
+from pathlib import Path
 from typing import TypedDict, Unpack
+
+from click.testing import CliRunner
 
 from latexprep.build.build_dependencies import SubmissionDependencies
 from latexprep.checks.manuscript.structure_checks import check_manuscript_structure
 from latexprep.checks.submission.bbl_checks import BblOptions, validate_bbl_format_version
+from latexprep.checks.submission.bundle_checks import check_bundle_policies
+from latexprep.checks.submission.cross_doc_and_arxiv import build_arxiv_readme_json
 from latexprep.checks.submission.figure_color_space import (
     JpegColor,
     jpeg_color_family,
     png_color_family,
 )
 from latexprep.checks.submission.generated_file_checks import never_created_findings
+from latexprep.checks.submission.image_metadata import check_image_metadata
 from latexprep.checks.submission.readiness_checks import check_submission_readiness
+from latexprep.cli.submission_text_command import submission_text_command
 from latexprep.core.errors import PreparationError
 from latexprep.core.findings import Finding
 from latexprep.core.options.manuscript_check_options import ManuscriptCheckOptions
+from latexprep.core.options.metadata_privacy import MetadataPrivacyOptions
+from latexprep.core.options.source_transform_options import SourceTransformOptions
+from latexprep.core.options.submission_options import SubmissionOptions
 from latexprep.core.setting_choices import Engine
 from latexprep.core.settings import Settings
+from latexprep.tex.source_analysis import analyze_selected_sources
+from latexprep.transforms.metadata_source_edits import plan_metadata_sanitization
+from latexprep.transforms.source_transform import plan_source_transforms
 from latexprep.workflow.config_loader import load_settings
 from latexprep.workflow.document_tasks import source_readiness_findings
 from latexprep.workflow.job_context import JobCommand, JobRequest
 from latexprep.workflow.job_runner import run_job
-from tests.support import ProjectTestCase, controlled_backends, fake_build
+from latexprep.workflow.staging import StagingBuildContext, transform_sources
+from tests.support import ProjectTestCase, clean_case, controlled_backends, fake_build
 
 PREAMBLE = "\\documentclass{article}\n"
 
@@ -911,6 +927,655 @@ class LineNumberTests(ReadinessCase):
         self.assertEqual(self.check(forbid_line_numbers=True).status, "inconclusive")
         with self.assertRaises(PreparationError):
             ManuscriptCheckOptions(require_line_numbers=True, forbid_line_numbers=True)
+        # MAN013 also checks label-before-caption in algorithm and algorithm2e floats.
+        self.document(
+            "",
+            "\\begin{algorithm}\n\\label{alg:bad}\n\\caption{My Algo}\n\\end{algorithm}\n"
+            "\\begin{algorithm2e}\n\\label{alg:bad2}\n\\caption{My Algo 2}\n\\end{algorithm2e}\n",
+        )
+        order = [
+            item
+            for item in check_manuscript_structure(
+                self.root, "main.tex", ManuscriptCheckOptions(check_float_label_order=True)
+            )
+            if item.code == "MAN013"
+        ]
+        self.assertEqual(order[0].status, "failed")
+        self.assertIn("2 float labels placed before the caption", order[0].message)
+
+
+class SourceHygieneTests(ReadinessCase):
+    """Wave 0 source hygiene: broadened TEX002, TEX010, TEX015-TEX019."""
+
+    def test_broadened_edit_commands_and_extra_editing_commands(self) -> None:
+        self.document(
+            "\\usepackage[demo]{graphicx}\n\\usepackage{todonotes}\n\\usepackage{mwe}\n",
+            "\\DIFadd{new} \\fxnote{fix} \\sout{old} \\lipsum[1] \\includeonly{a}\n"
+            "\\includegraphics{example-image-a}\n\\mycustomnote{draft}\n",
+        )
+        analysis = analyze_selected_sources(self.root, "main.tex")
+        edit_msgs = [item.message for item in analysis.findings if item.code == "TEX002"]
+        for expected in (
+            "\\DIFadd",
+            "\\fxnote",
+            "\\sout",
+            "\\lipsum",
+            "\\includeonly",
+            "example-image-a",
+            "mwe",
+            "demo",
+            "todonotes",
+        ):
+            self.assertTrue(any(expected in msg for msg in edit_msgs), (expected, edit_msgs))
+        # Disabled review package does not trigger TEX002.
+        self.document("\\usepackage[disable]{todonotes}\n", "Clean text.\n")
+        clean_analysis = analyze_selected_sources(self.root, "main.tex")
+        self.assertEqual([item for item in clean_analysis.findings if item.code == "TEX002"], [])
+        # Extra user-configured editing commands are flagged under TEX002.
+        self.document("", "\\mycustomnote{draft}\n")
+        extra = [
+            item
+            for item in check_submission_readiness(
+                self.root, "main.tex", BblOptions(extra_editing_commands=("mycustomnote",))
+            )
+            if item.code == "TEX002"
+        ]
+        self.assertEqual(len(extra), 1)
+        self.assertIn("\\mycustomnote", extra[0].message)
+
+    @clean_case("TEX015")
+    def test_expanded_hyperref_order_and_package_conflicts(self) -> None:
+        self.document(
+            "\\usepackage{algorithm}\n\\usepackage{hyperref}\n"
+            "\\usepackage{float}\n\\usepackage{amsmath}\n"
+            "\\usepackage{natbib}\n\\usepackage{biblatex}\n"
+            "\\usepackage{inputenc}\n"
+            "\\usepackage[a]{xcolor}\n\\usepackage[b]{xcolor}\n"
+        )
+        findings = check_submission_readiness(self.root, "main.tex", engine="xelatex")
+        order = [item for item in findings if item.code == "TEX010"]
+        self.assertEqual(
+            {item.details["package"] for item in order}, {"algorithm", "float", "amsmath"}
+        )
+        conflicts = [item for item in findings if item.code == "TEX015"]
+        self.assertEqual(
+            {item.details["kind"] for item in conflicts},
+            {"mutual_conflict", "unicode_engine_legacy_encoding", "option_clash"},
+        )
+        # Clean preamble produces zero TEX015 findings.
+        self.document("\\usepackage{amsmath}\n\\usepackage{hyperref}\n\\usepackage{algorithm}\n")
+        clean = check_submission_readiness(self.root, "main.tex", engine="pdflatex")
+        self.assertEqual([item for item in clean if item.code == "TEX015"], [])
+        self.assertEqual([item.status for item in clean if item.code == "TEX010"], ["passed"])
+
+    @clean_case("TEX016", "TEX017", "TEX018", "TEX019")
+    def test_distorted_includegraphics_unnumbered_labels_tabular_footnotes_and_unicode(
+        self,
+    ) -> None:
+        self.write("refs.bib", "@article{a\u00a0b, title={Zero\u200bWidth}}\n")
+        self.write("fig.png", "fake")
+        self.document(
+            "\\usepackage{graphicx}\n",
+            "\\includegraphics[width=3cm,height=2cm]{fig.png}\n"
+            "\\includegraphics[width=3cm,height=2cm,keepaspectratio]{fig.png}\n"
+            "\\section*{Intro}\\label{sec:star}\n"
+            "\\begin{equation*}x=1\\label{eq:star}\\end{equation*}\n"
+            "\\begin{align}a=1\\nonumber\\label{eq:nonum}\\\\b=2\\label{eq:ok}\\end{align}\n"
+            "\\begin{tabular}{l}Cell\\footnote{lost}\\end{tabular}\n"
+            "\\begin{tabular}{l}\\begin{minipage}{2cm}Ok\\footnote{kept}\\end{minipage}\\end{tabular}\n"
+            "Text with\u200bZWSP and \u202ebidi and \\ref{eq:\u00a0ok}.\n"
+            "\\bibliography{refs}\n",
+        )
+        findings = check_submission_readiness(self.root, "main.tex")
+        by_code: dict[str, list[Finding]] = {}
+        for item in findings:
+            if item.code:
+                by_code.setdefault(item.code, []).append(item)
+        self.assertEqual(len(by_code["TEX016"]), 1)
+        self.assertEqual(len(by_code["TEX017"]), 3)
+        self.assertEqual(len(by_code["TEX018"]), 1)
+        self.assertGreaterEqual(len(by_code["TEX019"]), 4)
+
+        # Clean document emits none of TEX016-TEX019 (footnotehyper and enclosing minipage
+        # both allow \footnote in tabular; tablefootnote does not patch \footnote).
+        self.write("clean_refs.bib", "@article{k, title={Clean}}\n")
+        self.document(
+            "\\usepackage{graphicx}\n\\usepackage{footnotehyper}\n",
+            "\\includegraphics[width=3cm,height=2cm,keepaspectratio]{fig.png}\n"
+            "\\section{Intro}\\label{sec:ok}\n"
+            "\\begin{tabular}{l}Cell\\footnote{ok}\\end{tabular}\n"
+            "\\bibliography{clean_refs}\n",
+        )
+        clean = check_submission_readiness(self.root, "main.tex")
+        self.assertFalse({"TEX016", "TEX017", "TEX018", "TEX019"} & {item.code for item in clean})
+
+        # Enclosing minipage wrapping tabular also suppresses TEX018, whereas tablefootnote alone
+        # does not suppress ordinary \footnote.
+        self.document(
+            "\\usepackage{graphicx}\n",
+            "\\begin{minipage}{\\linewidth}"
+            "\\begin{tabular}{l}Cell\\footnote{ok}\\end{tabular}\\end{minipage}\n",
+        )
+        mp_codes = {item.code for item in check_submission_readiness(self.root, "main.tex")}
+        self.assertNotIn("TEX018", mp_codes)
+        self.document(
+            "\\usepackage{tablefootnote}\n",
+            "\\begin{tabular}{l}Cell\\footnote{dropped}\\end{tabular}\n",
+        )
+        tf_codes = {item.code for item in check_submission_readiness(self.root, "main.tex")}
+        self.assertIn("TEX018", tf_codes)
+
+    @clean_case("TEX020")
+    def test_url_hygiene_flags_local_draft_and_nested_special_urls(self) -> None:
+        self.document(
+            "\\usepackage{hyperref}\n",
+            "\\url{www.example.org/paper}\n"
+            "\\url{file:///Users/alice/data.csv}\n"
+            "\\href{http://localhost:8000/demo}{demo}\n"
+            "\\href{https://www.overleaf.com/project/abcdef123456}{draft}\n"
+            "\\footnote{\\url{https://example.org/a#b%20c}}\n",
+        )
+        findings = [
+            item
+            for item in check_submission_readiness(self.root, "main.tex")
+            if item.code == "TEX020"
+        ]
+        self.assertEqual(
+            {item.details["reason"] for item in findings},
+            {
+                "omits the https:// scheme (starts with www.)",
+                "uses a local file:// URI",
+                "points to a localhost/loopback address",
+                "points to a private Overleaf project URL",
+                "contains unescaped % or # inside a nested argument",
+            },
+        )
+        # Clean public HTTPS URL produces zero TEX020 findings.
+        self.document(
+            "\\usepackage{hyperref}\n",
+            "\\url{https://example.org/paper}\n\\footnote{\\url{https://example.org/a\\#b\\%20c}}\n",
+        )
+        clean = [
+            item
+            for item in check_submission_readiness(self.root, "main.tex")
+            if item.code == "TEX020"
+        ]
+        self.assertEqual(clean, [])
+
+    def test_dead_regions_scan_and_stripping(self) -> None:
+        self.document(
+            "\\usepackage{comment}\n",
+            "Active text.\n"
+            "\\begin{comment}\n% TODO: secret note from Alice\n\\end{comment}\n"
+            "\\iffalse\nReviewer 2 complained about Alice.\n\\fi\n"
+            "\\ifdraft\nKeep custom conditional.\n\\fi\n",
+        )
+        # Append trailing notes after \end{document}.
+        tex_path = self.root / "main.tex"
+        tex_path.write_text(tex_path.read_text() + "\nTrailing draft scratchpad.\n")
+        bundle_findings = check_bundle_policies(
+            self.root,
+            "main.tex",
+            SubmissionOptions(scan_dead_regions=True, identity_terms=("Alice",)),
+        )
+        prv008 = [item for item in bundle_findings if item.code == "PRV008"]
+        self.assertEqual(len(prv008), 1)
+        self.assertEqual(prv008[0].status, "failed")
+        matches = prv008[0].details["matches"]
+        assert isinstance(matches, list)
+        self.assertEqual({item["kind"] for item in matches}, {"comment_env", "iffalse", "trailing"})
+        # Matched private content is never echoed in the report.
+        self.assertNotIn("Alice", prv008[0].message + repr(prv008[0].details))
+
+        # Copy-only source transform strips dead regions while keeping active text & \ifdraft.
+        plan = plan_source_transforms(
+            self.root,
+            "main.tex",
+            SourceTransformOptions(strip_dead_regions=True),
+        )
+        rewritten = plan.contents["main.tex"].decode("utf-8")
+        self.assertIn("Active text.", rewritten)
+        self.assertIn("Keep custom conditional.", rewritten)
+        self.assertNotIn("secret note", rewritten)
+        self.assertNotIn("Reviewer 2", rewritten)
+        self.assertNotIn("Trailing draft scratchpad", rewritten)
+
+        # Clean document passes PRV008.
+        self.document("", "Clean active text.\n")
+        clean = [
+            item
+            for item in check_bundle_policies(
+                self.root, "main.tex", SubmissionOptions(scan_dead_regions=True)
+            )
+            if item.code == "PRV008"
+        ]
+        self.assertEqual([(item.code, item.status) for item in clean], [("PRV008", "passed")])
+
+    def test_camera_ready_boilerplate_revision_colors_and_required_commands(self) -> None:
+        self.document(
+            "\\usepackage{xcolor}\n\\author{Author Name}\n",
+            "Based on Woodstock '18 at University of XYZ (https://anonymous.4open.science/r/abc).\n"
+            "\\textcolor{red}{Updated for camera-ready.} \\textcolor{black}{Neutral ok.}\n",
+        )
+        opts = ManuscriptCheckOptions(
+            check_template_boilerplate=True,
+            check_revision_colors=True,
+            required_commands=("keywords", "ccsdesc"),
+        )
+        findings = {
+            item.code: item for item in check_manuscript_structure(self.root, "main.tex", opts)
+        }
+        self.assertEqual(findings["MAN020"].status, "failed")
+        self.assertEqual(findings["MAN021"].status, "failed")
+        self.assertEqual(findings["MAN022"].status, "failed")
+        self.assertEqual(findings["MAN022"].details["missing"], ["keywords", "ccsdesc"])
+
+        # Clean camera-ready manuscript passes MAN020, MAN021, MAN022.
+        self.document(
+            "\\usepackage{xcolor}\n\\author{Ada Lovelace}\n\\keywords{LaTeX}\n\\ccsdesc{Docs}\n",
+            "Final text with \\textcolor{black}{neutral emphasis}.\n",
+        )
+        clean = {
+            item.code: item for item in check_manuscript_structure(self.root, "main.tex", opts)
+        }
+        for code in ("MAN020", "MAN021", "MAN022"):
+            self.assertEqual(clean[code].status, "passed", code)
+
+    def test_extra_figure_metadata_decoders_and_lossless_stripping(self) -> None:
+        # Build minimal SVG, EPS, TIFF (with Artist + GPS IFD + IFD1 thumbnail), and WebP (XMP).
+        svg_bytes = (
+            b'<?xml version="1.0"?>'
+            b'<svg xmlns="http://www.w3.org/2000/svg" '
+            b'xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" '
+            b'sodipodi:docname="/Users/alice/fig.svg">'
+            b"<!-- authored by Alice Lab --><title>Plot</title></svg>"
+        )
+        eps_bytes = b"%!PS-Adobe-3.0 EPSF-3.0\n%%Creator: Alice Lab\n%%Title: /home/alice/g.eps\n"
+        # Minimal little-endian TIFF with 2 IFD0 entries (Artist + GPS IFD ptr) and non-zero IFD1.
+        artist_val = b"Alice Lab\x00"
+        ifd0_offset = 8
+        # Header(8) + count(2) + 2*12(24) + next_ifd(4) = 38; artist at 38 -> IFD1 at 48.
+        artist_offset = 38
+        ifd1_offset = 48
+        tiff_bytes = (
+            b"II"
+            + struct.pack("<HI", 42, ifd0_offset)
+            + struct.pack("<H", 2)
+            + struct.pack("<HHII", 0x013B, 2, len(artist_val), artist_offset)
+            + struct.pack("<HHII", 0x8825, 4, 1, ifd1_offset)
+            + struct.pack("<I", ifd1_offset)
+            + artist_val
+            + struct.pack("<HI", 0, 0)
+        )
+        xmp_payload = b"<x:xmpmeta>Alice Lab /Users/alice/plot.webp</x:xmpmeta>"
+        xmp_chunk = b"XMP " + struct.pack("<I", len(xmp_payload)) + xmp_payload
+        if len(xmp_payload) % 2:
+            xmp_chunk += b"\x00"
+        # EXIF chunk carrying IFD0 + IFD1 thumbnail (per EXIF spec, unlike multi-page TIFF).
+        exif_payload = b"Exif\x00\x00" + tiff_bytes
+        exif_chunk = b"EXIF" + struct.pack("<I", len(exif_payload)) + exif_payload
+        if len(exif_payload) % 2:
+            exif_chunk += b"\x00"
+        webp_payload = xmp_chunk + exif_chunk
+        webp_bytes = b"RIFF" + struct.pack("<I", 4 + len(webp_payload)) + b"WEBP" + webp_payload
+
+        # Minimal PNG with a tEXt metadata chunk and minimal JPEG with a COM segment.
+        text_payload = b"Author\x00Alice Lab /Users/alice/shot.png"
+        text_chunk = (
+            struct.pack(">I", len(text_payload))
+            + b"tEXt"
+            + text_payload
+            + struct.pack(">I", zlib.crc32(b"tEXt" + text_payload) & 0xFFFFFFFF)
+        )
+        iend_chunk = (
+            struct.pack(">I", 0) + b"IEND" + struct.pack(">I", zlib.crc32(b"IEND") & 0xFFFFFFFF)
+        )
+        png_bytes = png(2) + text_chunk + iend_chunk
+        com_body = b"Author: Alice Lab"
+        jpeg_bytes = (
+            b"\xff\xd8"
+            + b"\xff\xfe"
+            + struct.pack(">H", len(com_body) + 2)
+            + com_body
+            + b"\xff\xda\x00\x08\x01\x01\x00\x00?\x00\xff\xd9"
+        )
+
+        self.write("a.svg", svg_bytes)
+        self.write("b.eps", eps_bytes)
+        self.write("c.tif", tiff_bytes)
+        self.write("d.webp", webp_bytes)
+        self.write("e.png", png_bytes)
+        self.write("f.jpg", jpeg_bytes)
+        self.document(
+            "\\usepackage{graphicx}\n",
+            "\\includegraphics{a.svg}\\includegraphics{b.eps}"
+            "\\includegraphics{c.tif}\\includegraphics{d.webp}"
+            "\\includegraphics{e.png}\\includegraphics{f.jpg}\n",
+        )
+        findings = {
+            item.code: item
+            for item in check_image_metadata(
+                self.root,
+                MetadataPrivacyOptions(image_identity_terms=("Alice Lab",)),
+                main="main.tex",
+                report_home_paths=True,
+            )
+        }
+        self.assertEqual(findings["PRV103"].status, "failed")
+        term_paths = {item["path"] for item in findings["PRV103"].details["matches"]}  # type: ignore[index]
+        self.assertEqual(term_paths, {"a.svg", "b.eps", "c.tif", "d.webp", "e.png", "f.jpg"})
+        self.assertEqual(findings["PRV104"].status, "failed")
+        home_kinds = {item["kind"] for item in findings["PRV104"].details["matches"]}  # type: ignore[index]
+        self.assertTrue({"exif_gps", "exif_thumbnail"} <= home_kinds)
+        # Multi-page TIFF must NOT be misclassified as an EXIF thumbnail.
+        tiff_kinds = {
+            item["kind"]
+            for item in findings["PRV104"].details["matches"]  # type: ignore[index]
+            if item["path"] == "c.tif"
+        }
+        self.assertEqual(tiff_kinds, {"exif_gps"})
+
+        # PRV106 losslessly strips PNG tEXt and JPEG COM on copies without altering originals.
+        plan = plan_metadata_sanitization(
+            self.root, MetadataPrivacyOptions(strip_image_metadata=True)
+        )
+        self.assertEqual([(f.code, f.status) for f in plan.findings], [("PRV106", "passed")])
+        self.assertEqual(set(plan.contents), {"e.png", "f.jpg"})
+        self.assertNotIn(b"Alice Lab", plan.contents["e.png"])
+        self.assertNotIn(b"Alice Lab", plan.contents["f.jpg"])
+        # Original files on disk remain completely untouched.
+        self.assertIn(b"Alice Lab", (self.root / "e.png").read_bytes())
+        self.assertIn(b"Alice Lab", (self.root / "f.jpg").read_bytes())
+
+    def test_metadata_stripping_preserves_apng_chunks_and_jpeg_orientation_across_scans(
+        self,
+    ) -> None:
+        from latexprep.core.extra_image_metadata import strip_jpeg_metadata, strip_png_metadata
+
+        text_payload = b"Author\x00Alice Lab /Users/alice/shot.png"
+        text_chunk = (
+            struct.pack(">I", len(text_payload))
+            + b"tEXt"
+            + text_payload
+            + struct.pack(">I", zlib.crc32(b"tEXt" + text_payload) & 0xFFFFFFFF)
+        )
+        iend_chunk = (
+            struct.pack(">I", 0) + b"IEND" + struct.pack(">I", zlib.crc32(b"IEND") & 0xFFFFFFFF)
+        )
+        actl_data = struct.pack(">II", 2, 0)
+        actl_chunk = (
+            struct.pack(">I", len(actl_data))
+            + b"acTL"
+            + actl_data
+            + struct.pack(">I", zlib.crc32(b"acTL" + actl_data) & 0xFFFFFFFF)
+        )
+        apng = png(2) + actl_chunk + text_chunk + iend_chunk
+        stripped_apng, removed_png = strip_png_metadata(apng)
+        self.assertEqual(removed_png, 1)
+        self.assertIn(b"acTL", stripped_apng)
+        self.assertNotIn(b"Alice Lab", stripped_apng)
+
+        com_body = b"Author: Alice Lab"
+        orient_exif = (
+            b"Exif\x00\x00"
+            + struct.pack("<2sHIHHHIHHI", b"II", 42, 8, 1, 0x0112, 3, 1, 6, 0, 0)
+            + b"PrivateCamera"
+        )
+        prog_jpeg = (
+            b"\xff\xd8"
+            + b"\xff\xe1"
+            + struct.pack(">H", len(orient_exif) + 2)
+            + orient_exif
+            + b"\xff\xda\x00\x04\x00\x00\x12\x34"
+            + b"\xff\xfe"
+            + struct.pack(">H", len(com_body) + 2)
+            + com_body
+            + b"\xff\xd9"
+        )
+        stripped_jpg, removed_jpg = strip_jpeg_metadata(prog_jpeg)
+        self.assertEqual(removed_jpg, 2)
+        self.assertNotIn(b"PrivateCamera", stripped_jpg)
+        self.assertNotIn(b"Alice Lab", stripped_jpg)
+        self.assertIn(b"Exif\x00\x00", stripped_jpg)
+
+    @clean_case("TEX021", "PKG009")
+    def test_xr_external_documents_and_arxiv_readme_checks(self) -> None:
+        self.document(
+            "\\usepackage{xr-hyper}\n\\externaldocument[S-]{supp}\n",
+            "See \\ref{S-sec:ok} and \\ref{S-sec:missing}.\n",
+        )
+        # Missing supp.aux triggers TEX021.
+        missing = [
+            item
+            for item in check_submission_readiness(self.root, "main.tex")
+            if item.code == "TEX021"
+        ]
+        self.assertEqual(len(missing), 1)
+        self.assertEqual(missing[0].details["kind"], "missing_aux")
+
+        # Present supp.aux with only sec:ok flags S-sec:missing.
+        self.write("supp.aux", "\\relax\n\\newlabel{sec:ok}{{S1}{1}}\n")
+        mismatch = [
+            item
+            for item in check_submission_readiness(self.root, "main.tex")
+            if item.code == "TEX021"
+        ]
+        self.assertEqual(len(mismatch), 1)
+        self.assertEqual(mismatch[0].details["key"], "S-sec:missing")
+
+        # Mismatched 00README.json triggers PKG009.
+        self.write(
+            "00README.json",
+            json.dumps(
+                {
+                    "process": {"compiler": "xelatex"},
+                    "sources": [{"filename": "other.tex", "usage": "toplevel"}],
+                }
+            ),
+        )
+        pkg = [
+            item
+            for item in check_submission_readiness(self.root, "main.tex", engine="pdflatex")
+            if item.code == "PKG009"
+        ]
+        self.assertEqual(len(pkg), 3)  # toplevel mismatch, missing other.tex, compiler conflict
+
+        # Emitting deterministic 00README.json produces PKG202 passed + valid manifest.
+        with tempfile.TemporaryDirectory() as tmp:
+            outcome = transform_sources(
+                self.root,
+                Path(tmp),
+                "main.tex",
+                Settings(source_transforms=SourceTransformOptions(emit_arxiv_readme=True)),
+                {"main.tex"},
+                {"00README.json"},
+                build_context=StagingBuildContext(resolved_engine="pdflatex"),
+            )
+            self.assertTrue(
+                any(f.code == "PKG202" and f.status == "passed" for f in outcome.findings)
+            )
+            self.assertEqual(
+                (outcome.prepared / "00README.json").read_bytes(),
+                build_arxiv_readme_json("main.tex", "pdflatex"),
+            )
+
+        # Clean project passes TEX021 and PKG009 with zero findings.
+        self.write("supp.aux", "\\relax\n\\newlabel{sec:ok}{{S1}{1}}\n")
+        self.write("00README.json", build_arxiv_readme_json("main.tex", "pdflatex"))
+        self.document(
+            "\\usepackage{xr-hyper}\n\\externaldocument[S-]{supp}\n",
+            "See \\ref{S-sec:ok}.\n",
+        )
+        clean = check_submission_readiness(self.root, "main.tex", engine="pdflatex")
+        self.assertFalse({"TEX021", "PKG009"} & {item.code for item in clean})
+
+    def test_submission_text_compare_metadata_cli(self) -> None:
+        self.write(
+            "main.tex",
+            "\\documentclass{article}\n"
+            "\\title{A Clean Paper}\n"
+            "\\author{Ada Lovelace \\and Grace Hopper}\n"
+            "\\begin{document}\n"
+            "\\begin{abstract}Great results.\\end{abstract}\n"
+            "\\end{document}\n",
+        )
+        portal = self.root / "portal.json"
+        portal.write_text(
+            json.dumps(
+                {
+                    "title": "A Clean Paper",
+                    "abstract": "Great results.",
+                    "authors": ["Ada Lovelace", "Grace Hopper"],
+                }
+            ),
+            encoding="utf-8",
+        )
+        runner = CliRunner()
+        ok = runner.invoke(
+            submission_text_command,
+            [str(self.root), "--isolated", "--json", "--compare-metadata", str(portal)],
+        )
+        self.assertEqual(ok.exit_code, 0, ok.output)
+        payload = json.loads(ok.output)
+        self.assertTrue(payload["metadata_comparison"]["matched"])
+
+        portal.write_text(
+            json.dumps(
+                {
+                    "title": "Wrong Title",
+                    "authors": ["Ada Lovelace"],
+                }
+            ),
+            encoding="utf-8",
+        )
+        bad = runner.invoke(
+            submission_text_command,
+            [str(self.root), "--isolated", "--json", "--compare-metadata", str(portal)],
+        )
+        self.assertEqual(bad.exit_code, 3, bad.output)
+        bad_payload = json.loads(bad.output)
+        self.assertFalse(bad_payload["metadata_comparison"]["matched"])
+        self.assertEqual(
+            {item["field"] for item in bad_payload["metadata_comparison"]["mismatches"]},
+            {"title", "authors"},
+        )
+
+        # Empty or unrecognized portal metadata JSON must NOT report matched=True.
+        portal.write_text(json.dumps({"titel": "Misspelled Key"}), encoding="utf-8")
+        empty_res = runner.invoke(
+            submission_text_command,
+            [str(self.root), "--isolated", "--json", "--compare-metadata", str(portal)],
+        )
+        self.assertEqual(empty_res.exit_code, 3, empty_res.output)
+        self.assertFalse(json.loads(empty_res.output)["metadata_comparison"]["matched"])
+
+    def test_dead_regions_preserve_else_branch_ignore_macro_endinput_and_compose_with_merge(
+        self,
+    ) -> None:
+        from latexprep.checks.submission.cross_doc_and_arxiv import build_arxiv_readme_json
+        from latexprep.core.errors import PreparationError
+        from latexprep.core.options.source_transform_options import SourceTransformOptions
+        from latexprep.transforms.source_transform import plan_source_transforms
+
+        self.write("sec.tex", "Section body.\n")
+        self.document(
+            "",
+            "\\iffalse\nDEAD SECRET\n\\else\nLIVE CONTENT\n\\fi\n"
+            "\\input{sec}\n",
+        )
+        plan = plan_source_transforms(
+            self.root,
+            "main.tex",
+            SourceTransformOptions(strip_dead_regions=True, merge_inputs=True),
+        )
+        self.assertIn("main.tex", plan.contents)
+        updated = plan.contents["main.tex"].decode("utf-8")
+        self.assertNotIn("DEAD SECRET", updated)
+        self.assertIn("LIVE CONTENT", updated)
+        self.assertIn("Section body.", updated)
+
+        # \endinput inside a macro definition does not truncate the file.
+        self.document(
+            "\\newcommand{\\stopnow}{\\endinput}\n",
+            "Body stays intact.\n",
+        )
+        plan_macro = plan_source_transforms(
+            self.root, "main.tex", SourceTransformOptions(strip_dead_regions=True)
+        )
+        self.assertEqual(plan_macro.contents, {})
+
+        # Unsupported arXiv engine (lualatex) is rejected by build_arxiv_readme_json.
+        with self.assertRaises(PreparationError):
+            build_arxiv_readme_json("main.tex", "lualatex")
+
+    def test_nested_xr_aux_input_chain_and_arxiv_readme_schema_and_flat_sync(self) -> None:
+        from latexprep.checks.submission.cross_doc_and_arxiv import (
+            arxiv_readme_findings,
+            build_arxiv_readme_json,
+        )
+        from latexprep.core.options.source_transform_options import SourceTransformOptions
+        from latexprep.core.settings import Settings
+        from latexprep.workflow.staging import (
+            StagingBuildContext,
+            flatten_sources,
+            transform_sources,
+        )
+
+        # Nested main + companion supp.aux pulling labels from \@input{ch1.aux}.
+        self.write("paper/ch1.aux", "\\newlabel{sec:child}{{1}{1}}\n")
+        self.write("paper/supp.aux", "\\@input{ch1.aux}\n")
+        self.write(
+            "paper/main.tex",
+            "\\documentclass{article}\n\\usepackage{xr-hyper}\n"
+            "\\externaldocument[S-]{supp}\n\\begin{document}\n"
+            "See \\ref{S-sec:child}.\n\\end{document}\n",
+        )
+        xr_findings = [
+            f for f in check_submission_readiness(self.root, "paper/main.tex") if f.code == "TEX021"
+        ]
+        self.assertEqual(xr_findings, [])
+
+        # Invalid 00README.json schema and unsupported compiler emit PKG009 warnings.
+        self.write(
+            "00README.json",
+            json.dumps({"sources": "not-a-list", "process": {"compiler": "lualatex"}}),
+        )
+        readme_issues = arxiv_readme_findings(self.root, "paper/main.tex", engine="pdflatex")
+        self.assertEqual(len(readme_issues), 2)
+        self.assertTrue(all(f.severity == "warning" for f in readme_issues))
+
+        # Flattening regenerates emitted 00README.json so toplevel matches flat main.tex.
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp_work:
+            tmp_root = Path(tmp_work)
+            nested_src = tmp_root / "src"
+            (nested_src / "paper").mkdir(parents=True)
+            (nested_src / "paper" / "main.tex").write_text(
+                "\\documentclass{article}\n\\begin{document}\nHello.\n\\end{document}\n",
+                encoding="utf-8",
+            )
+            work = tmp_root / "work"
+            work.mkdir()
+            settings = Settings(
+                layout="flat",
+                source_transforms=SourceTransformOptions(emit_arxiv_readme=True),
+            )
+            staged = transform_sources(
+                nested_src,
+                work,
+                "paper/main.tex",
+                settings,
+                {"paper/main.tex"},
+                set(),
+                build_context=StagingBuildContext(resolved_engine="pdflatex"),
+            )
+            flat = flatten_sources(staged.prepared, work, "paper/main.tex", settings)
+            self.assertEqual(flat.main, "main.tex")
+            self.assertEqual(
+                (flat.root / "00README.json").read_bytes(),
+                build_arxiv_readme_json("main.tex", "pdflatex"),
+            )
 
 
 if __name__ == "__main__":

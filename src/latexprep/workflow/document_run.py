@@ -13,15 +13,18 @@ from pathlib import Path, PurePosixPath
 from typing import TypeAlias, cast
 
 from ..build.build_result import BuildResult
+from ..build.engine_selection import choose_engine, read_engine_comment
 from ..build.formatting import format_project
 from ..build.tex_installation import ask_installation, identical_copies
 from ..checks.pdf.comparison import COMPARISON_TOOLS
 from ..checks.pdf.inventory import required_inspection_tools
+from ..checks.submission.cross_doc_and_arxiv import external_document_aux_files_in_sources
 from ..core.findings import Finding, has_blockers
 from ..core.report import Outcome, Report
 from ..core.settings import Settings
 from ..tex.source_analysis import SourceAnalysis
 from ..tex.source_resolution import InstalledInputs, installation_query
+from ..transforms.figure_optimization import has_figure_optimizations, optimize_staged_figures
 from .document_builds import PREPARED, TRANSFORMED, build_stage, repeat_baselines
 from .document_tasks import (
     SourceTask,
@@ -45,6 +48,7 @@ from .publication import VerifiedPackage
 from .review_policy import BASELINE_VERSUS_PREPARED_STAGE
 from .scheduler import Scheduler, Task, TaskPayload, TaskResult
 from .staging import (
+    StagingBuildContext,
     apply_contents,
     flatten_sources,
     inline_bibliography_files,
@@ -418,6 +422,27 @@ class DocumentRun:
         analysis = self.completed[TaskName.SOURCE_CHECKS].value
         if isinstance(analysis, SourceAnalysis):
             dependencies.update(analysis.dependencies)
+        self.retained.update(
+            external_document_aux_files_in_sources(snapshot, dependencies | {main})
+        )
+        if settings.source_transforms.emit_arxiv_readme:
+            self.retained.add("00README.json")
+        resolved_engine = choose_engine(
+            settings.engine, read_engine_comment(snapshot / main)
+        ).engine
+        bib_rec = baseline.tools.bibliography
+        observed_citations = (
+            bib_rec.evidence.observed_citations
+            if bib_rec is not None
+            and not bib_rec.evidence.uncertainty
+            and bib_rec.evidence.control_files
+            else None
+        )
+        observed_nocite_all = (
+            bib_rec.evidence.observed_nocite_all
+            if observed_citations is not None and bib_rec is not None
+            else False
+        )
         transformed = await context.thread_operation(
             "transform sources",
             transform_sources,
@@ -428,10 +453,27 @@ class DocumentRun:
             dependencies,
             self.retained,
             installed=context.installed_inputs,
+            build_context=StagingBuildContext(
+                observed_citations=observed_citations,
+                observed_nocite_all=observed_nocite_all,
+                resolved_engine=resolved_engine,
+            ),
         )
         report.changes.extend(transformed.changes)
         report.findings.extend(transformed.findings)
         prepared = transformed.prepared
+        if has_figure_optimizations(settings.source_transforms) and not is_blocked(
+            report, settings
+        ):
+            fig_opt = await optimize_staged_figures(
+                prepared,
+                context.work / "figure-opt",
+                main,
+                settings.source_transforms,
+                context.runner,
+            )
+            report.changes.extend(fig_opt.changes)
+            report.findings.extend(fig_opt.findings)
         if settings.apply_formatting and not is_blocked(report, settings):
             formatted = await format_project(
                 prepared,
