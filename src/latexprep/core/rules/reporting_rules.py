@@ -1,6 +1,6 @@
 """Data-only entries for explicit review and diagnostic reporting safeguards."""
 
-from .rule_definition import Rule
+from .rule_definition import Rule, SettingTrigger
 
 RULES = (
     Rule(
@@ -14,6 +14,13 @@ RULES = (
         tests=("tests.workflow.test_review_policy.ReviewTests.test_unmatched_review_is_visible",),
         fix="Review the selected code and location against the current findings.",
         mandatory=True,
+        triggers=(
+            SettingTrigger(
+                group="reporting",
+                fields=(("suppressions", ()), ("accepted_exceptions", ())),
+                catalogue_only=True,
+            ),
+        ),
     ),
     Rule(
         code="RPT102",
@@ -31,6 +38,13 @@ RULES = (
         ),
         fix="Resolve the original finding; review decisions cannot establish missing evidence.",
         mandatory=True,
+        triggers=(
+            SettingTrigger(
+                group="reporting",
+                fields=(("suppressions", ()), ("accepted_exceptions", ())),
+                catalogue_only=True,
+            ),
+        ),
     ),
     Rule(
         code="RPT103",

@@ -21,6 +21,7 @@ RULES = (
         reviewable=True,
         not_checked_area="anonymity",
         triggers=(SettingTrigger(group="submission_checks", fields=(("identity_terms", ()),)),),
+        tuning_settings=(("submission_checks", "identity_term_matching"),),
     ),
     Rule(
         code="PRV002",
@@ -38,6 +39,7 @@ RULES = (
         reviewable=True,
         not_checked_area="anonymity",
         triggers=(SettingTrigger(group="submission_checks", fields=(("identity_terms", ()),)),),
+        tuning_settings=(("submission_checks", "identity_term_matching"),),
     ),
     Rule(
         code="PRV105",
@@ -68,6 +70,7 @@ RULES = (
             "re-export figures whose page-level XMP or application data holds the values."
         ),
         reviewable=True,
+        tuning_settings=(("submission_checks", "identity_terms"),),
     ),
     Rule(
         code="PRV003",
@@ -300,6 +303,10 @@ RULES = (
         reviewable=True,
         triggers=(
             SettingTrigger(group="submission_checks", fields=(("scan_dead_regions", False),)),
+        ),
+        tuning_settings=(
+            ("submission_checks", "identity_terms"),
+            ("submission_checks", "identity_term_matching"),
         ),
     ),
 )

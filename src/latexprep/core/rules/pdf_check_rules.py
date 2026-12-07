@@ -39,6 +39,7 @@ RULES = (
                 group="pdf_checks", fields=(("min_text_size_pt", None), ("text_size_regions", ()))
             ),
         ),
+        optional_tools=("pdftohtml",),
     ),
     Rule(
         code="PDF203",
@@ -60,6 +61,8 @@ RULES = (
                 fields=(("printable_margins_pt", None), ("printable_regions", ())),
             ),
         ),
+        optional_tools=("pdftohtml",),
+        tuning_settings=(("pdf_checks", "geometry_tolerance_pt"),),
     ),
     Rule(
         code="PDF204",
@@ -75,6 +78,8 @@ RULES = (
         fix="Inspect the listed box intersections and repair unintended overlap.",
         reviewable=True,
         triggers=(SettingTrigger(group="pdf_checks", fields=(("overlap_min_area_ratio", None),)),),
+        optional_tools=("pdftohtml",),
+        tuning_settings=(("pdf_checks", "geometry_tolerance_pt"),),
     ),
     Rule(
         code="PDF205",
@@ -96,6 +101,11 @@ RULES = (
                 fields=(("min_page_ink_ratio", None), ("sparse_page_exemptions", ())),
                 required=("min_page_ink_ratio",),
             ),
+        ),
+        tuning_settings=(
+            ("pdf_checks", "background_gray"),
+            ("pdf_checks", "ink_difference"),
+            ("pdf_checks", "raster_dpi"),
         ),
     ),
     Rule(
@@ -169,6 +179,7 @@ RULES = (
                 fields=(("require_language", False), ("expected_language", None)),
             ),
         ),
+        optional_tools=("qpdf",),
     ),
     Rule(
         code="PDF210",
@@ -185,6 +196,7 @@ RULES = (
         triggers=(
             SettingTrigger(group="pdf_checks", fields=(("forbidden_annotation_types", ()),)),
         ),
+        optional_tools=("qpdf",),
     ),
     Rule(
         code="PDF211",
@@ -200,6 +212,7 @@ RULES = (
         ),
         fix="Review the matched action types and remove disallowed active behavior from a copy.",
         triggers=(SettingTrigger(group="pdf_checks", fields=(("forbidden_action_types", ()),)),),
+        optional_tools=("qpdf",),
     ),
     Rule(
         code="PDF212",
@@ -241,6 +254,7 @@ RULES = (
         fix="Inspect listed thin strokes and increase their width at the final placement scale.",
         reviewable=True,
         triggers=(SettingTrigger(group="pdf_checks", fields=(("min_stroke_width_pt", None),)),),
+        optional_tools=("mutool",),
     ),
     Rule(
         code="PDF214",
@@ -256,6 +270,7 @@ RULES = (
         fix="Review disallowed rendering color spaces and export with the supplied policy.",
         reviewable=True,
         triggers=(SettingTrigger(group="pdf_checks", fields=(("allowed_color_spaces", ()),)),),
+        optional_tools=("mutool",),
     ),
     Rule(
         code="PDF215",
@@ -278,6 +293,7 @@ RULES = (
                 required=("min_text_contrast", "contrast_background_rgb"),
             ),
         ),
+        optional_tools=("mutool",),
     ),
     Rule(
         code="PDF216",
@@ -298,6 +314,7 @@ RULES = (
                 group="pdf_checks", fields=(("min_grayscale_luminance_difference", None),)
             ),
         ),
+        optional_tools=("mutool",),
     ),
     Rule(
         code="PDF217",
@@ -320,6 +337,7 @@ RULES = (
                 fields=(("forbid_bookmarks", False), ("require_bookmarks", False)),
             ),
         ),
+        optional_tools=("qpdf",),
     ),
     Rule(
         code="PDF218",
@@ -335,6 +353,7 @@ RULES = (
         fix="Flatten transparency in figures or export without transparent alpha/blending.",
         reviewable=True,
         triggers=(SettingTrigger(group="pdf_checks", fields=(("forbid_transparency", False),)),),
+        optional_tools=("qpdf",),
     ),
     Rule(
         code="PDF219",
@@ -352,6 +371,7 @@ RULES = (
         triggers=(
             SettingTrigger(group="pdf_checks", fields=(("forbid_optional_content", False),)),
         ),
+        optional_tools=("qpdf",),
     ),
     Rule(
         code="PDF220",
@@ -366,6 +386,7 @@ RULES = (
         ),
         fix="Export an unsigned PDF copy before submission.",
         triggers=(SettingTrigger(group="pdf_checks", fields=(("forbid_signatures", False),)),),
+        optional_tools=("qpdf",),
     ),
     Rule(
         code="PDF221",
@@ -383,6 +404,7 @@ RULES = (
         triggers=(
             SettingTrigger(group="pdf_checks", fields=(("check_link_destinations", False),)),
         ),
+        optional_tools=("qpdf",),
     ),
     Rule(
         code="PDF222",
@@ -398,6 +420,7 @@ RULES = (
         fix="Use \\hypersetup{hidelinks} or colorlinks=true to suppress link border boxes.",
         reviewable=True,
         triggers=(SettingTrigger(group="pdf_checks", fields=(("forbid_link_borders", False),)),),
+        optional_tools=("qpdf",),
     ),
     Rule(
         code="PDF223",
@@ -415,6 +438,7 @@ RULES = (
         triggers=(
             SettingTrigger(group="pdf_checks", fields=(("check_pdf_structure_integrity", False),)),
         ),
+        optional_tools=("qpdf",),
     ),
     Rule(
         code="PDF224",
@@ -438,6 +462,7 @@ RULES = (
                 fields=(("require_display_doc_title", False), ("require_xmp_info_sync", False)),
             ),
         ),
+        optional_tools=("qpdf",),
     ),
     Rule(
         code="PDF225",
@@ -455,6 +480,12 @@ RULES = (
         triggers=(
             SettingTrigger(group="pdf_checks", fields=(("rendered_printable_margins_pt", None),)),
         ),
+        tuning_settings=(
+            ("pdf_checks", "rendered_margin_exempt_bands_pt"),
+            ("pdf_checks", "background_gray"),
+            ("pdf_checks", "ink_difference"),
+            ("pdf_checks", "raster_dpi"),
+        ),
     ),
     Rule(
         code="PDF226",
@@ -470,21 +501,34 @@ RULES = (
         fix="Remove unintended hidden text layers or overly small figure labels.",
         reviewable=True,
         triggers=(SettingTrigger(group="pdf_checks", fields=(("detect_invisible_text", False),)),),
+        optional_tools=("mutool",),
+        tuning_settings=(("pdf_checks", "min_visible_font_size_pt"),),
     ),
     Rule(
         code="PDF406",
         name=PdfRule.VERAPDF_CONFORMANCE,
         title="veraPDF ISO PDF/UA and PDF/A conformance",
         description=(
-            "Opt-in (pdf_checks.verapdf_profile): validate the built PDF against an ISO PDF/UA "
-            "or PDF/A profile (such as ua2, ua1, 2b, 4) using sandboxed veraPDF."
+            "Opt-in (pdf_checks.verapdf_profile or pdf_checks.verapdf_profile_file): validate "
+            "the built PDF against an ISO PDF/UA or PDF/A profile (such as ua2, ua1, wt1r, 2b, "
+            "4) or a custom XML validation profile using sandboxed veraPDF."
         ),
         tests=(
             "tests.unit.checks.pdf.test_pdf_conformance.PdfConformanceAndToolAdapterTests.test_verapdf_ghostscript_rich_black_and_overprint",
         ),
         fix="Resolve the reported PDF/UA or PDF/A validation clauses and rebuild.",
         reviewable=True,
-        triggers=(SettingTrigger(group="pdf_checks", fields=(("verapdf_profile", None),)),),
+        triggers=(
+            SettingTrigger(
+                group="pdf_checks",
+                fields=(("verapdf_profile", None), ("verapdf_profile_file", None)),
+            ),
+        ),
+        tuning_settings=(
+            ("pdf_checks", "verapdf_max_failures_displayed"),
+            ("pdf_checks", "verapdf_memory_mb"),
+        ),
+        optional_tools=("verapdf",),
     ),
     Rule(
         code="PDF227",
@@ -503,6 +547,12 @@ RULES = (
         ),
         reviewable=True,
         triggers=(SettingTrigger(group="pdf_checks", fields=(("max_ink_coverage_pct", None),)),),
+        tuning_settings=(
+            ("pdf_checks", "ink_coverage_dpi"),
+            ("pdf_checks", "ink_coverage_box"),
+            ("pdf_checks", "ink_coverage_icc_profile"),
+        ),
+        optional_tools=("gs",),
     ),
     Rule(
         code="PDF228",
@@ -518,6 +568,12 @@ RULES = (
         fix="Convert unintended color elements on monochrome pages to pure black/grayscale.",
         reviewable=True,
         triggers=(SettingTrigger(group="pdf_checks", fields=(("report_color_pages", False),)),),
+        tuning_settings=(
+            ("pdf_checks", "ink_coverage_dpi"),
+            ("pdf_checks", "ink_coverage_box"),
+            ("pdf_checks", "ink_coverage_icc_profile"),
+        ),
+        optional_tools=("gs",),
     ),
     Rule(
         code="PDF229",
@@ -534,6 +590,7 @@ RULES = (
         fix="Paint body text in pure 100% K (DeviceGray 0 or CMYK 0 0 0 1) instead of rich black.",
         reviewable=True,
         triggers=(SettingTrigger(group="pdf_checks", fields=(("forbid_rich_black_text", False),)),),
+        optional_tools=("mutool",),
     ),
     Rule(
         code="PDF230",
@@ -550,6 +607,7 @@ RULES = (
         fix="Disable overprint (/OP false /op false) in exported graphics and rebuild.",
         reviewable=True,
         triggers=(SettingTrigger(group="pdf_checks", fields=(("forbid_white_overprint", False),)),),
+        optional_tools=("qpdf",),
     ),
     Rule(
         code="PDF231",
@@ -571,5 +629,6 @@ RULES = (
         triggers=(
             SettingTrigger(group="pdf_checks", fields=(("check_stranded_headings", False),)),
         ),
+        optional_tools=("pdftohtml",),
     ),
 )

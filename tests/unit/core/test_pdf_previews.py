@@ -78,7 +78,7 @@ class PreviewRunner(FakePdfRunner):
         return (width, height - 2) if right and self.resize else (width, height)
 
     async def run(
-        self, argv, cwd, workspace, *, readonly_inputs=(), memory_mb=None
+        self, argv, cwd, workspace, *, readonly_inputs=(), memory_mb=None, options=None
     ) -> CommandResult:
         """Render a PNG preview, or answer the command with this runner's pages and text.
 

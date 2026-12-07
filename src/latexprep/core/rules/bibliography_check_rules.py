@@ -27,6 +27,7 @@ RULES = (
                 group="bibliography_checks", fields=(("check_citation_coverage", False),)
             ),
         ),
+        tuning_settings=(("bibliography_checks", "all_roots"),),
     ),
     Rule(
         code="BIB102",
@@ -52,6 +53,7 @@ RULES = (
         triggers=(
             SettingTrigger(group="bibliography_checks", fields=(("check_uncited_entries", False),)),
         ),
+        tuning_settings=(("bibliography_checks", "all_roots"),),
     ),
     Rule(
         code="BIB103",
@@ -75,6 +77,7 @@ RULES = (
         ),
         reviewable=True,
         triggers=(SettingTrigger(group="bibliography_checks", fields=(("required_fields", ()),)),),
+        tuning_settings=(("bibliography_checks", "all_roots"),),
     ),
     Rule(
         code="BIB104",
@@ -187,6 +190,7 @@ RULES = (
                 group="bibliography_checks", fields=(("check_fuzzy_duplicates", False),)
             ),
         ),
+        tuning_settings=(("bibliography_checks", "fuzzy_duplicate_threshold"),),
     ),
     Rule(
         code="BIB111",
@@ -359,8 +363,8 @@ RULES = (
         title="Biber datamodel validation",
         description=(
             "Opt-in (bibliography_checks.validate_biber_datamodel): run sandboxed "
-            "biber --tool --validate-datamodel on declared .bib files to verify biblatex "
-            "datamodel constraints without modifying originals."
+            "biber --tool --noconf --validate-datamodel on declared .bib files to verify biblatex "
+            "datamodel constraints without modifying originals or loading untrusted biber.conf."
         ),
         tests=(
             "tests.unit.checks.pdf.test_pdf_conformance.PdfConformanceAndToolAdapterTests.test_biber_texcount_and_prose_linter_adapters",
@@ -372,6 +376,13 @@ RULES = (
                 group="bibliography_checks", fields=(("validate_biber_datamodel", False),)
             ),
         ),
+        tuning_settings=(
+            ("bibliography_checks", "biber_no_std_macros"),
+            ("bibliography_checks", "biber_no_xname"),
+            ("bibliography_checks", "biber_extra_entry_types"),
+            ("bibliography_checks", "biber_extra_fields"),
+        ),
+        optional_tools=("biber",),
     ),
     Rule(
         code="BIB120",

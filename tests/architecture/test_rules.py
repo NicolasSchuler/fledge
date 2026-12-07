@@ -6,20 +6,26 @@ import ast
 import unittest
 from collections import defaultdict
 
+from latexprep.core.check_selection import selected_codes
 from latexprep.core.execution_records import OTHER_OPT_IN_AREA
 from latexprep.core.findings import Finding
 from latexprep.core.report import Report
 from latexprep.core.rules.rules import (
+    BIBLIOGRAPHY_TRANSFORM_RULES,
     BY_CODE,
     BY_NAME,
     MANDATORY_CODES,
     REVIEWABLE_CODES,
     RULES,
+    SOURCE_TRANSFORM_RULES,
     code_for,
     get_rule,
 )
 from latexprep.workflow.check_policy import opt_in_activation
+from latexprep.workflow.config_loader import load_settings
 from latexprep.workflow.coverage_hints import not_checked_areas
+from latexprep.workflow.rule_catalogue import rule_commands
+from latexprep.workspace.presets import preset_names
 from tests import TESTS_ROOT
 from tests.support import recorded_findings
 
@@ -122,6 +128,53 @@ class RuleRegistryTests(unittest.TestCase):
             [(item.details["stage"], item.details["page"]) for item in first.sorted_findings()],
             [(stage, page) for stage in ("baseline", "final") for page in (1, 2, 10)],
         )
+
+    def test_non_reviewable_rules_do_not_advise_suppression_and_preset_advisories_are_reviewable(
+        self,
+    ) -> None:
+        for rule in RULES:
+            if rule.reviewable or rule.suggestion:
+                continue
+            with self.subTest(code=rule.code):
+                lowered = rule.fix.lower()
+                self.assertNotIn("suppress this finding", lowered)
+                self.assertNotIn("accepted_exceptions", lowered)
+        for name in preset_names():
+            settings = load_settings(None, {}, preset=name)
+            for selector in settings.checks.advisory:
+                for code in selected_codes(selector):
+                    with self.subTest(preset=name, code=code):
+                        self.assertIn(code, REVIEWABLE_CODES)
+                        self.assertNotIn(code, MANDATORY_CODES)
+
+    def test_every_rule_has_valid_command_applicability_and_transform_rules_are_prepare_only(
+        self,
+    ) -> None:
+        valid_labels = {"inspect", "check", "prepare", "bib check", "pdf check", "fmt"}
+        for rule in RULES:
+            with self.subTest(code=rule.code):
+                commands = rule_commands(rule)
+                self.assertTrue(commands)
+                self.assertTrue(set(commands) <= valid_labels)
+        prepare_only = {
+            *(rule.code for rule in BIBLIOGRAPHY_TRANSFORM_RULES),
+            *(rule.code for rule in SOURCE_TRANSFORM_RULES if not rule.code.startswith("FMT")),
+            "PRV101",
+            "PRV102",
+            "PRV106",
+            "PKG105",
+            "PKG301",
+            "PKG302",
+            "PKG303",
+        }
+        for code in sorted(prepare_only):
+            with self.subTest(prepare_only=code):
+                self.assertEqual(rule_commands(BY_CODE[code]), ("prepare",))
+        self.assertEqual(rule_commands(BY_CODE["FMT001"]), ("fmt",))
+        for rule in RULES:
+            if rule.code.startswith("FMT") and rule.code != "FMT001":
+                with self.subTest(fmt_code=rule.code):
+                    self.assertEqual(rule_commands(rule), ("prepare", "fmt"))
 
 
 def clean_cases_by_code() -> dict[str, list[str]]:

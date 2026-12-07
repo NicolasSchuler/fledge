@@ -18,6 +18,15 @@ def _artwork_triggers(
     )
 
 
+def _artwork_tuning(*fields: str) -> tuple[tuple[str | None, str], ...]:
+    """Return identical tuning-setting links for both artwork tables."""
+    return tuple(
+        (group, name)
+        for group in ("rendered_pdf_artwork", "included_figure_artwork")
+        for name in fields
+    )
+
+
 RULES = (
     Rule(
         code="PDF301",
@@ -41,6 +50,7 @@ RULES = (
             ),
             required=("detect_printer_marks", "trim_regions", "printer_mark_max_length_pt"),
         ),
+        optional_tools=("mutool",),
     ),
     Rule(
         code="PDF302",
@@ -56,6 +66,9 @@ RULES = (
         fix="Tighten unintended padding or revise the region/background/threshold.",
         triggers=_artwork_triggers((("max_figure_whitespace_ratio", None),)),
         activation_note=_REGION_NOTE,
+        tuning_settings=_artwork_tuning(
+            "figure_regions", "background_gray", "ink_difference", "raster_dpi"
+        ),
     ),
     Rule(
         code="PDF303",
@@ -71,6 +84,9 @@ RULES = (
         fix="Inspect the figure boundary and repair unintended clipping or correct its region.",
         triggers=_artwork_triggers((("figure_edge_band_pt", None),)),
         activation_note=_REGION_NOTE,
+        tuning_settings=_artwork_tuning(
+            "figure_regions", "background_gray", "ink_difference", "raster_dpi"
+        ),
     ),
     Rule(
         code="PDF304",
@@ -85,6 +101,8 @@ RULES = (
         ),
         fix="Adjust the listed drawing placements or the explicitly allowed drawing regions.",
         triggers=_artwork_triggers((("drawing_regions", ()),)),
+        optional_tools=("mutool",),
+        tuning_settings=_artwork_tuning("geometry_tolerance_pt"),
     ),
     Rule(
         code="PDF305",
@@ -99,6 +117,8 @@ RULES = (
         ),
         fix="Inspect each clip crossing and correct unintended cropping in the source artwork.",
         triggers=_artwork_triggers((("check_clipping", False),)),
+        optional_tools=("mutool",),
+        tuning_settings=_artwork_tuning("geometry_tolerance_pt"),
     ),
     Rule(
         code="PDF306",
@@ -114,6 +134,7 @@ RULES = (
         ),
         fix="Review the observed composition or obtain complete supported trace evidence.",
         triggers=_artwork_triggers((("classify_artwork", False),)),
+        optional_tools=("mutool",),
     ),
     Rule(
         code="PDF307",
@@ -132,6 +153,7 @@ RULES = (
             required=("artwork_category", "category_min_dpi"),
         ),
         activation_note="`artwork_category` must name a category listed in `category_min_dpi`.",
+        optional_tools=("mutool",),
     ),
     Rule(
         code="PDF308",
@@ -150,6 +172,7 @@ RULES = (
         triggers=_artwork_triggers(
             (("classify_type3_glyphs", False), ("forbid_bitmap_type3_glyphs", False))
         ),
+        optional_tools=("qpdf",),
     ),
     Rule(
         code="PDF309",
@@ -164,6 +187,8 @@ RULES = (
         ),
         fix="Increase the listed stroke widths at their final placement and inspect joins/caps.",
         triggers=_artwork_triggers((("min_stroke_width_pt", None),)),
+        optional_tools=("mutool",),
+        tuning_settings=_artwork_tuning("geometry_tolerance_pt"),
     ),
     Rule(
         code="PDF310",
@@ -181,6 +206,7 @@ RULES = (
             (("raster_regions", ()), ("min_raster_region_coverage", None)),
             required=("raster_regions", "min_raster_region_coverage"),
         ),
+        optional_tools=("mutool",),
     ),
     Rule(
         code="PDF311",
@@ -195,6 +221,7 @@ RULES = (
         ),
         fix="Resolve the renderer limitation and inspect the regenerated grayscale preview.",
         triggers=_artwork_triggers((("grayscale_preview", False),)),
+        tuning_settings=_artwork_tuning("raster_dpi"),
     ),
     Rule(
         code="PDF312",
@@ -212,6 +239,7 @@ RULES = (
         ),
         fix="Adjust foreground/background colors or supply valid homogeneous sample patches.",
         triggers=_artwork_triggers((("contrast_samples", ()),)),
+        tuning_settings=_artwork_tuning("raster_dpi"),
     ),
     Rule(
         code="PDF313",
@@ -236,5 +264,6 @@ RULES = (
             "accepted for either), or correct required_color_space."
         ),
         triggers=_artwork_triggers((("required_color_space", None),)),
+        optional_tools=("mutool",),
     ),
 )

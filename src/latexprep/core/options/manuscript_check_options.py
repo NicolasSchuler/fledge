@@ -19,16 +19,176 @@ from .option_config import (
     Bounds,
     TextFormat,
     literal_list,
+    require_choice,
+    require_integers,
+    require_pairs,
+    require_text,
     require_unique_strings,
     validate_scalars,
 )
+from .prose_check_options import LocalProseLinter
 
 _COMMAND_NAME = TextFormat(
     re.compile(r"[A-Za-z@]+"), "a TeX command name without a leading backslash"
 )
+_TEXCOUNT_MACRO_NAME = TextFormat(
+    re.compile(r"\\?[A-Za-z]+"),
+    "a TeXcount macro name (ASCII letters with optional leading backslash)",
+)
+_TEXCOUNT_ENV_NAME = TextFormat(
+    re.compile(r"[A-Za-z0-9_]+"),
+    "a TeXcount environment name (ASCII letters, digits, or underscores)",
+)
+_TEXCOUNT_OPTION_PREFIXES = frozenset({"option", "opt", "optional"})
+_TEXCOUNT_MACRO_STATES = frozenset(
+    {
+        "ignore",
+        "text",
+        "word",
+        "w",
+        "wd",
+        "header",
+        "heading",
+        "head",
+        "headertext",
+        "headerword",
+        "hword",
+        "hw",
+        "hwd",
+        "float",
+        "table",
+        "figure",
+        "other",
+        "otherword",
+        "oword",
+        "ow",
+        "owd",
+        "inline",
+        "inlinemath",
+        "imath",
+        "eq",
+        "displaymath",
+        "dsmath",
+        "dmath",
+        "ds",
+        "ismath",
+        "isfloat",
+        "x",
+        "xx",
+        "xxx",
+        "xall",
+        "nooption",
+        "nooptions",
+        "noopt",
+        "noopts",
+        "autooption",
+        "autooptions",
+        "autoopt",
+        "autoopts",
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "-1",
+        "-2",
+        "-3",
+        "-4",
+    }
+)
+_TEXCOUNT_ENV_STATES = frozenset(
+    {
+        "ignore",
+        "text",
+        "word",
+        "w",
+        "header",
+        "headerword",
+        "float",
+        "other",
+        "otherword",
+        "inline",
+        "inlinemath",
+        "displaymath",
+        "ismath",
+        "isfloat",
+        "x",
+        "xx",
+        "xxx",
+        "xall",
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "-1",
+        "-2",
+        "-3",
+        "-4",
+    }
+)
+_MAX_TEXCOUNT_MACRO_ARGS = 8
+_MAX_CHKTEX_WARNING_ID = 49
 
 AbbreviationPolicy = Literal["forbid", "define"]
-ProseLinter = Literal["typos", "vale", "harper-cli"]
+WordCountIncludeMode = Literal["separate", "merge"]
+ChktexQuoteStyle = Literal["logical", "traditional"]
+ProseLinter = LocalProseLinter
+
+
+def _require_texcount_macro_name(name: str, value: object) -> None:
+    """Validate a TeXcount macro rule key."""
+    require_text(
+        name, value, expected=_TEXCOUNT_MACRO_NAME.description, pattern=_TEXCOUNT_MACRO_NAME.pattern
+    )
+
+
+def _is_valid_texcount_macro_token(token: str) -> bool:
+    """Return whether one comma-separated TeXcount macro argument token is valid."""
+    if ":" in token:
+        prefix, _, state = token.partition(":")
+        return prefix in _TEXCOUNT_OPTION_PREFIXES and state in _TEXCOUNT_MACRO_STATES
+    return token in _TEXCOUNT_MACRO_STATES
+
+
+def _require_texcount_macro_spec(name: str, value: object) -> None:
+    """Validate a TeXcount macro rule such as ``'ignore'`` or ``'[option:ignore,text]'``."""
+    require_text(name, value, expected="a TeXcount macro state or bracketed state list")
+    assert isinstance(value, str)
+    raw = value.strip()
+    inner = raw[1:-1] if raw.startswith("[") and raw.endswith("]") else raw
+    if not inner:
+        raise SettingsError(f"{name} must specify at least one TeXcount argument state", (name,))
+    parts = [part.strip() for part in inner.split(",")]
+    if len(parts) > _MAX_TEXCOUNT_MACRO_ARGS or any(
+        not _is_valid_texcount_macro_token(part) for part in parts
+    ):
+        raise SettingsError(
+            f"{name} contains an unsupported TeXcount state (use real TeXcount state keys such "
+            "as 'ignore', 'text', 'header', 'float', 'inlinemath', 'displaymath', or "
+            "'option:<state>' for optional arguments)",
+            (name,),
+        )
+
+
+def _require_texcount_env_name(name: str, value: object) -> None:
+    """Validate a TeXcount environment rule key."""
+    require_text(
+        name, value, expected=_TEXCOUNT_ENV_NAME.description, pattern=_TEXCOUNT_ENV_NAME.pattern
+    )
+
+
+def _require_texcount_env_state(name: str, value: object) -> None:
+    """Validate a TeXcount environment state."""
+    require_choice(name, value, sorted(_TEXCOUNT_ENV_STATES))
+
+
 # Sectioning commands and their depth; \section has depth one.
 HEADING_DEPTHS = {
     "part": -1,
@@ -93,12 +253,37 @@ class ManuscriptCheckOptions:
             active source (``MAN022``).
         manuscript_min_words: Minimum total word count enforced via ``TeXcount`` (``MAN023``).
         manuscript_max_words: Maximum total word count enforced via ``TeXcount`` (``MAN023``).
-        check_prose_typos: Whether to lint ``StyleContext.prose`` with ``prose_linter``
-            (``STY402``, non-blocking suggestions).
-        prose_linter: Optional prose linter tool (``"typos"``, ``"vale"``, or ``"harper-cli"``).
+        word_count_include_mode: Whether ``TeXcount`` counts included files separately
+            (``"separate"``, ``-inc``) or merges them in place (``"merge"``, ``-merge``,
+            allowing ``%TC:ignore`` around ``\input``).
+        word_count_weights: Optional 7-tuple of nonnegative integer weights for
+            ``TeXcount`` ``-sum=w1,w2,w3,w4,w5,w6,w7`` (text words, header words,
+            caption/other words, header count, float count, inline math, display math).
+        word_count_include_bibliography: Pass ``-incbib`` so ``TeXcount`` includes
+            bibliography text.
+        word_count_macro_rules: Pairs of ``(macro, rule)`` synthesized into a Fledge-owned
+            ``texcount -opt=...`` file (for example ``("todo", "[ignore]")``).
+        word_count_env_rules: Pairs of ``(environment, state)`` synthesized into a
+            Fledge-owned ``texcount -opt=...`` file (for example ``("algorithm", "ignore")``).
+        check_prose_typos: Whether to lint extracted body prose with ``prose_linter``
+            (``STY402``, non-blocking suggestions; legacy alias for ``prose_checks.linters``).
+        prose_linter: Optional prose linter tool (for example ``"typos"``, ``"vale"``,
+            ``"harper-cli"``, ``"hunspell"``, ``"proselint"``, ``"diction"``, or
+            ``"languagetool"``).
         max_figures: Maximum allowed number of figure environments (``MAN024``).
         max_tables: Maximum allowed number of table environments (``MAN024``).
         max_floats: Maximum allowed combined number of figures and tables (``MAN024``).
+        chktex_disable_warnings: ChkTeX warning numbers to suppress (``-n<N>``) after any
+            validated ``.chktexrc``.
+        chktex_enable_warnings: ChkTeX warning numbers to enable (``-w<N>``) after any
+            validated ``.chktexrc``.
+        chktex_check_preamble: Explicit override for ChkTeX preamble checking before
+            ``\\begin{document}``: ``true`` passes ``-H1``, ``false`` passes ``-H0``, and
+            ``None`` preserves ChkTeX's default (or project ``.chktexrc``).
+        chktex_ignore_inline_suppressions: Pass ``-L`` so ChkTeX ignores inline
+            ``% chktex`` / ``% chktex-file`` suppression comments.
+        chktex_quote_style: Optional ChkTeX ``QuoteStyle`` override (``"logical"`` or
+            ``"traditional"``).
     """
 
     # Heading depths run from part (-1) to subparagraph (5).
@@ -138,11 +323,21 @@ class ManuscriptCheckOptions:
     required_commands: tuple[str, ...] = ()
     manuscript_min_words: int | None = None
     manuscript_max_words: int | None = None
+    word_count_include_mode: WordCountIncludeMode = "separate"
+    word_count_weights: tuple[int, ...] | None = None
+    word_count_include_bibliography: bool = False
+    word_count_macro_rules: tuple[tuple[str, str], ...] = ()
+    word_count_env_rules: tuple[tuple[str, str], ...] = ()
     check_prose_typos: bool = False
     prose_linter: ProseLinter = "typos"
     max_figures: int | None = None
     max_tables: int | None = None
     max_floats: int | None = None
+    chktex_disable_warnings: tuple[int, ...] = ()
+    chktex_enable_warnings: tuple[int, ...] = ()
+    chktex_check_preamble: bool | None = None
+    chktex_ignore_inline_suppressions: bool = False
+    chktex_quote_style: ChktexQuoteStyle | None = None
 
     def __post_init__(self) -> None:
         validate_scalars(self)
@@ -174,4 +369,48 @@ class ManuscriptCheckOptions:
         ):
             raise SettingsError(
                 "allowed_packages must contain single literal package names", ("allowed_packages",)
+            )
+        self._validate_word_count()
+        self._validate_chktex()
+
+    def _validate_word_count(self) -> None:
+        """Validate declarative TeXcount weights and macro/environment rules."""
+        if self.word_count_weights is not None:
+            require_integers("word_count_weights", self.word_count_weights, minimum=0)
+            if len(self.word_count_weights) != 7:
+                raise SettingsError(
+                    "word_count_weights must contain exactly 7 nonnegative integers",
+                    ("word_count_weights",),
+                )
+            if sum(self.word_count_weights) <= 0:
+                raise SettingsError(
+                    "word_count_weights must include at least one positive weight",
+                    ("word_count_weights",),
+                )
+        require_pairs(
+            "word_count_macro_rules",
+            self.word_count_macro_rules,
+            first=_require_texcount_macro_name,
+            second=_require_texcount_macro_spec,
+        )
+        require_pairs(
+            "word_count_env_rules",
+            self.word_count_env_rules,
+            first=_require_texcount_env_name,
+            second=_require_texcount_env_state,
+        )
+
+    def _validate_chktex(self) -> None:
+        """Validate declarative ChkTeX warning override lists."""
+        for field_name in ("chktex_disable_warnings", "chktex_enable_warnings"):
+            values = getattr(self, field_name)
+            require_integers(field_name, values, minimum=1, maximum=_MAX_CHKTEX_WARNING_ID)
+            if len(set(values)) != len(values):
+                raise SettingsError(
+                    f"{field_name} contains duplicate warning numbers", (field_name,)
+                )
+        if set(self.chktex_disable_warnings) & set(self.chktex_enable_warnings):
+            raise SettingsError(
+                "A ChkTeX warning number cannot be both disabled and enabled",
+                ("chktex_disable_warnings", "chktex_enable_warnings"),
             )

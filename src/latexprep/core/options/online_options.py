@@ -9,12 +9,15 @@ a ``Fetch`` and ``online_checks`` into a finding.
 
 from __future__ import annotations
 
+import ipaddress
 import re
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import ClassVar
+from urllib.parse import SplitResult, quote, urlsplit, urlunsplit
 
 from ... import __version__
+from ..errors import SettingsError
 from .option_config import (
     Bounds,
     TextFormat,
@@ -51,7 +54,41 @@ _MAX_EMAIL_CHARACTERS = 254
 # Supported remote metadata providers (all explicit opt-in; Crossref is the default).
 ONLINE_PROVIDERS: tuple[str, ...] = ("crossref", "dblp", "openalex", "datacite")
 _PROVIDER_PATTERN = re.compile(r"crossref|dblp|openalex|datacite")
-# Each selectable check's option and rule, in catalogue order (NET001-NET008).
+_LANGUAGETOOL_DICT_PATTERN = re.compile(r"[^,\r\n\t]{1,64}")
+_MAX_LANGUAGETOOL_URL_CHARACTERS = 512
+_MAX_HOST_CHARACTERS = 253
+_DNS_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+_STANDARD_PORTS = {"http": 80, "https": 443}
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+# Names that never resolve on the public internet, or only inside a private network.
+RESERVED_DNS_SUFFIXES: tuple[str, ...] = (
+    ".localhost",
+    ".local",
+    ".localdomain",
+    ".internal",
+    ".home",
+    ".onion",
+    ".test",
+    ".invalid",
+    ".example",
+)
+# Special-use blocks whose is_global classification differs across supported Python
+# releases, including embedded-IPv4 transition routes.
+_SPECIAL_IPV6_NETWORKS = tuple(
+    ipaddress.IPv6Network(prefix)
+    for prefix in (
+        "64:ff9b::/96",
+        "64:ff9b:1::/48",
+        "2002::/16",
+        "2001::/23",
+        "3fff::/20",
+        "5f00::/16",
+    )
+)
+_SPECIAL_IPV4_NETWORKS = tuple(
+    ipaddress.IPv4Network(prefix) for prefix in ("192.0.0.0/24", "192.88.99.0/24")
+)
+# Each selectable check's option and rule, in catalogue order (NET001-NET010).
 CHECK_RULES = {
     "online_doi_resolution": "online.doi_resolution",
     "online_metadata": "online.metadata",
@@ -61,9 +98,172 @@ CHECK_RULES = {
     "online_reference_links": "online.reference_link",
     "online_replication_links": "online.replication_link",
     "online_grounding": "online.citation_grounding",
+    "online_languagetool": "online.languagetool",
 }
-# The only check that reads configured and source links instead of bibliography entries.
+# The check that reads configured and source links instead of bibliography entries.
 SOURCE_LINK_CHECK = "online_replication_links"
+# Online checks that do not read bibliography entries.
+NON_BIBLIOGRAPHY_CHECKS = frozenset({SOURCE_LINK_CHECK, "online_languagetool"})
+
+
+def is_public_ip_address(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    """Return whether ``address`` is globally routable and not in any special-use range."""
+    mapped = getattr(address, "ipv4_mapped", None)
+    checked = mapped or address
+    special = (
+        isinstance(address, ipaddress.IPv6Address)
+        and any(address in network for network in _SPECIAL_IPV6_NETWORKS)
+    ) or (
+        isinstance(checked, ipaddress.IPv4Address)
+        and any(checked in network for network in _SPECIAL_IPV4_NETWORKS)
+    )
+    return not (
+        not checked.is_global
+        or special
+        or checked.is_multicast
+        or checked.is_reserved
+        or checked.is_loopback
+        or checked.is_link_local
+        or checked.is_unspecified
+        or getattr(address, "scope_id", None)
+    )
+
+
+def _is_dns_name(host: str) -> bool:
+    """Return whether ``host`` is a dotted name of valid DNS labels within the length limit."""
+    return (
+        "." in host
+        and len(host) <= _MAX_HOST_CHARACTERS
+        and all(_DNS_LABEL.fullmatch(label) for label in host.split("."))
+    )
+
+
+def _validate_port(parts: SplitResult, default_port: int) -> int:
+    """Return the validated TCP port of ``parts`` or ``default_port``."""
+    port = parts.port
+    if port is None:
+        return default_port
+    if not 1 <= port <= 65535:
+        raise ValueError("port out of range")
+    return port
+
+
+def _languagetool_host_port(hostname: str, parts: SplitResult) -> tuple[str, int, bool]:
+    """Validate host, scheme, and port for a LanguageTool endpoint."""
+    scheme = parts.scheme.lower()
+    host = hostname.encode("idna").decode("ascii").lower().rstrip(".")
+    if not host or "%" in host:
+        raise ValueError("invalid host")
+    if host in _LOOPBACK_HOSTS:
+        return host, _validate_port(parts, _STANDARD_PORTS[scheme]), True
+    if scheme != "https":
+        raise NetworkFailure(
+            FetchOutcome.UNSAFE_TARGET,
+            "Remote LanguageTool servers must use https:// (plain http:// is allowed "
+            "only for loopback hosts)",
+        )
+    if host.endswith(RESERVED_DNS_SUFFIXES):
+        raise NetworkFailure(
+            FetchOutcome.UNSAFE_TARGET, "Reserved or local DNS names are forbidden"
+        )
+    port = _validate_port(parts, _STANDARD_PORTS["https"])
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        if not _is_dns_name(host):
+            raise ValueError("invalid dns name") from None
+    else:
+        if not is_public_ip_address(address):
+            raise NetworkFailure(
+                FetchOutcome.UNSAFE_TARGET,
+                "Private, local, reserved or multicast network targets are forbidden",
+            )
+    return host, port, False
+
+
+def _split_clean_languagetool_url(url: str) -> tuple[SplitResult, str, str]:
+    """Verify text cleanliness, scheme, credentials and absence of query/fragment."""
+    if (
+        not isinstance(url, str)
+        or not url
+        or len(url) > _MAX_LANGUAGETOOL_URL_CHARACTERS
+        or any(ord(char) < 33 or ord(char) == 127 for char in url)
+        or "\\" in url
+    ):
+        raise NetworkFailure(
+            FetchOutcome.UNSAFE_TARGET,
+            "LanguageTool server URL contains unsupported whitespace, controls or escapes",
+        )
+    try:
+        parts = urlsplit(url)
+        scheme = parts.scheme.lower()
+        hostname = parts.hostname
+    except ValueError as error:
+        raise NetworkFailure(
+            FetchOutcome.UNSAFE_TARGET,
+            "LanguageTool server URL must be a clean https:// URL or a loopback http:// URL",
+        ) from error
+    if scheme not in _STANDARD_PORTS or not hostname:
+        raise NetworkFailure(
+            FetchOutcome.UNSAFE_TARGET,
+            "LanguageTool server URL must be an https:// URL or a loopback "
+            "http://127.0.0.1:<port>/... or http://localhost:<port>/... URL",
+        )
+    if parts.username is not None or parts.password is not None:
+        raise NetworkFailure(
+            FetchOutcome.UNSAFE_TARGET,
+            "LanguageTool server URL must not contain embedded credentials; use "
+            "FLEDGE_LANGUAGETOOL_USERNAME and FLEDGE_LANGUAGETOOL_API_KEY for LanguageTool Plus",
+        )
+    if parts.query or parts.fragment:
+        raise NetworkFailure(
+            FetchOutcome.UNSAFE_TARGET,
+            "LanguageTool server URL must not include a query string or fragment",
+        )
+    return parts, scheme, hostname
+
+
+def parse_languagetool_endpoint(url: str) -> tuple[str, str, str, int, str, bool]:
+    """Validate and normalize an explicit opt-in LanguageTool endpoint URL.
+
+    Shared single source of truth for both :class:`OnlineOptions` validation and the
+    online transport layer. Returns ``(normalized_url, scheme, host, port, path, is_loopback)``.
+
+    Raises:
+        NetworkFailure: ``url`` is malformed, carries credentials or query/fragment parts,
+            uses plain ``http://`` for a non-loopback host, uses a reserved suffix, or
+            targets a non-public IP literal.
+    """
+    parts, scheme, hostname = _split_clean_languagetool_url(url)
+    try:
+        host, port, is_loopback = _languagetool_host_port(hostname, parts)
+    except (ValueError, UnicodeError) as error:
+        raise NetworkFailure(
+            FetchOutcome.UNSAFE_TARGET,
+            "LanguageTool server URL must be a clean https:// URL or a loopback http:// URL",
+        ) from error
+    authority = f"[{host}]" if ":" in host else host
+    if port != _STANDARD_PORTS[scheme]:
+        authority = f"{authority}:{port}"
+    path = quote(parts.path or "/", safe="/%:@!$&'()*+,;=-._~")
+    normalized = urlunsplit((scheme, authority, path, "", ""))
+    return normalized, scheme, host, port, path, is_loopback
+
+
+def _validate_languagetool_server_url(value: str | None) -> None:
+    """Validate an explicit opt-in ``languagetool_server_url`` setting."""
+    if value is None:
+        return
+    require_text(
+        "languagetool_server_url",
+        value,
+        expected="an https:// URL or loopback http://127.0.0.1:<port>/... URL",
+        max_length=_MAX_LANGUAGETOOL_URL_CHARACTERS,
+    )
+    try:
+        parse_languagetool_endpoint(value)
+    except NetworkFailure as error:
+        raise SettingsError(str(error), ("languagetool_server_url",)) from error
 
 
 def option_maximum(option: str) -> int:
@@ -148,6 +348,18 @@ class OnlineOptions:
         online_reference_links: Whether the ``online.reference_link`` check is selected.
         online_replication_links: Whether the ``online.replication_link`` check is selected;
             it reads configured and source links instead of bibliography entries.
+        online_grounding: Whether the ``online.citation_grounding`` check searches configured
+            providers to ground DOI-less bibliography entries.
+        online_languagetool: Whether the ``online.languagetool`` check (``NET010``) sends
+            extracted body prose to LanguageTool Plus or an opt-in LanguageTool server.
+        languagetool_dicts: Optional LanguageTool Plus personal dictionary names.
+        languagetool_use_annotated_text: Send LanguageTool's ``data`` annotated-text JSON
+            so inline math and LaTeX commands do not trigger false grammar errors.
+        languagetool_server_url: Explicit opt-in LanguageTool ``/v2/check`` URL (either a
+            custom ``https://`` server or loopback ``http://127.0.0.1:<port>/v2/check`` /
+            ``http://localhost:<port>/v2/check``); defaults to LanguageTool Plus.
+        online_providers: Metadata providers queried by ``online_grounding`` (``crossref``,
+            ``dblp``, ``openalex``, ``datacite``).
         online_replication_urls: The configured links of the replication link check.
         online_contact_email: The contact address for Crossref's polite pool, or ``None``.
         online_max_requests: The request budget of the whole job.
@@ -172,6 +384,10 @@ class OnlineOptions:
     online_reference_links: bool = False
     online_replication_links: bool = False
     online_grounding: bool = False
+    online_languagetool: bool = False
+    languagetool_dicts: tuple[str, ...] = ()
+    languagetool_use_annotated_text: bool = True
+    languagetool_server_url: str | None = None
     online_providers: tuple[str, ...] = ("crossref",)
     online_replication_urls: tuple[str, ...] = ()
     online_contact_email: str | None = None
@@ -193,11 +409,19 @@ class OnlineOptions:
             max_items=len(ONLINE_PROVIDERS),
         )
         if not self.online_providers:
-            from ..errors import SettingsError
-
             raise SettingsError(
                 "online_providers must name at least one provider", ("online_providers",)
             )
+        require_unique_strings(
+            "languagetool_dicts",
+            self.languagetool_dicts,
+            item_format=TextFormat(
+                _LANGUAGETOOL_DICT_PATTERN,
+                "a LanguageTool dictionary name without commas or control characters",
+            ),
+            max_items=16,
+        )
+        _validate_languagetool_server_url(self.languagetool_server_url)
         require_unique_strings(
             "online_replication_urls",
             self.online_replication_urls,
@@ -231,7 +455,9 @@ class OnlineOptions:
     @property
     def reads_bibliography(self) -> bool:
         """Whether a selected check requests bibliography entries."""
-        return any(getattr(self, name) for name in CHECK_RULES if name != SOURCE_LINK_CHECK)
+        return any(
+            getattr(self, name) for name in CHECK_RULES if name not in NON_BIBLIOGRAPHY_CHECKS
+        )
 
 
 class NetworkFailure(Exception):

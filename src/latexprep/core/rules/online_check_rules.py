@@ -150,16 +150,19 @@ RULES = (
         reviewable=True,
         triggers=_online_trigger("online_replication_links"),
         activation_note=_ONLINE_NOTE,
+        tuning_settings=(("online_checks", "online_replication_urls"),),
     ),
     Rule(
         code="NET008",
         name="online.sharing",
         title="Data shared with online services",
         description=(
-            "State what leaves the machine when online checks run: DOI identifiers, URL "
-            "destinations and bibliography titles go to DOI and Crossref services and to the "
-            "selected public hosts. No bibliography or manuscript file is uploaded. Online "
-            "checks are off unless requested."
+            "State what leaves the machine when online checks run: bibliography checks send "
+            "DOI identifiers, URL destinations and bibliography titles to DOI, Crossref and "
+            "selected public hosts without uploading the manuscript; when NET010 "
+            "(online_languagetool) is explicitly enabled, extracted body prose is sent to "
+            "LanguageTool Plus (with inputLogging=no) or the configured LanguageTool server. "
+            "Online checks are off unless requested."
         ),
         tests=(
             "tests.unit.checks.online.test_online_checks.OnlineCheckTests.test_doi_resolution_valid_invalid_uncertain",
@@ -191,5 +194,43 @@ RULES = (
         reviewable=True,
         triggers=_online_trigger("online_grounding"),
         activation_note=_ONLINE_NOTE,
+        tuning_settings=(("online_checks", "online_providers"),),
+    ),
+    Rule(
+        code="NET010",
+        name="online.languagetool",
+        title="LanguageTool Plus / server grammar and style check",
+        description=(
+            "Opt-in (--online + online_checks.online_languagetool): send extracted body "
+            "prose (as LanguageTool annotated text so inline math and LaTeX markup do not "
+            "trigger false grammar errors) to LanguageTool Plus (credentials from "
+            "FLEDGE_LANGUAGETOOL_USERNAME and FLEDGE_LANGUAGETOOL_API_KEY, always with "
+            "inputLogging=no) or to an explicitly configured online_checks."
+            "languagetool_server_url, mapping matches back to .tex line numbers. Non-blocking."
+        ),
+        tests=(
+            "tests.unit.checks.online.test_languagetool_online.LanguageToolOnlineTests.test_languagetool_plus_annotated_check_and_mapping",
+            "tests.unit.checks.online.test_languagetool_online.LanguageToolOnlineTests.test_explicit_loopback_server_url_works_without_credentials",
+        ),
+        fix=(
+            "Review the grammar, spelling or style suggestion in the indicated TeX line, or "
+            "tune [prose_checks] LanguageTool rules and level."
+        ),
+        reviewable=True,
+        triggers=_online_trigger("online_languagetool"),
+        activation_note=_ONLINE_NOTE,
+        tuning_settings=(
+            ("prose_checks", "language"),
+            ("prose_checks", "languagetool_level"),
+            ("prose_checks", "languagetool_mother_tongue"),
+            ("prose_checks", "languagetool_disabled_rules"),
+            ("prose_checks", "languagetool_enabled_rules"),
+            ("prose_checks", "languagetool_disabled_categories"),
+            ("prose_checks", "languagetool_enabled_categories"),
+            ("prose_checks", "languagetool_enabled_only"),
+            ("online_checks", "languagetool_dicts"),
+            ("online_checks", "languagetool_use_annotated_text"),
+            ("online_checks", "languagetool_server_url"),
+        ),
     ),
 )

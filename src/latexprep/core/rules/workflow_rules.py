@@ -1,6 +1,6 @@
 """Data-only catalogue for document packages and repeat builds."""
 
-from .rule_definition import Rule
+from .rule_definition import Rule, SettingTrigger
 
 RULES = (
     Rule(
@@ -20,6 +20,9 @@ RULES = (
             "preparation; no sibling package is released early."
         ),
         mandatory=True,
+        triggers=(
+            SettingTrigger(group="workflow", fields=(("documents", ()),), catalogue_only=True),
+        ),
     ),
     Rule(
         code="PKG302",
@@ -41,6 +44,7 @@ RULES = (
             "project-relative file, then repeat preparation."
         ),
         mandatory=True,
+        tuning_settings=(("package", "include"),),
     ),
     Rule(
         code="PKG303",
@@ -56,6 +60,7 @@ RULES = (
         ),
         fix="Reduce the shipped files or raise max_import_bytes explicitly.",
         mandatory=True,
+        tuning_settings=((None, "max_import_bytes"), (None, "max_bytes")),
     ),
     Rule(
         code="CMP101",
@@ -75,5 +80,8 @@ RULES = (
             "before preparing transformed sources."
         ),
         mandatory=True,
+        triggers=(
+            SettingTrigger(group="workflow", fields=(("baseline_runs", 1),), catalogue_only=True),
+        ),
     ),
 )

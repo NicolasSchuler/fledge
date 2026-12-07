@@ -89,11 +89,16 @@ class BuildCheckOptions:
             loaded local class or package.
         expected_texlive_year: The TeX Live release the build should use, or ``None`` to
             only record the distribution.
+        max_build_passes: Maximum latexmk compilation passes (1 to 10, default 5).
+        bibtex_min_crossrefs: Optional ``-min-crossrefs`` threshold passed to BibTeX
+            (1 to 10000), or ``None`` for BibTeX's built-in default.
     """
 
     FIELD_BOUNDS: ClassVar[dict[str, Bounds]] = {
         "overfull_tolerance_pt": NONNEGATIVE_NUMBER,
         "expected_texlive_year": Bounds(MIN_TEXLIVE_YEAR, MAX_TEXLIVE_YEAR),
+        "max_build_passes": Bounds(1, 10),
+        "bibtex_min_crossrefs": Bounds(1, 10_000),
     }
 
     overfull_tolerance_pt: float | None = None
@@ -105,6 +110,8 @@ class BuildCheckOptions:
     minimum_package_dates: tuple[tuple[str, str], ...] = ()
     check_local_package_shadows: bool = False
     expected_texlive_year: int | None = None
+    max_build_passes: int = 5
+    bibtex_min_crossrefs: int | None = None
 
     def __post_init__(self) -> None:
         validate_scalars(self)

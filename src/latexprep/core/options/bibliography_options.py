@@ -31,6 +31,8 @@ KEY_LIST_FIELDS = frozenset({"crossref", "xref", "xdata", "related", "entryset",
 _ENTRY_TYPE_OR_ANY = TextFormat(
     re.compile(rf"\*|{LOWERCASE_NAME.pattern}"), "a lowercase entry type or '*'"
 )
+_ENTRY_TYPE_NAME = TextFormat(LOWERCASE_NAME, "a lowercase entry type")
+_FIELD_NAME = TextFormat(LOWERCASE_NAME, "a lowercase field name")
 # A field name, or alternatives of which one suffices, such as "doi|url".
 _FIELD_OR_ALTERNATIVES = TextFormat(
     re.compile(rf"{LOWERCASE_NAME.pattern}(?:\|{LOWERCASE_NAME.pattern})*"),
@@ -112,6 +114,14 @@ class BibliographyOptions:
             (``crossref`` parent before child and ``@string`` used before definition).
         validate_biber_datamodel: Whether to run ``biber --tool --validate-datamodel`` on
             selected ``.bib`` files (``BIB119``).
+        biber_no_std_macros: Pass ``--nostdmacros`` to Biber datamodel validation so
+            standard month macros are not implicitly predefined.
+        biber_no_xname: Pass ``--noxname`` to Biber datamodel validation to disable
+            extended name parsing heuristics.
+        biber_extra_entry_types: Additional lowercase entry types (such as ``"software"``
+            or ``"dataset"``) synthesized into a temporary Fledge-owned Biber datamodel.
+        biber_extra_fields: Additional lowercase literal fields synthesized into a
+            temporary Fledge-owned Biber datamodel for all entry types.
         max_references: Maximum allowed count of cited/included bibliography entries (``BIB120``).
     """
 
@@ -136,12 +146,22 @@ class BibliographyOptions:
     check_field_hygiene: bool = False
     check_bibtex_ordering: bool = False
     validate_biber_datamodel: bool = False
+    biber_no_std_macros: bool = False
+    biber_no_xname: bool = False
+    biber_extra_entry_types: tuple[str, ...] = ()
+    biber_extra_fields: tuple[str, ...] = ()
     max_references: int | None = None
 
     def __post_init__(self) -> None:
         validate_scalars(self)
         require_unique_strings(
             "doi_entry_types", self.doi_entry_types, item_format=_ENTRY_TYPE_OR_ANY
+        )
+        require_unique_strings(
+            "biber_extra_entry_types", self.biber_extra_entry_types, item_format=_ENTRY_TYPE_NAME
+        )
+        require_unique_strings(
+            "biber_extra_fields", self.biber_extra_fields, item_format=_FIELD_NAME
         )
         require_pairs(
             "required_fields",

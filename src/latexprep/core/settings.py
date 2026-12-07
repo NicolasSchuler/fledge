@@ -42,6 +42,7 @@ from .options.option_config import (
 from .options.pdf_artwork_options import PdfArtworkOptions
 from .options.pdf_check_options import PdfCheckOptions
 from .options.pdf_inspection_options import PdfInspectionOptions
+from .options.prose_check_options import ProseCheckOptions
 from .options.reporting_options import ReportingOptions
 from .options.source_transform_options import SourceTransformOptions
 from .options.structure_options import StructureOptions
@@ -138,6 +139,8 @@ class Settings:
         bibliography_checks: The options of the bibliography checks.
         build_checks: The options of the build checks.
         manuscript_checks: The options of the manuscript checks.
+        prose_checks: The options of the local prose linters, readability checks and
+            shared LanguageTool settings.
         online_checks: The options of the online checks.
         pdf_checks: The options of the configured PDF checks.
         submission_checks: The options of the submission checks.
@@ -214,6 +217,7 @@ class Settings:
     bibliography_checks: BibliographyOptions = field(default_factory=BibliographyOptions)
     build_checks: BuildCheckOptions = field(default_factory=BuildCheckOptions)
     manuscript_checks: ManuscriptCheckOptions = field(default_factory=ManuscriptCheckOptions)
+    prose_checks: ProseCheckOptions = field(default_factory=ProseCheckOptions)
     online_checks: OnlineOptions = field(default_factory=OnlineOptions)
     pdf_checks: PdfCheckOptions = field(default_factory=PdfCheckOptions)
     submission_checks: SubmissionOptions = field(default_factory=SubmissionOptions)
@@ -298,6 +302,25 @@ class Settings:
                 "for the coordinator",
                 ("memory_mb", "build_memory_mb"),
             )
+        if (
+            "languagetool" in self.prose_checks.linters
+            and self.prose_checks.languagetool_cli_memory_mb > self.build_memory_mb
+        ):
+            raise SettingsError(
+                f"prose_checks.languagetool_cli_memory_mb "
+                f"({self.prose_checks.languagetool_cli_memory_mb} MiB) cannot exceed "
+                f"build_memory_mb ({self.build_memory_mb} MiB)",
+                ("prose_checks", "build_memory_mb"),
+            )
+        if (
+            self.pdf_checks.verapdf_profile is not None
+            or self.pdf_checks.verapdf_profile_file is not None
+        ) and self.pdf_checks.verapdf_memory_mb > self.build_memory_mb:
+            raise SettingsError(
+                f"pdf_checks.verapdf_memory_mb ({self.pdf_checks.verapdf_memory_mb} MiB) "
+                f"cannot exceed build_memory_mb ({self.build_memory_mb} MiB)",
+                ("pdf_checks", "build_memory_mb"),
+            )
 
     @property
     def import_byte_limit(self) -> int:
@@ -327,6 +350,7 @@ class Settings:
         if values["online_checks"]["online_contact_email"]:
             values["online_checks"]["online_contact_email"] = CONTACT_EMAIL_PLACEHOLDER
         formatting = values["formatting_options"]
+        formatting.pop("_explicit_line_fields", None)
         line_format = {name: formatting.pop(name) for name in FORMATTING_KEYS}
         for group, table in SHARED_TABLES.items():
             values[table] = {**values[table], **values[group]}
@@ -369,7 +393,14 @@ class Settings:
             if name in TOP_LEVEL_FIELDS:
                 grouped.setdefault(TOP_LEVEL_FIELDS[name], {})[name] = value
         for group, values in grouped.items():
-            changes[group] = replace(changes.get(group, getattr(self, group)), **values)
+            current = changes.get(group, getattr(self, group))
+            if group == "formatting_options":
+                explicit = tuple(
+                    sorted(set(current.explicit_line_fields) | (set(values) & set(FORMATTING_KEYS)))
+                )
+                changes[group] = replace(current, **values, _explicit_line_fields=explicit)
+            else:
+                changes[group] = replace(current, **values)
         return replace(self, **changes)
 
 

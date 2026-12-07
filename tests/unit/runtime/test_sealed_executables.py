@@ -147,6 +147,7 @@ class _RecordingSandbox(GroupProcessTable):
         readonly_inputs: tuple[Path, ...],
         sealed_executables: Sequence[SealedExecutable] = (),
         readonly_trees: Sequence[Path] = (),
+        jvm_mode: bool = False,
     ) -> list[str]:
         """Record the grants passed to ``wrap`` and return ``command`` unchanged.
 
@@ -157,6 +158,7 @@ class _RecordingSandbox(GroupProcessTable):
             readonly_inputs: Additional read-only input files.
             sealed_executables: Sealed executables granted to the command.
             readonly_trees: Read-only directories granted to the command.
+            jvm_mode: Whether JVM-specific sandbox permissions were requested.
 
         Returns:
             A copy of ``command``.

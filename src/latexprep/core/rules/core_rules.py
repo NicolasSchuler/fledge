@@ -661,6 +661,7 @@ RULES = (
                 required=("expected_page_width_pt", "expected_page_height_pt"),
             ),
         ),
+        tuning_settings=((None, "page_size_tolerance_pt"),),
     ),
     Rule(
         code="PDF102",
@@ -676,6 +677,7 @@ RULES = (
         fix="Make the page sizes consistent, checking imported PDF pages and orientation settings.",
         reviewable=True,
         triggers=(SettingTrigger(fields=(("require_consistent_page_size", False),)),),
+        tuning_settings=((None, "page_size_tolerance_pt"),),
     ),
     Rule(
         code="PDF103",
@@ -695,6 +697,7 @@ RULES = (
         reviewable=True,
         not_checked_area="image_resolution",
         triggers=(SettingTrigger(fields=(("min_image_dpi", None),)),),
+        tuning_settings=((None, "exclude_image_masks"),),
     ),
     Rule(
         code="PDF104",
@@ -779,6 +782,7 @@ RULES = (
         ),
         fix="Remove embedded file attachments from the exported PDF and inspect it again.",
         triggers=(SettingTrigger(fields=(("forbid_attachments", False),)),),
+        tuning_settings=((None, "allow_accessibility_associated_files"),),
     ),
     Rule(
         code="PDF110",
@@ -861,6 +865,7 @@ RULES = (
         ),
         reviewable=True,
         triggers=(SettingTrigger(fields=(("max_image_aspect_distortion", None),)),),
+        tuning_settings=((None, "exclude_image_masks"),),
     ),
     Rule(
         code="PDF115",
@@ -885,6 +890,7 @@ RULES = (
                 )
             ),
         ),
+        tuning_settings=((None, "exclude_image_masks"),),
     ),
     Rule(
         code="PDF116",
@@ -947,6 +953,7 @@ RULES = (
         fix="Inspect changed pages and correct unintended visual differences before publishing.",
         mandatory=True,
         reviewable=True,
+        tuning_settings=(("workflow", "comparison"),),
     ),
     Rule(
         code="FMT001",
@@ -969,6 +976,8 @@ RULES = (
             "No setting switches on this diagnostic. `apply_formatting` (or `prepare --format`) "
             "applies formatting to the prepared copy, but does not report FMT001."
         ),
+        optional_tools=("tex-fmt",),
+        tuning_settings=((None, "wrap_length"), (None, "tab_size")),
     ),
     Rule(
         code="FMT002",
@@ -983,5 +992,7 @@ RULES = (
             "before retrying."
         ),
         mandatory=True,
+        triggers=(SettingTrigger(fields=(("apply_formatting", False),), catalogue_only=True),),
+        optional_tools=("tex-fmt",),
     ),
 )

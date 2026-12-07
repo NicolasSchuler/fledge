@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Protocol
 
 from ..core.errors import ToolUnavailableError
+from ..core.file_safety import read_file_prefix
 from ..core.limits import MIB
 
 # Tools declared up front, so every command of a job shares one stable grant set.
@@ -45,6 +46,11 @@ _SANDBOXED_TOOL_NAMES = (
     "typos",
     "vale",
     "harper-cli",
+    "hunspell",
+    "proselint",
+    "diction",
+    "style",
+    "languagetool",
     "texcount",
     "magick",
     "inkscape",
@@ -79,7 +85,15 @@ _INSTALL_HINTS: dict[str, str] = {
     "gs": "Ghostscript: brew install ghostscript, or sudo apt install ghostscript",
     "typos": "typos: brew install typos-cli, or cargo install typos-cli",
     "vale": "Vale: brew install vale, or https://vale.sh/",
-    "harper-cli": "Harper: cargo install harper-cli, or https://writewithharper.com/",
+    "harper-cli": "Harper: brew install harper, cargo install harper-cli, or https://writewithharper.com/",
+    "hunspell": (
+        "Hunspell: brew install hunspell (plus dictionaries in /Library/Spelling), "
+        "or sudo apt install hunspell hunspell-en-us"
+    ),
+    "proselint": ("proselint: brew install proselint, or sudo apt install python3-proselint"),
+    "diction": "GNU diction: brew install diction, or sudo apt install diction",
+    "style": "GNU style (from diction): brew install diction, or sudo apt install diction",
+    "languagetool": "LanguageTool: brew install languagetool, or https://languagetool.org/download/",
     "texcount": "TeXcount: ships with TeX Live (tlmgr install texcount)",
     "magick": "ImageMagick: brew install imagemagick, or sudo apt install imagemagick",
     "inkscape": "Inkscape: brew install --cask inkscape, or sudo apt install inkscape",
@@ -100,6 +114,116 @@ _HOMEBREW_VERSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.+-]*")
 _MAX_HOMEBREW_PACKAGES = 256
 _MAX_RECEIPT_BYTES = MIB
 _MAX_TOTAL_RECEIPT_BYTES = 8 * MIB
+_MAX_CASK_WRAPPER_BYTES = 4096
+_CASK_EXEC_RE = re.compile(r"""^\s*exec\s+(['"])([^'"]+)\1""", re.MULTILINE)
+_UNSAFE_WRAPPER_CHARS = frozenset("$`;|&<>()\r\n")
+_TRUSTED_APP_BUNDLE_PARENTS = (
+    Path("/Applications"),
+    Path("/System/Applications"),
+    Path("/opt/homebrew/Caskroom"),
+    Path("/usr/local/Caskroom"),
+)
+_TRUSTED_WRAPPER_PREFIXES = (
+    Path("/opt/homebrew"),
+    Path("/usr/local"),
+)
+
+
+def _app_bundle_root(path: Path) -> Path | None:
+    """Return the trusted macOS ``<Name>.app`` bundle root holding ``path``, if any."""
+    resolved = path.resolve()
+    parts = resolved.parts
+    for index, part in enumerate(parts):
+        if not part.endswith(".app"):
+            continue
+        bundle = Path(*parts[: index + 1])
+        if (
+            index + 3 < len(parts)
+            and parts[index + 1] == "Contents"
+            and parts[index + 2] == "MacOS"
+            and any(bundle.is_relative_to(parent) for parent in _TRUSTED_APP_BUNDLE_PARENTS)
+        ):
+            return bundle
+    return None
+
+
+def is_app_bundle_executable(path: Path) -> bool:
+    """Return whether ``path`` resolves to a binary inside a trusted macOS ``.app`` bundle."""
+    return _app_bundle_root(path) is not None
+
+
+def _cask_app_executable(found: Path) -> Path | None:
+    """Resolve a Homebrew Cask wrapper script to its trusted macOS ``.app`` binary."""
+    resolved = found.resolve()
+    if not any(
+        candidate.is_relative_to(prefix)
+        for candidate in (found, resolved)
+        for prefix in _TRUSTED_WRAPPER_PREFIXES
+    ):
+        return None
+    try:
+        raw = read_file_prefix(resolved, _MAX_CASK_WRAPPER_BYTES)
+    except OSError:
+        return None
+    if not raw.startswith(b"#!") or b"\0" in raw:
+        return None
+    text = raw.decode("utf-8", errors="ignore")
+    match = _CASK_EXEC_RE.search(text)
+    if match is None:
+        return None
+    target_text = match.group(2)
+    if not target_text or any(ch in _UNSAFE_WRAPPER_CHARS for ch in target_text):
+        return None
+    target = Path(target_text)
+    if not target.is_absolute() or ".." in target.parts or not target.is_file():
+        return None
+    target_resolved = target.resolve()
+    if _app_bundle_root(target_resolved) is None:
+        return None
+    return target_resolved
+
+
+def _python_framework_executable(interpreter_resolved: Path) -> Path | None:
+    """Return macOS Python.framework's sibling ``Python.app/Contents/MacOS/Python`` target."""
+    if interpreter_resolved.parent.name != "bin":
+        return None
+    version_dir = interpreter_resolved.parent.parent
+    if (
+        version_dir.parent.name != "Versions"
+        or version_dir.parent.parent.name != "Python.framework"
+    ):
+        return None
+    candidate = version_dir / "Resources" / "Python.app" / "Contents" / "MacOS" / "Python"
+    if not candidate.is_file():
+        return None
+    resolved = candidate.resolve()
+    return resolved if resolved.is_relative_to(version_dir) else None
+
+
+def _shebang_interpreter(executable: Path) -> Path | None:
+    """Return the absolute interpreter path from a script's ``#!`` header, if any."""
+    try:
+        header = read_file_prefix(executable.resolve(), 256)
+    except OSError:
+        return None
+    if not header.startswith(b"#!") or b"\0" in header:
+        return None
+    first_line = header.split(b"\n", 1)[0][2:].strip().decode("utf-8", errors="ignore")
+    parts = first_line.split()
+    if not parts:
+        return None
+    interp = Path(parts[0])
+    if interp == Path("/usr/bin/env") and len(parts) >= 2:
+        command = next((token for token in parts[1:] if not token.startswith("-")), None)
+        if command:
+            found = shutil.which(command)
+            if found:
+                interp = Path(found).absolute()
+            else:
+                return None
+    if not interp.is_absolute() or not interp.exists():
+        return None
+    return interp
 
 
 def _resolved_tool(found: Path, name: str) -> Path:
@@ -118,7 +242,11 @@ def _resolved_tool(found: Path, name: str) -> Path:
     """
     # Resolve the TeX distribution directory links while preserving engine names
     # such as pdflatex (argv[0] selects the TeX format).
-    return found.resolve() if name == "latexmk" else found.parent.resolve() / found.name
+    if name == "latexmk":
+        return found.resolve()
+    if (cask_binary := _cask_app_executable(found)) is not None:
+        return cask_binary
+    return found.parent.resolve() / found.name
 
 
 def install_hint(name: str) -> str | None:
@@ -173,6 +301,8 @@ def distribution_roots(executable: Path) -> set[Path]:
             package = Path(*parts[: index + 3])
             cellar = Path(*parts[: index + 1])
             roots.update(_homebrew_runtime_roots(package, cellar))
+    if (bundle := _app_bundle_root(resolved)) is not None:
+        roots.add(bundle)
     return roots
 
 
@@ -361,6 +491,14 @@ class Toolchain:
                 continue
             resolved[name] = target
             declared.update((path, target))
+            interpreter = _shebang_interpreter(target)
+            if interpreter is not None:
+                interp_resolved = interpreter.resolve()
+                if backend.declares_tool(interpreter, interp_resolved):
+                    declared.update((interpreter, interp_resolved))
+                    fw_exe = _python_framework_executable(interp_resolved)
+                    if fw_exe is not None and backend.declares_tool(fw_exe, fw_exe):
+                        declared.add(fw_exe)
         roots = set(backend.system_roots())
         for item in declared:
             roots.update(distribution_roots(item))

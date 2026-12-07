@@ -23,6 +23,10 @@ from .option_config import (
 )
 
 CommentPolicy = Literal["retain", "private", "all"]
+PdfObjectStreams = Literal["generate", "preserve", "disable"]
+RasterColorspace = Literal["sRGB", "Gray"]
+SvgPdfVersion = Literal["1.4", "1.5"]
+SvgExportArea = Literal["page", "drawing"]
 _IF_NAME = TextFormat(re.compile(r"if[A-Za-z@]*"), "a TeX conditional name such as 'ifdraft'")
 
 
@@ -69,16 +73,35 @@ class SourceTransformOptions:
         emit_arxiv_readme: Whether ``prepare`` writes a deterministic ``00README.json``
             declaring the main file and resolved TeX compiler in the prepared submission copy.
         optimize_pdf_figures: Whether ``prepare`` recompresses copied PDF figures via ``qpdf``.
+        pdf_figure_object_streams: ``qpdf`` ``--object-streams`` policy (``"generate"``,
+            ``"preserve"``, or ``"disable"`` for strict PDF 1.4 / PDF/A-1b compatibility).
+        pdf_figure_remove_unreferenced_resources: Pass ``--remove-unreferenced-resources=yes``
+            to ``qpdf`` when optimizing PDF figures.
+        pdf_figure_strip_metadata: Pass ``--remove-info --remove-metadata`` to ``qpdf``
+            when optimizing PDF figures.
         optimize_raster_figures: Whether ``prepare`` optimizes copied PNG/JPEG figures
             (lossless PNG recompression, optional downscaling, optional alpha-safe PNG-to-JPEG).
         raster_max_dimension_px: Optional maximum pixel width/height when downscaling rasters.
         raster_allowlist: Optional relative paths restricting which raster figures are optimized.
         convert_opaque_png_to_jpeg: Whether opaque PNGs may be converted to JPEG when smaller.
+        raster_jpeg_quality: JPEG compression quality for ImageMagick (1 to 100, default 88).
+        raster_strip_metadata: Strip EXIF/XMP/comment and PNG textual metadata chunks while
+            preserving ICC color profiles (via ImageMagick plus PNG chunk filtering).
+        raster_colorspace: Optional target colorspace (``"sRGB"`` or ``"Gray"``) for ImageMagick.
         convert_svg_to_pdf: Whether ``prepare`` converts copied SVG figures to PDF via Inkscape.
+        svg_export_pdf_version: Target PDF version for Inkscape SVG export (``"1.4"`` or ``"1.5"``).
+        svg_export_text_to_path: Pass ``--export-text-to-path`` to Inkscape when exporting SVGs.
+        svg_export_area: Export bounds for Inkscape (``"page"`` or ``"drawing"``).
+        svg_export_dpi: Rasterization DPI for filtered SVG elements in Inkscape (72 to 1200,
+            default 300).
         externalize_tikz: Whether ``prepare`` configures TikZ externalization in staged copies.
     """
 
-    FIELD_BOUNDS: ClassVar[dict[str, Bounds]] = {"raster_max_dimension_px": POSITIVE_INTEGER}
+    FIELD_BOUNDS: ClassVar[dict[str, Bounds]] = {
+        "raster_max_dimension_px": POSITIVE_INTEGER,
+        "raster_jpeg_quality": Bounds(1, 100),
+        "svg_export_dpi": Bounds(72, 1200),
+    }
 
     comment_policy: CommentPolicy = "retain"
     merge_inputs: bool = False
@@ -89,11 +112,21 @@ class SourceTransformOptions:
     dead_region_if_exceptions: tuple[str, ...] = ()
     emit_arxiv_readme: bool = False
     optimize_pdf_figures: bool = False
+    pdf_figure_object_streams: PdfObjectStreams = "generate"
+    pdf_figure_remove_unreferenced_resources: bool = False
+    pdf_figure_strip_metadata: bool = False
     optimize_raster_figures: bool = False
     raster_max_dimension_px: int | None = None
     raster_allowlist: tuple[str, ...] = ()
     convert_opaque_png_to_jpeg: bool = False
+    raster_jpeg_quality: int = 88
+    raster_strip_metadata: bool = False
+    raster_colorspace: RasterColorspace | None = None
     convert_svg_to_pdf: bool = False
+    svg_export_pdf_version: SvgPdfVersion = "1.5"
+    svg_export_text_to_path: bool = False
+    svg_export_area: SvgExportArea = "page"
+    svg_export_dpi: int = 300
     externalize_tikz: bool = False
 
     def __post_init__(self) -> None:

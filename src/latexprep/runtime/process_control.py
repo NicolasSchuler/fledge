@@ -20,6 +20,7 @@ from collections.abc import Callable
 from typing import Any
 
 from ..core.cancellation import complete_despite_cancellation
+from ..core.limits import IO_CHUNK_BYTES
 
 
 def kill_process_group(pid: int) -> None:
@@ -87,3 +88,57 @@ async def _stop_launched(
         return
     stop(process)
     await process.communicate()
+
+
+class BoundedOutput:
+    """Collect stdout and stderr up to one shared limit; exceeding it kills the group.
+
+    Args:
+        max_bytes: The limit on the combined output in bytes.
+        pid: The process that leads the group to kill.
+
+    Attributes:
+        stdout: The collected standard output.
+        stderr: The collected standard error.
+        limited: Whether the output exceeded the limit.
+    """
+
+    def __init__(self, max_bytes: int, pid: int) -> None:
+        self._max_bytes = max_bytes
+        self._pid = pid
+        self.stdout = bytearray()
+        self.stderr = bytearray()
+        self.limited = False
+
+    async def collect(self, stream: asyncio.StreamReader, buffer: bytearray) -> None:
+        """Read ``stream`` to its end into ``buffer``, keeping only what fits the limit.
+
+        Args:
+            stream: The pipe to read.
+            buffer: ``stdout`` or ``stderr`` of this collector.
+        """
+        while chunk := await stream.read(IO_CHUNK_BYTES):
+            if self.limited:
+                # Keep draining after the kill: the process counts as finished
+                # only once every pipe reaches end-of-file, and a reader that
+                # stops early leaves buffered data that stalls its pipe forever.
+                continue
+            remaining = self._max_bytes - len(self.stdout) - len(self.stderr)
+            buffer.extend(chunk[: max(0, remaining)])
+            if len(chunk) > remaining:
+                self.limited = True
+                kill_process_group(self._pid)
+
+
+async def write_stdin(stream: asyncio.StreamWriter, data: bytes) -> None:
+    """Stream ``data`` to a child's stdin and close EOF, tolerating an early exit."""
+    try:
+        stream.write(data)
+        await stream.drain()
+    except (BrokenPipeError, ConnectionResetError, OSError):
+        pass
+    finally:
+        with contextlib.suppress(OSError):
+            stream.close()
+        with contextlib.suppress(OSError):
+            await stream.wait_closed()

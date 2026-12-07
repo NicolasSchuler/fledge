@@ -11,7 +11,7 @@ import errno
 import os
 import secrets
 import stat
-from collections.abc import Generator
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import BinaryIO, NamedTuple
@@ -250,3 +250,44 @@ def write_new_file(destination: Path, data: bytes) -> None:
         os.link(temporary, destination, follow_symlinks=False)
     finally:
         temporary.unlink(missing_ok=True)
+
+
+def read_project_wordlists(
+    root: Path,
+    rel_paths: Sequence[str],
+    *,
+    max_bytes: int = 256 * KIB,
+    max_terms: int = 20_000,
+) -> tuple[tuple[str, ...], list[str]]:
+    """Read project-relative plain-text wordlist files safely without following symlinks.
+
+    Each non-blank line outside ``#`` comments contributes one term. Invalid, missing,
+    escaping or oversized paths record a warning instead of aborting the caller.
+    """
+    terms: list[str] = []
+    seen: set[str] = set()
+    warnings: list[str] = []
+    root_resolved = root.resolve()
+    for rel in rel_paths:
+        raw_path = Path(rel)
+        if raw_path.is_absolute() or ".." in raw_path.parts:
+            warnings.append(f"Ignored wordlist outside project root: {rel}")
+            continue
+        candidate = root_resolved / raw_path
+        try:
+            raw_bytes = read_regular_file(candidate, max_bytes, root=root_resolved)
+            text = raw_bytes.decode("utf-8")
+        except (OSError, UnicodeDecodeError) as error:
+            warnings.append(f"Could not read wordlist {rel}: {error}")
+            continue
+        for raw_line in text.splitlines():
+            term = raw_line.split("#", 1)[0].strip()
+            if not term or "\0" in term:
+                continue
+            if term not in seen:
+                if len(terms) >= max_terms:
+                    warnings.append(f"Wordlist entries truncated at {max_terms} terms.")
+                    return tuple(terms), warnings
+                seen.add(term)
+                terms.append(term)
+    return tuple(terms), warnings

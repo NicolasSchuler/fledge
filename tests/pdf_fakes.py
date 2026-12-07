@@ -15,7 +15,7 @@ from typing import ClassVar
 from latexprep.checks.pdf.geometry import measurement_raster_size
 from latexprep.core.options.pdf_artwork_options import PdfContrastSample
 from latexprep.core.options.pdf_check_options import PdfRegion
-from latexprep.runtime.command_runner import CommandResult
+from latexprep.runtime.command_runner import CommandResult, RunOptions
 from tests.fakes import FakeCommandRunner, Reply, ToolCall
 
 # What ``pdfimages -list`` (Poppler 26.11) printed for the six-page PDF of TeX Live 2026's
@@ -644,6 +644,7 @@ class ConfigurablePdfRunner(FakePdfRunner):
         *,
         readonly_inputs: tuple[Path, ...] = (),
         memory_mb: int | None = None,
+        options: RunOptions | None = None,
     ) -> CommandResult:
         """Answer the command with the chosen output, the default or the base output.
 
@@ -651,7 +652,12 @@ class ConfigurablePdfRunner(FakePdfRunner):
         result; any other command succeeds with the output described in the class docstring.
         """
         result = await super().run(
-            argv, cwd, workspace, readonly_inputs=readonly_inputs, memory_mb=memory_mb
+            argv,
+            cwd,
+            workspace,
+            readonly_inputs=readonly_inputs,
+            memory_mb=memory_mb,
+            options=options,
         )
         if argv[-1] == "-v":
             return result

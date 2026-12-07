@@ -16,7 +16,7 @@ from latexprep.build.biber_toolchain import (
 )
 from latexprep.core.errors import PreparationError
 from latexprep.core.resource_budget import ResourceBudget
-from latexprep.runtime.command_runner import CommandResult, ToolVersion
+from latexprep.runtime.command_runner import CommandResult, RunOptions, ToolVersion
 from latexprep.runtime.runner import ToolRunner
 from latexprep.runtime.sandbox import SeatbeltSandbox
 from latexprep.runtime.tool_launch import create_tool_environment
@@ -60,6 +60,7 @@ class ProbeRunner(ToolRunner):
         *,
         readonly_inputs: tuple[Path, ...] = (),
         memory_mb: int | None = None,
+        options: RunOptions | None = None,
     ) -> CommandResult:
         """Count the command, record its task and return ``response`` once ``release`` is set.
 
@@ -359,6 +360,7 @@ class FailingWarmUpRunner(ToolRunner):
         *,
         readonly_inputs: tuple[Path, ...] = (),
         memory_mb: int | None = None,
+        options: RunOptions | None = None,
     ) -> CommandResult:
         """Record the command and report that Biber failed to start.
 

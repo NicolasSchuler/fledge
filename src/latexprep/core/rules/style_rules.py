@@ -1,10 +1,12 @@
-"""Data-only catalogue for the style suggestions of the ``STY`` family.
+"""Data-only catalogue for the ``STY`` style checks.
 
-Every rule is a suggestion: off unless a selector other than ``ALL`` selects its code,
-family or prefix, reported in a section of its own, and never changing the outcome. The
-hundreds group the suggestions: ``STY1xx`` obsolete constructs and float placement,
-``STY2xx`` cross-references, ``STY3xx`` typography, ``STY4xx`` wording and ``STY5xx``
-accessibility, so ``STY3`` selects every typography suggestion.
+Every rule except ``STY402`` and ``STY403`` is a suggestion: off unless a selector other
+than ``ALL`` selects its code, family or prefix, reported in a section of its own, and
+never changing the outcome. ``STY402`` and ``STY403`` are opt-in checks backed by optional
+external prose tools. The hundreds group the checks: ``STY1xx`` obsolete constructs and
+float placement, ``STY2xx`` cross-references, ``STY3xx`` typography, ``STY4xx`` wording,
+prose linting and readability, and ``STY5xx`` accessibility, so ``STY3`` selects every
+typography suggestion.
 """
 
 from .rule_definition import Rule, SettingTrigger
@@ -398,19 +400,98 @@ RULES = (
     Rule(
         code="STY402",
         name="style.prose_typos",
-        title="Prose spelling and typo suggestions (typos/vale/harper)",
+        title="Prose spelling, grammar and style linting (external local linters)",
         description=(
-            "Opt-in (manuscript_checks.check_prose_typos): run the configured optional prose "
-            "linter (typos, vale, or harper-cli) over StyleContext.prose with math, comments and "
-            "LaTeX commands blanked, mapping findings back to .tex line numbers. Non-blocking."
+            "Opt-in (prose_checks.linters or legacy manuscript_checks.check_prose_typos): "
+            "run one or more configured offline prose linters (typos, vale, harper-cli, "
+            "hunspell, proselint, diction, or offline languagetool CLI) over clean extracted "
+            "body prose with preamble, mathematics, comments and LaTeX commands blanked, "
+            "mapping findings back to .tex line numbers. Non-blocking."
         ),
         tests=(
             "tests.unit.checks.pdf.test_pdf_conformance.PdfConformanceAndToolAdapterTests.test_biber_texcount_and_prose_linter_adapters",
+            "tests.unit.checks.style.test_prose_linters.ProseLinterTests.test_all_local_prose_linters_and_wordlists",
         ),
-        fix="Review the suggested spelling or prose fix in the indicated TeX line.",
+        fix="Review the suggested spelling, grammar or prose fix in the indicated TeX line.",
         reviewable=True,
         triggers=(
+            SettingTrigger(group="prose_checks", fields=(("linters", ()),)),
             SettingTrigger(group="manuscript_checks", fields=(("check_prose_typos", False),)),
+        ),
+        optional_tools=(
+            "typos",
+            "vale",
+            "harper-cli",
+            "hunspell",
+            "proselint",
+            "diction",
+            "languagetool",
+        ),
+        tuning_settings=(
+            ("prose_checks", "language"),
+            ("prose_checks", "accept_words"),
+            ("prose_checks", "accept_wordlists"),
+            ("prose_checks", "reject_words"),
+            ("prose_checks", "use_project_configs"),
+            ("prose_checks", "vale_styles_path"),
+            ("prose_checks", "vale_styles"),
+            ("prose_checks", "vale_min_alert_level"),
+            ("prose_checks", "vale_rule_levels"),
+            ("prose_checks", "harper_ignore_rules"),
+            ("prose_checks", "harper_only_rules"),
+            ("prose_checks", "hunspell_dictionaries"),
+            ("prose_checks", "hunspell_dictionary_paths"),
+            ("prose_checks", "proselint_disabled_checks"),
+            ("prose_checks", "proselint_max_errors"),
+            ("prose_checks", "diction_beginner"),
+            ("prose_checks", "diction_ignore_double_words"),
+            ("prose_checks", "diction_phrase_file"),
+            ("prose_checks", "languagetool_level"),
+            ("prose_checks", "languagetool_mother_tongue"),
+            ("prose_checks", "languagetool_disabled_rules"),
+            ("prose_checks", "languagetool_enabled_rules"),
+            ("prose_checks", "languagetool_disabled_categories"),
+            ("prose_checks", "languagetool_enabled_categories"),
+            ("prose_checks", "languagetool_enabled_only"),
+            ("prose_checks", "languagetool_cli_memory_mb"),
+            ("manuscript_checks", "prose_linter"),
+        ),
+    ),
+    Rule(
+        code="STY403",
+        name="style.prose_readability",
+        title="Prose readability metrics and sentence complexity (GNU style)",
+        description=(
+            "Opt-in (prose_checks.check_readability, style_max_sentence_words, style_max_ari, "
+            "style_report_passive, or style_report_nominalizations): run GNU style over "
+            "ASCII-normalized extracted body prose to report document readability scores "
+            "(Kincaid, ARI, Coleman-Liau, Flesch, Fog, Lix, SMOG) and optional per-sentence "
+            "alerts for long sentences, high ARI, passive voice or nominalizations. Non-blocking."
+        ),
+        tests=(
+            "tests.unit.checks.style.test_prose_linters.ProseLinterTests.test_gnu_style_readability_metrics_and_sentence_alerts",
+        ),
+        fix=(
+            "Review flagged long or complex sentences and shorten or simplify them where "
+            "clarity improves."
+        ),
+        reviewable=True,
+        triggers=(
+            SettingTrigger(
+                group="prose_checks",
+                fields=(
+                    ("check_readability", False),
+                    ("style_max_sentence_words", None),
+                    ("style_max_ari", None),
+                    ("style_report_passive", False),
+                    ("style_report_nominalizations", False),
+                ),
+            ),
+        ),
+        optional_tools=("style",),
+        tuning_settings=(
+            ("prose_checks", "language"),
+            ("prose_checks", "style_report_metrics"),
         ),
     ),
     Rule(

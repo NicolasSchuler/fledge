@@ -1,6 +1,6 @@
 """Data-only catalogue entries for explicit, atomic bibliography transformations."""
 
-from .rule_definition import Rule
+from .rule_definition import Rule, SettingTrigger
 
 RULES = (
     Rule(
@@ -23,6 +23,13 @@ RULES = (
             "diff and verify the rendered bibliography in the prepared copy."
         ),
         mandatory=True,
+        triggers=(
+            SettingTrigger(
+                group="bibliography_transform",
+                fields=(("format_entries", False),),
+                catalogue_only=True,
+            ),
+        ),
     ),
     Rule(
         code="BIB202",
@@ -42,6 +49,13 @@ RULES = (
             "resulting diff; no field is treated as private without explicit selection."
         ),
         mandatory=True,
+        triggers=(
+            SettingTrigger(
+                group="bibliography_transform",
+                fields=(("remove_fields", ()), ("strip_manager_fields", False)),
+                catalogue_only=True,
+            ),
+        ),
     ),
     Rule(
         code="BIB203",
@@ -66,6 +80,13 @@ RULES = (
             "Review removed entries and rebuild the selected manuscript before releasing a copy."
         ),
         mandatory=True,
+        triggers=(
+            SettingTrigger(
+                group="bibliography_transform",
+                fields=(("cited_only", False),),
+                catalogue_only=True,
+            ),
+        ),
     ),
     Rule(
         code="BIB204",
@@ -91,6 +112,13 @@ RULES = (
             "then retry the complete mapping and verify rendered citations."
         ),
         mandatory=True,
+        triggers=(
+            SettingTrigger(
+                group="bibliography_transform",
+                fields=(("key_renames", ()), ("merge_keys", ())),
+                catalogue_only=True,
+            ),
+        ),
     ),
     Rule(
         code="BIB205",
@@ -112,6 +140,13 @@ RULES = (
             "Supply explicit capitalization protection and inspect the rendered result."
         ),
         mandatory=True,
+        triggers=(
+            SettingTrigger(
+                group="bibliography_transform",
+                fields=(("field_edits", ()),),
+                catalogue_only=True,
+            ),
+        ),
     ),
     Rule(
         code="BIB206",
@@ -132,5 +167,12 @@ RULES = (
             "ambiguous, or resolve those boundaries explicitly before retrying."
         ),
         mandatory=True,
+        triggers=(
+            SettingTrigger(
+                group="bibliography_transform",
+                fields=(("order_entries", False),),
+                catalogue_only=True,
+            ),
+        ),
     ),
 )

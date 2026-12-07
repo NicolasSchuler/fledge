@@ -418,6 +418,7 @@ RULES = (
             "venue documents); for final versions, remove the activation. If the class numbers "
             "lines through another option, confirm it in the PDF and suppress this finding."
         ),
+        reviewable=True,
         triggers=(
             SettingTrigger(
                 group="manuscript_checks",
@@ -539,8 +540,9 @@ RULES = (
         title="TeXcount manuscript word count limit",
         description=(
             "Opt-in (manuscript_checks.manuscript_min_words or manuscript_max_words): "
-            "run sandboxed texcount -inc -sum -q -brief on a disposable project copy "
-            "so %TC:ignore directives and \\input trees are honored."
+            "run hardened sandboxed texcount on a disposable project copy so safe "
+            "%TC:ignore directives and \\input trees are honored while blocking template "
+            "spoofing and unsafe include targets."
         ),
         tests=(
             "tests.unit.checks.pdf.test_pdf_conformance.PdfConformanceAndToolAdapterTests.test_biber_texcount_and_prose_linter_adapters",
@@ -553,6 +555,14 @@ RULES = (
                 fields=(("manuscript_min_words", None), ("manuscript_max_words", None)),
             ),
         ),
+        tuning_settings=(
+            ("manuscript_checks", "word_count_include_mode"),
+            ("manuscript_checks", "word_count_weights"),
+            ("manuscript_checks", "word_count_include_bibliography"),
+            ("manuscript_checks", "word_count_macro_rules"),
+            ("manuscript_checks", "word_count_env_rules"),
+        ),
+        optional_tools=("texcount",),
     ),
     Rule(
         code="MAN024",

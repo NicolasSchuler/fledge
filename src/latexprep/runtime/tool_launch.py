@@ -15,6 +15,7 @@ import contextlib
 import os
 import stat
 import tempfile
+from collections.abc import Sequence
 from pathlib import Path
 from typing import NamedTuple
 
@@ -25,6 +26,8 @@ from .toolchain import ToolContext, texlive_root
 # Open descriptors one tool process may hold. A TeX run holds the source, its inputs,
 # fonts and outputs at once; this is far above that and far below the system limit.
 OPEN_FILE_LIMIT = 256
+MIN_OPEN_FILE_LIMIT = 64
+MAX_OPEN_FILE_LIMIT = 1024
 # The name the limit shell reports for itself in its own error messages.
 _LIMIT_SHELL_NAME = "fledge-limits"
 _REFUSAL_MARKERS = ("sandbox_apply:", "sandbox initialization failed", "sandbox_compile:")
@@ -34,9 +37,37 @@ _BUBBLEWRAP_PREFIX = "bwrap:"
 _TEX_LOG_LINE_COLUMNS = 1000
 _TEX_ERROR_CONTEXT_COLUMNS = 254
 _TEX_ERROR_HALF_CONTEXT_COLUMNS = 238
-_STATE_DIRECTORIES = ("tmp", "config", "cache", "texmf", "texmf-config", "texmf-var")
+_STATE_DIRECTORIES = (
+    "tmp",
+    "config",
+    "cache",
+    "data",
+    "home",
+    "texmf",
+    "texmf-config",
+    "texmf-var",
+)
 # The trees of a TeX Live distribution directory, in search order.
 _DISTRIBUTION_TREES = ("texmf-config", "texmf-var", "texmf-dist")
+# Allowlisted per-command environment overrides that tool adapters may request.
+ALLOWED_EXTRA_ENV = frozenset(
+    {
+        "APPDATA",
+        "DICPATH",
+        "GTK_USE_PORTAL",
+        "INKSCAPE_PROFILE_DIR",
+        "MAGICK_CONFIGURE_PATH",
+        "MAGICK_DISK_LIMIT",
+        "MAGICK_MAP_LIMIT",
+        "MAGICK_MEMORY_LIMIT",
+        "MAGICK_OCL_DEVICE",
+        "MAGICK_SYNCHRONIZE",
+        "MAGICK_TEMPORARY_PATH",
+        "MAGICK_THREAD_LIMIT",
+        "MAGICK_TIME_LIMIT",
+        "PYTHONUTF8",
+    }
+)
 
 
 class ToolEnvironment(NamedTuple):
@@ -70,24 +101,40 @@ def sandbox_refusal(stderr: str) -> bool:
     )
 
 
-def with_ulimits(command: list[str], *, max_file_bytes: int, timeout_seconds: int) -> list[str]:
+def with_ulimits(
+    command: list[str],
+    *,
+    max_file_bytes: int,
+    timeout_seconds: int,
+    open_files: int | None = None,
+) -> list[str]:
     """Return ``command`` behind a shell that lowers core, file-size, CPU and descriptor limits.
 
     The shell script is fixed and trusted; the command's own arguments are only ever
     passed on as arguments, never interpreted as shell source. Core files are disabled
-    and the descriptor limit is ``OPEN_FILE_LIMIT``. The shell is ``/bin/bash`` where it
-    exists, because the file-size argument is computed in the 1024-byte units bash uses,
-    and ``/bin/sh`` otherwise.
+    and the descriptor limit defaults to ``OPEN_FILE_LIMIT``. The shell is ``/bin/bash``
+    where it exists, because the file-size argument is computed in the 1024-byte units
+    bash uses, and ``/bin/sh`` otherwise.
 
     Args:
         command: The argv of the tool.
         max_file_bytes: The largest file the tool may write, in bytes; the limit is set in
             whole KiB, rounded down.
         timeout_seconds: The CPU time limit, in seconds.
+        open_files: Optional open-descriptor limit between ``MIN_OPEN_FILE_LIMIT`` and
+            ``MAX_OPEN_FILE_LIMIT``; ``None`` uses ``OPEN_FILE_LIMIT``.
 
     Returns:
         The argv that runs the limit shell, which then replaces itself with ``command``.
+
+    Raises:
+        ValueError: ``open_files`` is not an integer within the permitted bounds.
     """
+    fd_limit = OPEN_FILE_LIMIT if open_files is None else open_files
+    if type(fd_limit) is not int or not (MIN_OPEN_FILE_LIMIT <= fd_limit <= MAX_OPEN_FILE_LIMIT):
+        raise ValueError(
+            f"open_files must be an integer between {MIN_OPEN_FILE_LIMIT} and {MAX_OPEN_FILE_LIMIT}"
+        )
     script = (
         'ulimit -c 0 || exit 125; ulimit -f "$1" || exit 125; '
         'ulimit -t "$2" || exit 125; ulimit -n "$3" || exit 125; '
@@ -105,7 +152,7 @@ def with_ulimits(command: list[str], *, max_file_bytes: int, timeout_seconds: in
         _LIMIT_SHELL_NAME,
         str(max_file_bytes // KIB),
         str(timeout_seconds),
-        str(OPEN_FILE_LIMIT),
+        str(fd_limit),
         *command,
     ]
 
@@ -151,6 +198,18 @@ def _require_plain_folder(path: Path) -> None:
         )
 
 
+def _validated_extra_env(extra_env: Sequence[tuple[str, str]]) -> dict[str, str]:
+    """Validate allowlisted per-command environment overrides."""
+    validated: dict[str, str] = {}
+    for key, value in extra_env:
+        if key not in ALLOWED_EXTRA_ENV:
+            raise SandboxRefusedError(f"Environment override {key!r} is not permitted")
+        if "\0" in value or "\n" in value or "\r" in value:
+            raise SandboxRefusedError(f"Environment override {key!r} contains control characters")
+        validated[key] = value
+    return validated
+
+
 def create_tool_environment(
     workspace: Path,
     context: ToolContext,
@@ -158,6 +217,8 @@ def create_tool_environment(
     source_date_epoch: str,
     texmf_var: Path | None = None,
     readonly_tex_cache: Path | None = None,
+    provide_isolated_home: bool = False,
+    extra_env: Sequence[tuple[str, str]] = (),
 ) -> ToolEnvironment:
     """Create a fresh state directory under ``workspace`` and the environment that uses it.
 
@@ -177,14 +238,18 @@ def create_tool_environment(
         readonly_tex_cache: A sealed, read-only TeX cache listed ahead of ``TEXMFVAR`` in
             ``TEXMFCACHE``, or ``None``. Its path must not contain ``:``, the separator of
             ``TEXMFCACHE``.
+        provide_isolated_home: When ``True``, set ``HOME`` to the fresh empty ``home``
+            folder inside the per-invocation state directory.
+        extra_env: Allowlisted ``(key, value)`` environment additions.
 
     Returns:
         The tool's variables and its new state directory.
 
     Raises:
         SandboxRefusedError: The workspace's tool state folder or ``texmf_var`` is a link
-            or a file, as an earlier tool of the workspace may have left it.
+            or a file, or ``extra_env`` names a disallowed variable.
     """
+    validated_extra = _validated_extra_env(extra_env)
     container = tool_state_directory(workspace)
     _require_plain_folder(container)
     if texmf_var is not None:
@@ -193,7 +258,8 @@ def create_tool_environment(
     for name in _STATE_DIRECTORIES:
         (state / name).mkdir()
     variable_tree = state / "texmf-var" if texmf_var is None else texmf_var
-    # HOME is deliberately neither inherited nor repurposed.
+    # HOME is deliberately neither inherited nor repurposed unless a tool requires an
+    # isolated empty home folder inside the ephemeral state directory.
     environment = {
         "PATH": os.pathsep.join(context.search_paths),
         # A neutral account name: latexmk warns when USER is unset, and the
@@ -206,6 +272,7 @@ def create_tool_environment(
         "TEMP": str(state / "tmp"),
         "XDG_CONFIG_HOME": str(state / "config"),
         "XDG_CACHE_HOME": str(state / "cache"),
+        "XDG_DATA_HOME": str(state / "data"),
         "TEXMFHOME": str(state / "texmf"),
         "TEXMFCONFIG": str(state / "texmf-config"),
         "TEXMFVAR": str(variable_tree),
@@ -215,7 +282,9 @@ def create_tool_environment(
         "TEXINPUTS": ".:",
         "BIBINPUTS": ".:",
         "BSTINPUTS": ".:",
+        "INDEXSTYLE": ".:",
         "shell_escape": "f",
+        "parse_first_line": "f",
         "openin_any": "r",
         "openout_any": "p",
         "MKTEXPK": "0",
@@ -233,6 +302,8 @@ def create_tool_environment(
         "SOURCE_DATE_EPOCH": source_date_epoch,
         "FORCE_SOURCE_DATE": "1",
     }
+    if provide_isolated_home:
+        environment["HOME"] = str(state / "home")
     if readonly_tex_cache is not None:
         # LuaTeX writes into the first writable entry and reads from all of them.
         environment["TEXMFCACHE"] = f"{readonly_tex_cache}:{variable_tree}"
@@ -252,6 +323,7 @@ def create_tool_environment(
                 "TEXMF": "{" + ",".join(search) + "}",
             }
         )
+    environment.update(validated_extra)
     return ToolEnvironment(environment, state)
 
 

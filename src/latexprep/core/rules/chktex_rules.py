@@ -31,7 +31,15 @@ CHKTEX_WARNING = Rule(
         "switch the warning off with CmdLine { -nN } in a .chktexrc beside the main file."
     ),
     suggestion=True,
+    tuning_settings=(
+        ("manuscript_checks", "chktex_disable_warnings"),
+        ("manuscript_checks", "chktex_enable_warnings"),
+        ("manuscript_checks", "chktex_check_preamble"),
+        ("manuscript_checks", "chktex_ignore_inline_suppressions"),
+        ("manuscript_checks", "chktex_quote_style"),
+    ),
     reference_url="https://mirrors.ctan.org/support/chktex/ChkTeX.pdf",
+    optional_tools=("chktex",),
 )
 
 RULES = (CHKTEX_WARNING,)

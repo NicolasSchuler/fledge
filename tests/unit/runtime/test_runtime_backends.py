@@ -30,7 +30,7 @@ from latexprep.build.build_bibliography import sources_may_use_biber
 from latexprep.build.latexmk_build import build_project
 from latexprep.core.errors import PreparationError, SandboxRefusedError, ToolUnavailableError
 from latexprep.core.file_safety import DirectoryIdentity, regular_file_identity
-from latexprep.runtime.command_runner import CommandResult
+from latexprep.runtime.command_runner import CommandResult, RunOptions
 from latexprep.runtime.process_table import ProcessSample, parse_ancestry_rows, parse_group_rows
 from latexprep.runtime.resource_monitor import group_usage
 from latexprep.runtime.runner import ToolRunner
@@ -602,6 +602,7 @@ class ControlBuildRunner(FakeBuildRunner):
         *,
         readonly_inputs: tuple[Path, ...] = (),
         memory_mb: int | None = None,
+        options: RunOptions | None = None,
     ) -> CommandResult:
         """Fake a command and, for a build, write the control files.
 

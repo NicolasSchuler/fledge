@@ -12,7 +12,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from functools import partial
-from typing import ClassVar
+from pathlib import Path
+from typing import ClassVar, Literal
 
 from ..errors import SettingsError
 from ..limits import MAX_MEASUREMENT_DPI, MIN_MEASUREMENT_DPI
@@ -91,8 +92,9 @@ PAINT_TRACE_RULES = frozenset(
     }
 )
 INK_COVERAGE_RULES = frozenset({PdfRule.INK_COVERAGE, PdfRule.COLOR_PAGES})
+InkCoverageBox = Literal["crop", "media", "trim"]
 VERAPDF_PROFILES = frozenset(
-    {"ua2", "ua1", "wt1a", "1a", "1b", "2a", "2b", "2u", "3a", "3b", "3u", "4", "4e", "4f"}
+    {"ua2", "ua1", "wt1a", "wt1r", "1a", "1b", "2a", "2b", "2u", "3a", "3b", "3u", "4", "4e", "4f"}
 )
 # A PDF name as /Name is written, without the slash: annotation subtypes and action types.
 _PDF_NAME = re.compile(r"[A-Za-z][A-Za-z0-9]*")
@@ -252,6 +254,29 @@ class PdfCheckOptions:
         detect_invisible_text: Whether hidden, transparent, or micro-font text is flagged.
         min_visible_font_size_pt: Minimum font size in points below which traced text is
             flagged as micro-font text when ``detect_invisible_text`` is enabled.
+        verapdf_profile: ISO PDF/UA or PDF/A validation profile passed to optional veraPDF
+            (such as ``ua2``, ``ua1``, ``wt1r``, ``2b``, or ``4``), or ``None``.
+        verapdf_profile_file: Optional path to a custom veraPDF XML validation profile
+            passed via ``--profile`` (mutually exclusive with ``verapdf_profile``).
+        verapdf_max_failures_displayed: Maximum failed checks reported per rule by
+            veraPDF (1 to 1000, default 10) to keep JSON output bounded.
+        verapdf_memory_mb: Memory budget in MiB allocated to sandboxed veraPDF JVM runs
+            (256 to 8192, default 512).
+        max_ink_coverage_pct: Maximum per-page CMYK total area ink coverage percentage
+            measured via optional Ghostscript (1 to 400), or ``None``.
+        report_color_pages: Whether optional Ghostscript inventories pages using non-zero
+            cyan, magenta, or yellow ink.
+        ink_coverage_dpi: Ghostscript rendering DPI for ``ink_cov`` (36 to 300, default 75).
+        ink_coverage_box: PDF page box measured by Ghostscript ``ink_cov`` (``"crop"``,
+            ``"media"``, or ``"trim"``; default ``"crop"``).
+        ink_coverage_icc_profile: Optional ``.icc`` / ``.icm`` output color profile passed
+            to Ghostscript ``-sOutputICCProfile`` as a frozen read-only input.
+        forbid_rich_black_text: Whether MuPDF traces flag CMYK body text painted in rich
+            black instead of pure black.
+        forbid_white_overprint: Whether ``qpdf`` rejects reachable ``ExtGState`` dictionaries
+            with overprint enabled (``/OP true`` or ``/op true``).
+        check_stranded_headings: Whether ``pdftohtml`` text geometry flags heading-sized text
+            isolated near the bottom of a page or column.
     """
 
     FIELD_BOUNDS: ClassVar[dict[str, Bounds]] = {
@@ -265,6 +290,9 @@ class PdfCheckOptions:
         "min_text_contrast": CONTRAST_RATIO_BOUNDS,
         "min_visible_font_size_pt": POSITIVE_NUMBER,
         "max_ink_coverage_pct": Bounds(1, 400),
+        "verapdf_max_failures_displayed": Bounds(1, 1000),
+        "verapdf_memory_mb": Bounds(256, 8192),
+        "ink_coverage_dpi": Bounds(36, 300),
     }
 
     section_budgets: tuple[PdfSectionBudget, ...] = ()
@@ -308,8 +336,14 @@ class PdfCheckOptions:
     detect_invisible_text: bool = False
     min_visible_font_size_pt: float = 2.0
     verapdf_profile: str | None = None
+    verapdf_profile_file: str | None = None
+    verapdf_max_failures_displayed: int = 10
+    verapdf_memory_mb: int = 512
     max_ink_coverage_pct: float | None = None
     report_color_pages: bool = False
+    ink_coverage_dpi: int = 75
+    ink_coverage_box: InkCoverageBox = "crop"
+    ink_coverage_icc_profile: str | None = None
     forbid_rich_black_text: bool = False
     forbid_white_overprint: bool = False
     check_stranded_headings: bool = False
@@ -438,6 +472,30 @@ class PdfCheckOptions:
                 self.verapdf_profile,
                 choices=sorted(VERAPDF_PROFILES),
             )
+        if self.verapdf_profile is not None and self.verapdf_profile_file is not None:
+            raise SettingsError(
+                "Choose verapdf_profile or verapdf_profile_file, not both",
+                ("verapdf_profile", "verapdf_profile_file"),
+            )
+        if self.verapdf_profile_file is not None:
+            require_text("verapdf_profile_file", self.verapdf_profile_file)
+            if (
+                any(ord(ch) < 32 for ch in self.verapdf_profile_file)
+                or Path(self.verapdf_profile_file).suffix.lower() != ".xml"
+            ):
+                raise SettingsError(
+                    "verapdf_profile_file must be a path to a .xml validation profile",
+                    ("verapdf_profile_file",),
+                )
+        if self.ink_coverage_icc_profile is not None:
+            require_text("ink_coverage_icc_profile", self.ink_coverage_icc_profile)
+            if any(ord(ch) < 32 for ch in self.ink_coverage_icc_profile) or Path(
+                self.ink_coverage_icc_profile
+            ).suffix.lower() not in {".icc", ".icm"}:
+                raise SettingsError(
+                    "ink_coverage_icc_profile must be a path to a .icc or .icm color profile",
+                    ("ink_coverage_icc_profile",),
+                )
 
 
 def configured_pdf_check_rules(options: PdfCheckOptions) -> list[str]:
@@ -473,7 +531,9 @@ def configured_pdf_check_rules(options: PdfCheckOptions) -> list[str]:
         ),
         PdfRule.RENDERED_MARGIN_BLEED: options.rendered_printable_margins_pt is not None,
         PdfRule.INVISIBLE_TEXT: options.detect_invisible_text,
-        PdfRule.VERAPDF_CONFORMANCE: options.verapdf_profile is not None,
+        PdfRule.VERAPDF_CONFORMANCE: (
+            options.verapdf_profile is not None or options.verapdf_profile_file is not None
+        ),
         PdfRule.INK_COVERAGE: options.max_ink_coverage_pct is not None,
         PdfRule.COLOR_PAGES: options.report_color_pages,
         PdfRule.RICH_BLACK_TEXT: options.forbid_rich_black_text,

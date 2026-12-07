@@ -616,7 +616,7 @@ def _scalar_fields(kind: type[DataclassInstance]) -> tuple[_ScalarField, ...]:
     """
     hints = get_type_hints(kind)
     scalars: list[_ScalarField] = []
-    for item in fields(kind):
+    for item in (f for f in fields(kind) if not f.name.startswith("_")):
         annotation, optional = hints[item.name], False
         if get_origin(annotation) in {Union, types.UnionType}:
             variants = [arg for arg in get_args(annotation) if arg is not type(None)]
@@ -746,12 +746,11 @@ def read_options(kind: type[T], value: object, location: str) -> T:
         raise _settings_error(location, f"{location} must be a settings table")
     if not is_dataclass(kind):
         raise _settings_error(location, f"{location} requires a dataclass option schema")
-    _reject_unknown_keys(value, {item.name for item in fields(kind)}, location)
-    hints = get_type_hints(kind)
-    limits: Mapping[str, Bounds] = getattr(kind, "FIELD_BOUNDS", {})
+    allowed = {f.name for f in fields(kind) if not f.name.startswith("_")}
+    _reject_unknown_keys(value, allowed, location)
+    hints, limits = get_type_hints(kind), getattr(kind, "FIELD_BOUNDS", {})
     converted = {
-        name: _convert(hints[name], item, f"{location}.{name}", limits.get(name))
-        for name, item in value.items()
+        k: _convert(hints[k], v, f"{location}.{k}", limits.get(k)) for k, v in value.items()
     }
     try:
         return kind(**converted)
@@ -786,7 +785,7 @@ def read_option_groups(kinds: Sequence[type], value: object, location: str) -> t
     for kind in kinds:
         if not is_dataclass(kind):
             raise _settings_error(location, f"{location} requires a dataclass option schema")
-        for item in fields(kind):
+        for item in (f for f in fields(kind) if not f.name.startswith("_")):
             if item.name in owners:
                 raise TypeError(
                     f"{item.name} is an option of both {owners[item.name].__name__} "

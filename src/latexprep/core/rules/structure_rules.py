@@ -26,6 +26,7 @@ RULES = (
         triggers=(
             SettingTrigger(group="author_records", fields=(("required_author_fields", ()),)),
         ),
+        tuning_settings=(("author_records", "author_command"),),
     ),
     Rule(
         code="PDF401",
@@ -64,6 +65,7 @@ RULES = (
         triggers=(
             SettingTrigger(group="structure_checks", fields=(("check_table_structure", False),)),
         ),
+        optional_tools=("qpdf",),
     ),
     Rule(
         code="PDF403",
@@ -84,6 +86,7 @@ RULES = (
         triggers=(
             SettingTrigger(group="structure_checks", fields=(("check_link_structure", False),)),
         ),
+        optional_tools=("qpdf",),
     ),
     Rule(
         code="PDF404",
@@ -103,6 +106,7 @@ RULES = (
         triggers=(
             SettingTrigger(group="structure_checks", fields=(("require_figure_alt", False),)),
         ),
+        optional_tools=("qpdf",),
     ),
     Rule(
         code="PDF405",
@@ -127,5 +131,6 @@ RULES = (
                 fields=(("require_structure_tree", False), ("check_structure_references", False)),
             ),
         ),
+        optional_tools=("qpdf",),
     ),
 )

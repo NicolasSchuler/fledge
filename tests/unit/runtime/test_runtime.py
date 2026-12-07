@@ -19,6 +19,7 @@ from latexprep.core.errors import PreparationError, SandboxRefusedError
 from latexprep.runtime.command_runner import (
     CommandFailure,
     CommandResult,
+    RunOptions,
     RuntimeLimits,
     ToolVersion,
 )
@@ -298,6 +299,7 @@ class BuildTests(unittest.IsolatedAsyncioTestCase):
                 *,
                 readonly_inputs: tuple[Path, ...] = (),
                 memory_mb: int | None = None,
+                options: RunOptions | None = None,
             ) -> CommandResult:
                 """Fake the command and report the ``declared`` directory as its only resource root.
 

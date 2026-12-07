@@ -1,6 +1,6 @@
 """Data-only diagnostic catalogue for explicitly selected source preparation."""
 
-from .rule_definition import Rule
+from .rule_definition import Rule, SettingTrigger
 
 RULES = (
     Rule(
@@ -19,6 +19,8 @@ RULES = (
             "Convert an explicit copy of the file to UTF-8, or exclude it from the formatted files."
         ),
         mandatory=True,
+        triggers=(SettingTrigger(fields=(("apply_formatting", False),), catalogue_only=True),),
+        optional_tools=("tex-fmt",),
     ),
     Rule(
         code="FMT004",
@@ -33,6 +35,8 @@ RULES = (
         ),
         fix="Split the file or exclude it from the formatted files.",
         mandatory=True,
+        triggers=(SettingTrigger(fields=(("apply_formatting", False),), catalogue_only=True),),
+        optional_tools=("tex-fmt",),
     ),
     Rule(
         code="TEX201",
@@ -49,6 +53,14 @@ RULES = (
         ),
         fix="Review the copy and resolve unsupported lexical constructs before retrying.",
         mandatory=True,
+        triggers=(
+            SettingTrigger(
+                group="source_transforms",
+                fields=(("comment_policy", "retain"), ("strip_dead_regions", False)),
+                catalogue_only=True,
+            ),
+        ),
+        tuning_settings=(("source_transforms", "dead_region_if_exceptions"),),
     ),
     Rule(
         code="TEX202",
@@ -63,6 +75,13 @@ RULES = (
         ),
         fix="Use standalone literal input lines and a complete graph, or disable merging.",
         mandatory=True,
+        triggers=(
+            SettingTrigger(
+                group="source_transforms",
+                fields=(("merge_inputs", False),),
+                catalogue_only=True,
+            ),
+        ),
     ),
     Rule(
         code="TEX203",
@@ -78,6 +97,13 @@ RULES = (
         ),
         fix="Supply the intended generated BibTeX bibliography and review the rebuilt copy.",
         mandatory=True,
+        triggers=(
+            SettingTrigger(
+                group="source_transforms",
+                fields=(("inline_bibliography", None),),
+                catalogue_only=True,
+            ),
+        ),
     ),
     Rule(
         code="TEX204",
@@ -105,6 +131,13 @@ RULES = (
             "page-level metadata must not be shared."
         ),
         mandatory=True,
+        triggers=(
+            SettingTrigger(
+                group="source_transforms",
+                fields=(("suppress_included_pdf_information", False),),
+                catalogue_only=True,
+            ),
+        ),
     ),
     Rule(
         code="FMT101",
@@ -117,6 +150,8 @@ RULES = (
         tests=("tests.unit.build.test_formatting.FormattingTests.test_protected_regions",),
         fix="Exclude this source or use a formatter that preserves its protected regions.",
         mandatory=True,
+        triggers=(SettingTrigger(fields=(("apply_formatting", False),), catalogue_only=True),),
+        optional_tools=("tex-fmt",),
     ),
     Rule(
         code="FMT102",
@@ -129,6 +164,12 @@ RULES = (
         tests=("tests.unit.build.test_formatting.FormattingTests.test_project_exclusions",),
         fix="Correct exclusion patterns or replace linked inputs with local files.",
         mandatory=True,
+        triggers=(
+            SettingTrigger(
+                group="formatting_options", fields=(("exclude", ()),), catalogue_only=True
+            ),
+        ),
+        optional_tools=("tex-fmt",),
     ),
     Rule(
         code="FMT103",
@@ -141,6 +182,14 @@ RULES = (
         tests=("tests.unit.build.test_formatting.FormattingTests.test_blank_line_policy",),
         fix="Review the policy and diff, or exclude source with unresolved protected context.",
         mandatory=True,
+        triggers=(
+            SettingTrigger(
+                group="formatting_options",
+                fields=(("blank_lines", "formatter"),),
+                catalogue_only=True,
+            ),
+        ),
+        optional_tools=("tex-fmt",),
     ),
     Rule(
         code="PKG201",
@@ -153,6 +202,13 @@ RULES = (
         tests=("tests.unit.transforms.test_flat_layout.FlatLayoutTests.test_filename_overrides",),
         fix="Choose unique portable names with unchanged extensions and protected identities.",
         mandatory=True,
+        triggers=(
+            SettingTrigger(
+                group="source_transforms",
+                fields=(("filename_overrides", ()),),
+                catalogue_only=True,
+            ),
+        ),
     ),
     Rule(
         code="PKG202",
@@ -167,6 +223,13 @@ RULES = (
         ),
         fix="Ensure the main file and engine settings are valid before preparing the submission.",
         mandatory=True,
+        triggers=(
+            SettingTrigger(
+                group="source_transforms",
+                fields=(("emit_arxiv_readme", False),),
+                catalogue_only=True,
+            ),
+        ),
     ),
     Rule(
         code="PKG203",
@@ -186,5 +249,33 @@ RULES = (
             "that could not be optimized."
         ),
         mandatory=True,
+        triggers=(
+            SettingTrigger(
+                group="source_transforms",
+                fields=(
+                    ("optimize_pdf_figures", False),
+                    ("optimize_raster_figures", False),
+                    ("convert_svg_to_pdf", False),
+                    ("externalize_tikz", False),
+                ),
+                catalogue_only=True,
+            ),
+        ),
+        optional_tools=("qpdf", "magick", "inkscape"),
+        tuning_settings=(
+            ("source_transforms", "pdf_figure_object_streams"),
+            ("source_transforms", "pdf_figure_remove_unreferenced_resources"),
+            ("source_transforms", "pdf_figure_strip_metadata"),
+            ("source_transforms", "raster_max_dimension_px"),
+            ("source_transforms", "raster_allowlist"),
+            ("source_transforms", "convert_opaque_png_to_jpeg"),
+            ("source_transforms", "raster_jpeg_quality"),
+            ("source_transforms", "raster_strip_metadata"),
+            ("source_transforms", "raster_colorspace"),
+            ("source_transforms", "svg_export_pdf_version"),
+            ("source_transforms", "svg_export_text_to_path"),
+            ("source_transforms", "svg_export_area"),
+            ("source_transforms", "svg_export_dpi"),
+        ),
     ),
 )

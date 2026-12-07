@@ -19,7 +19,7 @@ from typing import NamedTuple, Protocol
 
 from ..core.errors import SandboxRefusedError
 from .process_table import AncestryProcessTable, GroupProcessTable, ProcessTable
-from .toolchain import ToolContext
+from .toolchain import ToolContext, is_app_bundle_executable
 
 _MACOS_SYSTEM_RESOURCES = (
     "/System/Library",
@@ -37,7 +37,11 @@ _MACOS_SYSTEM_RESOURCES = (
     "/dev/urandom",
     "/dev/fd",
 )
-_MACOS_FONT_CONFIGURATIONS = (Path("/opt/homebrew/etc/fonts"), Path("/usr/local/etc/fonts"))
+_MACOS_FONT_CONFIGURATIONS = (
+    Path("/opt/homebrew/etc/fonts"),
+    Path("/usr/local/etc/fonts"),
+    Path("/Library/Spelling"),
+)
 _LINUX_SYSTEM_RESOURCES = (
     "/lib",
     "/lib64",
@@ -49,6 +53,20 @@ _LINUX_SYSTEM_RESOURCES = (
     "/usr/share/fontconfig",
     "/usr/share/poppler",
     "/usr/share/ghostscript",
+    "/usr/share/hunspell",
+    "/usr/share/myspell",
+    "/usr/share/diction",
+    "/usr/share/languagetool",
+    "/usr/share/verapdf",
+    "/opt/verapdf",
+    "/usr/share/ImageMagick-7",
+    "/usr/share/ImageMagick-6",
+    "/usr/share/inkscape",
+    "/usr/share/glib-2.0",
+    "/usr/share/gtk-3.0",
+    "/usr/share/mime",
+    "/usr/share/icons",
+    "/usr/lib/jvm",
     "/usr/share/perl",
     "/usr/share/perl5",
     "/usr/share/locale",
@@ -56,6 +74,11 @@ _LINUX_SYSTEM_RESOURCES = (
     "/etc/ld.so.cache",
     "/etc/fonts",
     "/etc/texmf",
+    "/etc/ImageMagick-7",
+    "/etc/ImageMagick-6",
+    "/etc/java-17-openjdk",
+    "/etc/java-21-openjdk",
+    "/etc/java-25-openjdk",
     # The global configuration of the chktex that Debian and Ubuntu package apart from
     # TeX Live; a TeX Live chktex reads its own from the distribution tree instead.
     "/etc/chktexrc",
@@ -141,6 +164,7 @@ class SandboxBackend(ProcessTable, Protocol):
         readonly_inputs: tuple[Path, ...],
         sealed_executables: Sequence[SealedExecutable] = (),
         readonly_trees: Sequence[Path] = (),
+        jvm_mode: bool = False,
     ) -> list[str]:
         """Return ``command`` confined to ``workspace`` and the declared grants.
 
@@ -153,6 +177,7 @@ class SandboxBackend(ProcessTable, Protocol):
                 granted read and execute access outside every workspace.
             readonly_trees: Runtime-owned directories outside every workspace that the
                 command may read but not write or execute from.
+            jvm_mode: Whether to grant OpenJDK's narrow mach-lookup permission on macOS.
 
         Returns:
             The argv that runs the confined command.
@@ -270,6 +295,7 @@ class SeatbeltSandbox(_EveryToolDeclared, GroupProcessTable):
         readonly_inputs: tuple[Path, ...],
         sealed_executables: Sequence[SealedExecutable] = (),
         readonly_trees: Sequence[Path] = (),
+        jvm_mode: bool = False,
     ) -> list[str]:
         """Return ``command`` run by ``sandbox-exec`` under a generated profile.
 
@@ -282,6 +308,7 @@ class SeatbeltSandbox(_EveryToolDeclared, GroupProcessTable):
                 granted read and execute access outside every workspace.
             readonly_trees: Runtime-owned directories outside every workspace that the
                 command may read but not write or execute from.
+            jvm_mode: Whether to grant OpenJDK's narrow mach-lookup permission on macOS.
 
         Returns:
             The ``sandbox-exec`` argv that runs the confined command.
@@ -297,7 +324,9 @@ class SeatbeltSandbox(_EveryToolDeclared, GroupProcessTable):
             workspace, context, readonly_inputs, sealed_executables, readonly_trees
         )
         isolated = tuple(path for entry in sealed_executables for path in entry.granted_paths())
-        key = _ProfileKey(workspace, context, readonly_inputs, isolated, tuple(readonly_trees))
+        key = _ProfileKey(
+            workspace, context, readonly_inputs, isolated, tuple(readonly_trees), jvm_mode
+        )
         profile = self._profiles.get(key)
         if profile is None:
             if len(self._profiles) >= _MAX_REMEMBERED_PROFILES:
@@ -316,6 +345,7 @@ class _ProfileKey(NamedTuple):
         isolated: Runtime-owned paths outside every workspace that the command may also
             read and execute.
         readonly_trees: Runtime-owned directories the command may only read.
+        jvm_mode: Whether to include OpenJDK's minimal mach-lookup grant.
     """
 
     workspace: Path
@@ -323,6 +353,7 @@ class _ProfileKey(NamedTuple):
     readonly_inputs: tuple[Path, ...]
     isolated: tuple[Path, ...]
     readonly_trees: tuple[Path, ...]
+    jvm_mode: bool = False
 
 
 def _seatbelt_profile(key: _ProfileKey) -> str:
@@ -338,7 +369,7 @@ def _seatbelt_profile(key: _ProfileKey) -> str:
     Returns:
         The profile text.
     """
-    workspace, context, readonly_inputs, isolated, readonly_trees = key
+    workspace, context, readonly_inputs, isolated, readonly_trees, jvm_mode = key
 
     def quote(path: Path) -> str:
         """Quote ``path`` as a profile string."""
@@ -379,6 +410,15 @@ def _seatbelt_profile(key: _ProfileKey) -> str:
             f"(allow file-map-executable {targets})",
         )
     )
+    mach_grants: list[str] = []
+    if jvm_mode:
+        mach_grants.append(
+            '(allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo"))'
+        )
+    if is_app_bundle_executable(context.executable):
+        mach_grants.append(
+            '(allow mach-lookup (global-name "com.apple.coreservices.launchservicesd"))'
+        )
     return "\n".join(
         (
             "(version 1)",
@@ -386,6 +426,7 @@ def _seatbelt_profile(key: _ProfileKey) -> str:
             "(allow process-fork)",
             f"(allow process-exec {execution})",
             "(allow sysctl-read)",
+            *mach_grants,
             '(allow file-read* (literal "/"))',
             f"(allow file-read* {' '.join(reads)})",
             f"(allow file-map-executable {' '.join(mappings)})",
@@ -449,6 +490,7 @@ class BubblewrapSandbox(AncestryProcessTable):
         readonly_inputs: tuple[Path, ...],
         sealed_executables: Sequence[SealedExecutable] = (),
         readonly_trees: Sequence[Path] = (),
+        jvm_mode: bool = False,
     ) -> list[str]:
         """Return ``command`` run by Bubblewrap in new namespaces with exact read-only mounts.
 
@@ -461,6 +503,7 @@ class BubblewrapSandbox(AncestryProcessTable):
                 granted read and execute access outside every workspace.
             readonly_trees: Runtime-owned directories outside every workspace that the
                 command may read but not write or execute from.
+            jvm_mode: Whether to grant OpenJDK's narrow mach-lookup permission on macOS.
 
         Returns:
             The Bubblewrap argv that runs the confined command.
@@ -488,6 +531,9 @@ class BubblewrapSandbox(AncestryProcessTable):
             )
         roots = {path for path in context.resource_roots if path.exists()}
         system_paths = {Path(value) for value in _LINUX_SYSTEM_RESOURCES}
+        system_paths.update(
+            Path(value).resolve() for value in _LINUX_SYSTEM_RESOURCES if Path(value).exists()
+        )
         for path in roots:
             if (not _linux_tool_path(path) and path not in system_paths) or (
                 not _linux_tool_path(path.resolve()) and path.resolve() not in system_paths
@@ -571,6 +617,7 @@ class UnavailableSandbox(_EveryToolDeclared, GroupProcessTable):
         readonly_inputs: tuple[Path, ...],
         sealed_executables: Sequence[SealedExecutable] = (),
         readonly_trees: Sequence[Path] = (),
+        jvm_mode: bool = False,
     ) -> list[str]:
         """Refuse every command on platforms without a supported sandbox backend.
 
@@ -583,6 +630,7 @@ class UnavailableSandbox(_EveryToolDeclared, GroupProcessTable):
                 granted read and execute access outside every workspace.
             readonly_trees: Runtime-owned directories outside every workspace that the
                 command may read but not write or execute from.
+            jvm_mode: Whether to grant OpenJDK's narrow mach-lookup permission on macOS.
 
         Returns:
             Never returns; always raises :class:`SandboxRefusedError`.

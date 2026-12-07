@@ -283,9 +283,7 @@ def _scan_entropy_data(data: bytes, start: int) -> int:
     return end
 
 
-def _filter_jpeg_metadata_segment(
-    marker: int, segment: bytes, out: bytearray
-) -> int:
+def _filter_jpeg_metadata_segment(marker: int, segment: bytes, out: bytearray) -> int:
     """Strip or orientation-minimize a JPEG COM/APP1/APP13 segment; return 1 if changed."""
     payload = segment[2:]
     orient = _extract_exif_orientation(payload) if marker == 0xE1 else None

@@ -23,6 +23,9 @@ RULES = (
             "and recheck its final PDF metadata."
         ),
         mandatory=True,
+        triggers=(
+            SettingTrigger(group="metadata_privacy", fields=(("edits", ()),), catalogue_only=True),
+        ),
     ),
     Rule(
         code="PRV102",
@@ -41,6 +44,9 @@ RULES = (
             "source, rebuild, and repeat final-PDF inspection."
         ),
         mandatory=True,
+        triggers=(
+            SettingTrigger(group="metadata_privacy", fields=(("edits", ()),), catalogue_only=True),
+        ),
     ),
     Rule(
         code="PRV103",
@@ -112,5 +118,12 @@ RULES = (
         ),
         fix="Inspect unreadable or damaged image files and re-export them cleanly.",
         mandatory=True,
+        triggers=(
+            SettingTrigger(
+                group="metadata_privacy",
+                fields=(("strip_image_metadata", False),),
+                catalogue_only=True,
+            ),
+        ),
     ),
 )

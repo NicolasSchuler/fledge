@@ -48,8 +48,9 @@ class Rule:
     """One catalogued check.
 
     ``mandatory``, ``reviewable``, ``not_checked_area``, ``suggestion``, ``triggers``,
-    ``enabled_by_command``, ``default_observation`` and ``activation_note`` are facts
-    about how the rule is treated, so no module keeps a list of codes of its own.
+    ``enabled_by_command``, ``default_observation``, ``activation_note``, ``optional_tools``
+    and ``tuning_settings`` are facts about how the rule is treated, so no module keeps a list
+    of codes of its own.
 
     Attributes:
         code: The stable public identifier (``TEX001``), never reused.
@@ -82,6 +83,11 @@ class Rule:
             and its trigger only adds a policy threshold (for example ``BLD105``).
         activation_note: Operational qualifier shown in the rule catalogue and docs, with
             Markdown inline code where appropriate.
+        optional_tools: Optional external executables (beyond core TeX and Poppler) that
+            the check runs when enabled, such as ``("qpdf",)`` or ``("mutool",)``.
+        tuning_settings: Companion ``(group, field_name)`` settings (``group`` is ``None``
+            for top-level settings) that adjust how the check runs without activating it on
+            their own.
     """
 
     code: str
@@ -100,6 +106,8 @@ class Rule:
     enabled_by_command: str | None = None
     default_observation: bool = False
     activation_note: str = ""
+    optional_tools: tuple[str, ...] = ()
+    tuning_settings: tuple[tuple[str | None, str], ...] = ()
 
     def to_dict(self) -> dict[str, object]:
         """Return the rule as plain data for ``fledge rules --json`` and ``fledge rule --json``."""

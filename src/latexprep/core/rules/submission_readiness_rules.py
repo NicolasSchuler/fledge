@@ -32,6 +32,10 @@ RULES = (
             "the biblatex version of the compiling service. For BibTeX, "
             "source_transforms.inline_bibliography (TEX203) can inline the .bbl instead."
         ),
+        tuning_settings=(
+            ("bbl_checks", "venue_runs_bibliography_tools"),
+            ("bbl_checks", "require_bbl"),
+        ),
     ),
     Rule(
         code="BIB109",
@@ -157,6 +161,7 @@ RULES = (
             "generated; for check, build locally and keep the generated files next to the "
             "main file."
         ),
+        tuning_settings=(("bbl_checks", "venue_runs_index_tools"),),
     ),
     Rule(
         code="TEX013",
@@ -361,5 +366,6 @@ RULES = (
             "Delete or rewrite the reported comments before submission, or set "
             'source_transforms.comment_policy = "all" so the prepared copy omits comments.'
         ),
+        reviewable=True,
     ),
 )

@@ -23,7 +23,7 @@ from typing import Any, NamedTuple
 
 from latexprep.core.errors import PreparationError
 from latexprep.core.resource_budget import ResourceBudget
-from latexprep.runtime.command_runner import CommandResult, RuntimeLimits, ToolVersion
+from latexprep.runtime.command_runner import CommandResult, RunOptions, RuntimeLimits, ToolVersion
 from latexprep.runtime.process_table import GroupProcessTable, ProcessSample, ProcessTable
 from latexprep.runtime.resource_monitor import JobScope, ResourceMonitor, ResourceStatistics
 from latexprep.runtime.runner import ToolRunner
@@ -130,6 +130,7 @@ class FakeCommandRunner:
         self.block: asyncio.Event | None = None
         self.started = asyncio.Event()
         self.calls: list[ToolCall] = []
+        self.call_options: list[RunOptions | None] = []
         self._frozen: dict[Path, Path] = {}
         self._versions: dict[tuple[str, ...], ToolVersion] = {}
         self._version_locks: dict[tuple[str, ...], asyncio.Lock] = {}
@@ -234,6 +235,7 @@ class FakeCommandRunner:
         *,
         readonly_inputs: tuple[Path, ...] = (),
         memory_mb: int | None = None,
+        options: RunOptions | None = None,
     ) -> CommandResult:
         """Record one command and answer it from its script.
 
@@ -253,6 +255,7 @@ class FakeCommandRunner:
             raise AssertionError(f"{argv[0]} ran without its shared resource lease")
         call = ToolCall(list(argv), workspace, readonly_inputs)
         self.calls.append(call)
+        self.call_options.append(options)
         if self._is_missing(call.tool):
             raise PreparationError(f"Missing tool: {call.tool}")
         if call.is_version_probe:
@@ -344,6 +347,7 @@ class UnconfinedSandbox(GroupProcessTable):
         readonly_inputs: tuple[Path, ...],
         sealed_executables: Sequence[SealedExecutable] = (),
         readonly_trees: Sequence[Path] = (),
+        jvm_mode: bool = False,
     ) -> list[str]:
         """Return ``command`` unwrapped.
 
@@ -470,6 +474,7 @@ class FakeBuildRunner(ToolRunner):
         *,
         readonly_inputs: tuple[Path, ...] = (),
         memory_mb: int | None = None,
+        options: RunOptions | None = None,
     ) -> CommandResult:
         """Record one command and write the outputs latexmk would leave.
 

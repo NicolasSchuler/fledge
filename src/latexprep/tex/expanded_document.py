@@ -273,6 +273,11 @@ class ExpandedDocument:
         default_factory=dict, repr=False, compare=False
     )
 
+    @property
+    def has_body_opener(self) -> bool:
+        r"""Whether a top-level ``\begin{document}`` boundary was found in the expanded source."""
+        return self._body_may_start is not None
+
     def parts_between(self, start: int, end: int) -> frozenset[DocumentPart]:
         """Return the parts of the document that ``text[start:end]`` overlaps.
 

@@ -28,15 +28,16 @@ from typing import TYPE_CHECKING, Any, NamedTuple, Self
 from ..core.cancellation import complete_despite_cancellation
 from ..core.errors import PreparationError, SandboxRefusedError
 from ..core.file_safety import DirectoryIdentity, FileIdentity, regular_file_identity
-from ..core.limits import IO_CHUNK_BYTES, MIB
+from ..core.limits import MIB
 from .command_runner import (
     CommandFailure,
     CommandResult,
+    RunOptions,
     RuntimeLimits,
     ToolVersion,
     argv_summary,
 )
-from .process_control import kill_process_group, start_process
+from .process_control import BoundedOutput, kill_process_group, start_process, write_stdin
 from .resource_monitor import (
     ActiveCommand,
     ResourceMonitor,
@@ -65,6 +66,10 @@ logger = logging.getLogger(__name__)
 _UNLEASED_MEMORY_MB = 256
 # How much of a refused command's standard error the refusal message quotes.
 _REFUSAL_QUOTE_CHARS = 1000
+# Tools whose version probe eagerly resolves a home/config directory on startup.
+_ISOLATED_HOME_VERSION_TOOLS = frozenset({"harper-cli", "proselint"})
+# Empty options shared by commands that request no extra launch settings.
+_DEFAULT_RUN_OPTIONS = RunOptions()
 
 # Builds the monitor of a runner from its sandbox backend and its statistics.
 MonitorFactory = Callable[[SandboxBackend, ResourceStatistics], ResourceMonitor]
@@ -283,6 +288,8 @@ class _Invocation:
     memory_mb: int
     reserved_memory_mb: int
     resource_roots: tuple[str, ...]
+    stdin_bytes: bytes | None = None
+    open_files: int | None = None
 
 
 class _Exit(NamedTuple):
@@ -295,46 +302,6 @@ class _Exit(NamedTuple):
 
     timed_out: bool
     resource_exceeded: str | None
-
-
-class _BoundedOutput:
-    """Collect stdout and stderr up to one shared limit; exceeding it kills the group.
-
-    Args:
-        max_bytes: The limit on the combined output in bytes.
-        pid: The process that leads the group to kill.
-
-    Attributes:
-        stdout: The collected standard output.
-        stderr: The collected standard error.
-        limited: Whether the output exceeded the limit.
-    """
-
-    def __init__(self, max_bytes: int, pid: int) -> None:
-        self._max_bytes = max_bytes
-        self._pid = pid
-        self.stdout = bytearray()
-        self.stderr = bytearray()
-        self.limited = False
-
-    async def collect(self, stream: asyncio.StreamReader, buffer: bytearray) -> None:
-        """Read ``stream`` to its end into ``buffer``, keeping only what fits the limit.
-
-        Args:
-            stream: The pipe to read.
-            buffer: ``stdout`` or ``stderr`` of this collector.
-        """
-        while chunk := await stream.read(IO_CHUNK_BYTES):
-            if self.limited:
-                # Keep draining after the kill: the process counts as finished
-                # only once every pipe reaches end-of-file, and a reader that
-                # stops early leaves buffered data that stalls its pipe forever.
-                continue
-            remaining = self._max_bytes - len(self.stdout) - len(self.stderr)
-            buffer.extend(chunk[: max(0, remaining)])
-            if len(chunk) > remaining:
-                self.limited = True
-                kill_process_group(self._pid)
 
 
 @dataclass(frozen=True, slots=True)
@@ -582,9 +549,34 @@ class ToolRunner:
         ):
             if key not in self._versions:
                 self.monitor.statistics.version_probes += 1
-                result = await self.run(argv, cwd=workspace, workspace=workspace)
+                tool_name = Path(argv[0]).name
+                probe_options: RunOptions | None = None
+                if tool_name in _ISOLATED_HOME_VERSION_TOOLS:
+                    probe_options = RunOptions(provide_isolated_home=True)
+                elif tool_name == "inkscape":
+                    profile_dir = (workspace / "inkscape-profile").resolve()
+                    profile_dir.mkdir(parents=True, exist_ok=True)
+                    probe_options = RunOptions(
+                        extra_env=(
+                            ("INKSCAPE_PROFILE_DIR", str(profile_dir)),
+                            ("GTK_USE_PORTAL", "0"),
+                        )
+                    )
+                elif tool_name == "magick":
+                    probe_options = RunOptions(
+                        extra_env=(
+                            ("MAGICK_THREAD_LIMIT", "1"),
+                            ("MAGICK_OCL_DEVICE", "off"),
+                        )
+                    )
+                if probe_options is not None:
+                    result = await self.run(
+                        argv, cwd=workspace, workspace=workspace, options=probe_options
+                    )
+                else:
+                    result = await self.run(argv, cwd=workspace, workspace=workspace)
                 self._versions[key] = verified_version(argv, executable, result)
-                self._version_names[key] = Path(argv[0]).name
+                self._version_names[key] = tool_name
             return self._versions[key]
 
     def _matching_sealed_executables(self, command: list[str]) -> tuple[SealedExecutable, ...]:
@@ -610,6 +602,7 @@ class ToolRunner:
         *,
         sealed_executables: tuple[SealedExecutable, ...] | None = None,
         readonly_trees: tuple[Path, ...] | None = None,
+        jvm_mode: bool = False,
     ) -> list[str]:
         """Wrap ``command`` for the sandbox with its validated read-only inputs."""
         if sealed_executables is None:
@@ -623,6 +616,7 @@ class ToolRunner:
             readonly_inputs=self._frozen.validate(readonly_inputs),
             sealed_executables=sealed_executables,
             readonly_trees=readonly_trees,
+            jvm_mode=jvm_mode,
         )
 
     @contextlib.asynccontextmanager
@@ -653,6 +647,7 @@ class ToolRunner:
         *,
         readonly_inputs: tuple[Path, ...] = (),
         memory_mb: int | None = None,
+        options: RunOptions | None = None,
     ) -> CommandResult:
         """Run one command under the runner's limits, admitted by the budget if unleased.
 
@@ -668,6 +663,8 @@ class ToolRunner:
             readonly_inputs: Runtime-frozen input files granted read-only access.
             memory_mb: Optional per-command memory cap in MiB, bounded by the runner and
                 active lease limits.
+            options: Optional per-command execution controls (stdin, allowlisted env,
+                isolated home, descriptor limit, JVM sandbox grant).
 
         Returns:
             The completed command's exit status, captured output, limits, and timing.
@@ -688,9 +685,12 @@ class ToolRunner:
         summary = argv_summary(argv)
         logger.debug("tool start: %s", summary)
         started = time.monotonic()
+        effective_options = _DEFAULT_RUN_OPTIONS if options is None else options
         try:
             async with self._admission("tool " + argv[0], memory_mb):
-                result = await self._run_command(argv, cwd, workspace, readonly_inputs, memory_mb)
+                result = await self._run_command(
+                    argv, cwd, workspace, readonly_inputs, memory_mb, effective_options
+                )
         except (Exception, asyncio.CancelledError) as error:
             logger.debug(
                 "tool did not finish: %s (%s after %.2f s)",
@@ -709,6 +709,7 @@ class ToolRunner:
         workspace: Path,
         readonly_inputs: tuple[Path, ...],
         memory_mb: int | None,
+        options: RunOptions = _DEFAULT_RUN_OPTIONS,
     ) -> CommandResult:
         """Check the command, its directories and its inputs, then run it in the sandbox.
 
@@ -744,6 +745,7 @@ class ToolRunner:
             inputs,
             sealed_executables=sealed,
             readonly_trees=readonly_trees,
+            jvm_mode=options.jvm_mode,
         )
         lease = self.budget.current_lease if self.budget is not None else None
         maximum = (
@@ -752,12 +754,15 @@ class ToolRunner:
         if memory_mb is not None and memory_mb > maximum:
             raise ValueError("A command memory cap cannot exceed its lease or runtime limit")
         command_memory_mb = maximum if memory_mb is None else memory_mb
-        tool_environment = self._tool_environment(workspace, context)
+        tool_environment = self._tool_environment(workspace, context, options)
         try:
             environment = tool_environment.variables
             for entry in sealed:
                 for key, value in entry.environment:
                     environment[key] = value
+            stdin_bytes = (
+                options.stdin_text.encode("utf-8") if options.stdin_text is not None else None
+            )
             invocation = _Invocation(
                 resolved_command=command,
                 sandboxed_command=sandboxed,
@@ -769,6 +774,8 @@ class ToolRunner:
                 resource_roots=tuple(
                     str(root) for root in sorted(context.resource_roots | set(readonly_trees))
                 ),
+                stdin_bytes=stdin_bytes,
+                open_files=options.open_files,
             )
             self._workspace_claims.add(workspace)
             try:
@@ -782,7 +789,12 @@ class ToolRunner:
                 asyncio.to_thread(_remove_directory, tool_environment.state_directory)
             )
 
-    def _tool_environment(self, workspace: Path, context: ToolContext) -> ToolEnvironment:
+    def _tool_environment(
+        self,
+        workspace: Path,
+        context: ToolContext,
+        options: RunOptions = _DEFAULT_RUN_OPTIONS,
+    ) -> ToolEnvironment:
         """Create the environment of one command, with the kept TeX cache of its workspace.
 
         Any ``init`` callback attached to a kept ``TEXMFVAR`` runs only for the first
@@ -794,6 +806,7 @@ class ToolRunner:
         Args:
             workspace: The command's resolved workspace.
             context: The grants of the command's executable.
+            options: Optional per-command execution settings.
 
         Returns:
             The environment and its fresh state directory.
@@ -813,6 +826,8 @@ class ToolRunner:
             source_date_epoch=self.source_date_epoch,
             texmf_var=texmf_var,
             readonly_tex_cache=readonly_cache,
+            provide_isolated_home=options.provide_isolated_home,
+            extra_env=options.extra_env,
         )
         if kept is not None and texmf_var is not None and workspace not in self._used_tex_caches:
             if kept.init is not None:
@@ -841,11 +856,16 @@ class ToolRunner:
                     invocation.sandboxed_command,
                     max_file_bytes=self.limits.max_file_bytes,
                     timeout_seconds=self.limits.timeout_seconds,
+                    open_files=invocation.open_files,
                 ),
                 stop=_kill_launched_group,
                 cwd=invocation.cwd,
                 env=invocation.environment,
-                stdin=asyncio.subprocess.DEVNULL,
+                stdin=(
+                    asyncio.subprocess.PIPE
+                    if invocation.stdin_bytes is not None
+                    else asyncio.subprocess.DEVNULL
+                ),
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 start_new_session=True,
@@ -859,12 +879,16 @@ class ToolRunner:
             memory_mb=invocation.memory_mb,
             reserved_memory_mb=invocation.reserved_memory_mb,
         )
-        output = _BoundedOutput(self.limits.max_output_bytes, process.pid)
+        output = BoundedOutput(self.limits.max_output_bytes, process.pid)
         assert process.stdout is not None and process.stderr is not None
-        readers = (
+        io_tasks: list[asyncio.Task[None]] = [
             asyncio.create_task(output.collect(process.stdout, output.stdout)),
             asyncio.create_task(output.collect(process.stderr, output.stderr)),
-        )
+        ]
+        if invocation.stdin_bytes is not None:
+            assert process.stdin is not None
+            io_tasks.append(asyncio.create_task(write_stdin(process.stdin, invocation.stdin_bytes)))
+        readers = tuple(io_tasks)
         completion = asyncio.create_task(process.wait())
         watcher = (
             None

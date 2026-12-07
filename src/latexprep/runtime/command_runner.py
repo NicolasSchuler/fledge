@@ -279,6 +279,32 @@ class CommandResult:
         return None
 
 
+@dataclass(frozen=True, slots=True)
+class RunOptions:
+    """Optional per-command execution controls for sandboxed tools.
+
+    Attributes:
+        stdin_text: UTF-8 text piped to the command's standard input before closing EOF,
+            or ``None`` for ``/dev/null``.
+        extra_env: Allowlisted ``(name, value)`` environment overrides layered onto the
+            clean per-invocation environment.
+        provide_isolated_home: When ``True``, point ``HOME`` to a fresh empty directory
+            inside the command's ephemeral state directory (required by tools such as
+            ``harper-cli`` and ``proselint`` that panic when ``HOME`` is unset). Never
+            exposes the host user's home directory.
+        open_files: Optional open-descriptor ulimit override (bounded by ``tool_launch``);
+            ``None`` uses the default limit.
+        jvm_mode: When ``True``, grant the minimal macOS Seatbelt mach-lookup permission
+            required for OpenJDK startup (``com.apple.system.opendirectoryd.libinfo``).
+    """
+
+    stdin_text: str | None = None
+    extra_env: tuple[tuple[str, str], ...] = ()
+    provide_isolated_home: bool = False
+    open_files: int | None = None
+    jvm_mode: bool = False
+
+
 class CommandRunner(Protocol):
     """What tool adapters need from a runner: limits, admission, frozen inputs and commands.
 
@@ -329,6 +355,7 @@ class CommandRunner(Protocol):
         *,
         readonly_inputs: tuple[Path, ...] = (),
         memory_mb: int | None = None,
+        options: RunOptions | None = None,
     ) -> CommandResult:
         """Run one command under the runner's limits.
 
@@ -339,6 +366,8 @@ class CommandRunner(Protocol):
             readonly_inputs: Frozen copies (see :meth:`freeze_input`) the command may read.
             memory_mb: A memory limit for this command, in MiB; ``None`` keeps the runner's
                 limit.
+            options: Optional per-command execution settings (stdin, allowlisted env,
+                isolated home, descriptor limit, JVM sandbox grant).
 
         Returns:
             What the command printed and how it ended.
