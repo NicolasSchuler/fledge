@@ -16,8 +16,8 @@ Common options:
                                   checks.ignore from configuration.
   --suggest                       Also run optional style, bibliography and build-log suggestions
                                   (never changes the exit code).
-  --online / --offline            Allow configured DOI/URL checks to send public queries; offline by
-                                  default.
+  --online / --offline            Allow configured online checks (DOI/URL queries, or opt-in
+                                  LanguageTool prose); offline by default.
   --config PATH                   Use this TOML settings file instead of discovering project
                                   configuration.
   --json                          Print the report as JSON (the same as --output-format json).

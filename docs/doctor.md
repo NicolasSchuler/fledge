@@ -19,11 +19,12 @@ applies. With INPUT, normal nearby configuration discovery applies.
 `--isolated` disables discovery. It cannot be combined with `--config`.
 
 A project selects settings, not source files to test. When several documents
-select different engines, each distinct engine is exercised. `--engine` changes
-the default engine; a document's explicit engine still takes precedence. The
-doctor does not read the main file, so a `% !TEX program` comment there does not
-choose its engine: with the default `engine = "auto"` it tests pdfLaTeX, and
-`fledge doctor --engine xelatex` tests the engine such a comment names.
+select different engines, each distinct engine is exercised. `--engine` overrides
+the configured engine(s) for the diagnostic run so only the chosen engine is
+tested. The doctor does not read the main file, so a `% !TEX program` comment
+there does not choose its engine: with the default `engine = "auto"` it tests
+pdfLaTeX, and `fledge doctor --engine xelatex` tests the engine such a comment
+names.
 Configured acceptance constraints, such as page limits and required metadata,
 are not applied to the built-in document.
 
@@ -44,13 +45,20 @@ where Biber first needs a prepared copy (see
 [Biber on macOS](workflow-reference.md#biber-on-macos)). If formatting is
 enabled, the built-in source is formatted through `tex-fmt`.
 
-Only enabled additional measurements and optional linters cause advisory probes
-of their tools, such as `qpdf`, MuPDF, `pdftohtml` or `chktex` (when `CHK001` is
-selected). These probes establish installation and version availability only.
-They do not exercise those measurements or prove support for the manuscript's
-PDF structures. Missing optional tools produce advisories; missing required
-tools fail the diagnostic with exit code 4. Either finding names the package
-that provides the tool and how to install it.
+Only enabled additional measurements, source transforms and optional linters cause advisory
+probes of their tools, specifically `qpdf`, MuPDF (`mutool`), `pdftohtml`, Ghostscript
+(`gs`), `verapdf`, `tex-fmt`, `chktex` (when `CHK001` is selected), `biber` (when
+`validate_biber_datamodel` is enabled), `texcount` (when manuscript word limits are set),
+ImageMagick (`magick`, when raster transforms are enabled), `inkscape` (when
+`convert_svg_to_pdf` is enabled), and any configured prose/readability tools (`typos`, `vale`,
+`harper-cli`, `hunspell`, `proselint`, `diction`, `style` and `languagetool`). For JVM-backed
+tools (`verapdf`, `languagetool`), `doctor` resolves the real OpenJDK runtime directly without
+relying on macOS's `/usr/bin/java` stub. These probes establish installation and version
+availability only. They do not exercise
+those measurements or prove support for the manuscript's PDF structures.
+Missing optional tools produce advisories in `doctor`; missing required tools
+fail the diagnostic with exit code 4. Either finding names the package that
+provides the tool and how to install it.
 
 The JSON report distinguishes a tool found on `PATH`, a version verified under
 isolation, and a tool exercised by the built-in fixture. A present executable

@@ -32,6 +32,7 @@ repeating `--preset` (for example `--preset camera-ready --preset arxiv`).
 | Floats | A caption on every figure and table (`MAN011`) and labels after their captions (`MAN013`, covering figures, tables and algorithms) block; a missing label (`MAN012`), an unreferenced float (`MAN014`) and review line numbers (`MAN017`) are reported as warnings through `[checks] advisory` |
 | Leftovers & portability | `draft`/`anonymous` class options (`TEX102`), `showframe`/`draftwatermark` (`TEX103`), fixed output drivers (`MAN018`), local `.cls`/`.sty` shadows (`BLD104`), template boilerplate (`MAN020`), revision-colored prose (`MAN021`), private notes in comments (`PRV005`) and dead regions (`PRV008`), credential-shaped text (`PRV004`), shell escape (`PRV006`), unused files (`PKG106`), empty sections (`MAN006`), hard-coded references (`MAN007`) and layout manipulation (`MAN002`) |
 | Bibliography | DOIs for articles/proceedings (`BIB104`), title capitalization (`BIB107`), fuzzy duplicates (`BIB108`), unescaped TeX specials (`BIB114`), author list syntax (`BIB115`), ISBN/ISSN checksums (`BIB116`), field hygiene (`BIB117`) and classic BibTeX ordering (`BIB118`) |
+| Prose & readability | Non-blocking offline prose linting via `typos`, `harper-cli`, `vale` (`write-good`, `Google` tuned for academic LaTeX), `hunspell`, `proselint`, and `diction` (`STY402`), GNU `style` readability and long-sentence alerts (`STY403`, threshold 45 words), plus opt-in LanguageTool Plus (`NET010`, inactive until `--online` is passed; when copied via `fledge init`, pass `--config fledge.toml --online` to confirm prose upload). Missing optional prose tools warn under `missing_optional_tools = "warn"` |
 
 The first run often stops at `PDF206`, because LaTeX writes no PDF Title by
 default. Set one with hyperref in the preamble:
@@ -59,9 +60,14 @@ publishers. Fill in those the instructions state:
   `max_ink_coverage_pct` / `report_color_pages` (`PDF227`, `PDF228`),
   `forbid_rich_black_text` / `forbid_white_overprint` (`PDF229`, `PDF230`) and
   `check_stranded_headings` (`PDF231`);
-- `validate_biber_datamodel` (`BIB119`), `check_prose_typos` (`STY402`),
-  `expected_texlive_year` (`BLD105`), `required_color_space` for figures
-  (`PDF313`) and `max_archive_bytes` (`PKG105`).
+- `validate_biber_datamodel` (`BIB119`), `chktex_*` overrides (`CHK001`),
+  `[prose_checks]` vocabulary (`accept_words`, `accept_wordlists`, `reject_words`,
+  `language`, `vale_styles_path`, `hunspell_dictionary_paths`) and optional local
+  LanguageTool server (`languagetool_server_url`), `expected_texlive_year`
+  (`BLD105`), `required_color_space` for figures (`PDF313`), `[source_transforms]`
+  figure preparation (`optimize_pdf_figures`, `optimize_raster_figures`,
+  `convert_svg_to_pdf`, `externalize_tikz`, `PKG203`) and `max_archive_bytes`
+  (`PKG105`).
 
 ## Portal metadata check and reviewable bibliography edits
 

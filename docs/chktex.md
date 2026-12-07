@@ -43,6 +43,12 @@ chktex's own controls work as usual:
 - `% chktex 2` at the end of a line silences warning 2 on that line, and `% chktex-file 2`
   silences it in the whole file. `% fledge: ignore CHK001` silences every chktex suggestion
   on its line, as for any other suggestion.
+- Declarative overrides in `[manuscript_checks]` inside `fledge.toml` layer cleanly
+  on top of any project `.chktexrc` without raw flags: `chktex_disable_warnings`
+  (warning numbers `1`–`49`, emitted as `-nN`), `chktex_enable_warnings` (`-wN`),
+  `chktex_check_preamble` (`true` -> `-H1`, `false` -> `-H0`, omitted preserves
+  ChkTeX/`.chktexrc`), `chktex_ignore_inline_suppressions` (`-I0`), and
+  `chktex_quote_style` (`"logical"` / `"traditional"`).
 - A `.chktexrc` beside the main file, where you would run chktex yourself, is read after
   chktex's built-in settings. For example, to switch two warnings off for the project:
 
@@ -81,7 +87,8 @@ than 1000 characters or a byte-order mark.
   `UserWarnRegex` pattern that backtracks can make chktex slow; the time limit bounds it.
 - Fledge supports the chktex of TeX Live and MacTeX and the Debian and Ubuntu package.
   Another build that keeps its configuration elsewhere cannot read it in the sandbox and is
-  reported as not completing. The lint has been run live under macOS `sandbox-exec`; the
-  Linux Bubblewrap grant has not been tested live yet.
+  reported as not completing. Live tests exercise chktex under both macOS `sandbox-exec`
+  and Linux Bubblewrap (in the weekly `live-macos` and `live-linux` CI jobs).
 - chktex's heuristics produce false positives. Keep the construct with a `% chktex`
-  comment, or switch the warning off in `.chktexrc`.
+  comment, or switch the warning off in `[manuscript_checks]` (`chktex_disable_warnings`)
+  or `.chktexrc`.

@@ -10,15 +10,15 @@ limits and the exact source syntax the scanner supports.
 | --- | --- |
 | Import | Folder or ZIP; wrapper-directory handling; traversal, link, collision and size checks; OS metadata excluded; nonportable names kept with a warning |
 | Sources | Root discovery, supported dependency paths, duplicate labels and unfinished-work diagnostics |
-| Manuscript | Configurable class/package policies, abstract/count/heading constraints, literal author metadata, ORCID, declarations, float captions/labels/references and figure-description presence |
+| Manuscript | Configurable class/package policies, abstract/count/heading/word-count (`MAN023`) constraints, literal author metadata, ORCID, declarations, float captions/labels/references, figure-description presence, plus opt-in offline prose linting (`STY402`) and readability (`STY403`) |
 | Flat layout | Deterministic mapping and explicit filename overrides; literal import/subfile contexts, selected data readers and local font paths; protected naming contracts |
 | Bibliography | Local checks plus opt-in field layout/removal, cited-only proposals, explicit key/merge mappings, guarded metadata edits and preservable key ordering |
-| Formatting and source edits | `tex-fmt` diffs/idempotence, project exclusions, protected regions and blank-line policies; opt-in comment cleanup, standalone input merging and selected BibTeX `.bbl` inlining |
+| Formatting and source edits | `tex-fmt` diffs/idempotence with allowlist-validated `tex-fmt.toml` layering, project exclusions, protected regions and blank-line policies; opt-in comment/dead-region cleanup, standalone input merging, BibTeX `.bbl` inlining, `00README.json` (`PKG202`), and copy-only figure optimization/SVG/TikZ preparation (`PKG203`) |
 | Builds | Fresh isolated copies, controlled `latexmk` with glossary, acronym and nomenclature rules, the engine from `--engine`, the `engine` setting or a `% !TEX program` comment, explicit bibliography-backend selection, shell escape disabled, host-font and log-derived checks, and recorder-observed package/date/shadow policies |
 | PDF | Page/text/region and artwork measurements, explicit heading expectations, bounded Type 3/structure checks, configured contrast samples, grayscale previews and text/render comparisons |
 | Privacy and bundle | Configured identity scans, bounded figure-metadata scans, home-folder paths and included-PDF information in the built PDF, an opt-in line that keeps included-PDF information out, guarded source metadata edits and final-PDF rechecks; filename/type/deliverable/size/template policies |
 | Suggestions | Opt-in style advice (`STY`), bibliography suggestions, build-log notes and the chktex lint, reported apart from the outcome and silenced with `% fledge: ignore CODE` |
-| Online references | Separately enabled DOI, Crossref metadata/candidate/notice and public-link checks with request limits; no automatic corrections |
+| Online references | Separately enabled DOI, Crossref/DataCite/OpenAlex/DBLP metadata/candidate/notice, public-link, and opt-in LanguageTool Plus/server prose (`NET010`) checks with request limits; no automatic corrections |
 | Packaging | Build-traced and literal dependencies plus extra files listed in `[package] include`; generated index, glossary and (when the venue needs it) bibliography files; independent document selections; deterministic ZIP, fresh extraction and rebuild for each; all selected packages must verify before release |
 | Interface | CLI and standalone PDF inspection; terminal/compact/JSON/HTML/CI reports, scoped review decisions, unverified diagnostic exports and a rule catalogue |
 | Concurrency | Shared CPU/memory/build/render admission; overlapping PDF branches and inventories; bounded page-rendering and formatting workers; serial mode |
@@ -74,7 +74,8 @@ and the built-in defaults. See [configuration](configuration.md) for discovery.
 | `bibliography_checks` | Citation scope, explicit entry-type fields/DOI expectations and optional bibliography heuristics |
 | `build_checks` | Overflow tolerance in TeX points; recorder-observed `.sty`/`.cls` allow/deny/required policies, minimum dates and local-shadow hints |
 | `manuscript_checks` | Literal package declarations, abstract/heading/metadata/declaration policies and source float structure |
-| `pdf_checks` | Explicit page ranges/regions, text geometry, metadata, object policies and drawing measurements |
+| `pdf_checks` | Explicit page ranges/regions, text geometry, metadata, object policies, veraPDF conformance, ink coverage and drawing measurements |
+| `prose_checks` | Opt-in offline prose linters (`STY402`), shared wordlists, language/dialect and tool-specific rule tuning, and GNU `style` readability (`STY403`) |
 | `package` | Extra project files to ship although the build never reads them (`include`); a packaging choice, not a check |
 | `submission_checks` | Identity terms (whole-word matching by default; `identity_term_matching = "substring"` matches inside words), optional privacy scans, basename/extension policies, deliverables, archive size and local template references |
 | `online_checks` | Network permission, individual remote-check switches, contact address and request/response/concurrency limits; see [online evidence](configuration.md#select-online-evidence-deliberately) |

@@ -83,13 +83,51 @@ check_revision_colors = true # MAN021: leftover rebuttal \textcolor/\color highl
 # MAN023: manuscript word limits via optional TeXcount.
 # manuscript_min_words = 0
 # manuscript_max_words = 0
+# word_count_include_mode = "merge" # "separate" or "merge"
 # MAN024: generic figure/table/float count caps.
 # max_figures = 0
 # max_tables = 0
 # max_floats = 0
-# STY402: optional prose typo/grammar linting via typos, vale, or harper-cli.
-# check_prose_typos = true
-# prose_linter = "typos"
+# CHK001: declarative ChkTeX overrides (apply when --select CHK001 / --suggest is used).
+# chktex_disable_warnings = []
+# chktex_enable_warnings = []
+# chktex_check_preamble = false
+# chktex_quote_style = "logical" # "logical" or "traditional"
+
+[prose_checks]
+# STY402: non-blocking offline prose checks across all installed linters (missing tools warn).
+# Add domain terms or author names to accept_words / accept_wordlists as needed, or trim this
+# list if any linter proves too noisy for your paper.
+linters = ["typos", "harper-cli", "vale", "hunspell", "proselint", "diction"]
+language = "en-US"
+# Vale automatically loads synced styles found in ~/.local/share/vale/styles (or set
+# vale_styles_path explicitly); missing styles fall back cleanly to built-in Vale.
+vale_styles = ["Vale", "write-good", "Google"]
+# Turn off product-doc / E-Prime / LaTeX-hostile Vale rules that spam academic papers.
+vale_rule_levels = { "write-good.E-Prime" = "NO", "Google.Contractions" = "NO", "Google.We" = "NO", "Google.FirstPerson" = "NO", "Google.Latin" = "NO", "Google.Spacing" = "NO", "Google.Will" = "NO", "Google.Passive" = "NO", "Google.Quotes" = "NO", "Google.Headings" = "NO", "Google.Acronyms" = "NO", "Google.Semicolons" = "NO", "Google.Parens" = "NO" }
+# Avoid duplicating GNU style's long-sentence alert and LaTeX-vs-Unicode typography noise.
+harper_ignore_rules = ["LongSentences"]
+proselint_disabled_checks = ["typography"]
+# LanguageTool Plus (NET010): stricter camera-ready register without LaTeX quote/space noise.
+languagetool_level = "picky"
+languagetool_disabled_rules = ["EN_QUOTES", "EN_UNPAIRED_QUOTES", "WHITESPACE_RULE"]
+# Set your native language (e.g. "de") in a personal config to enable false-friends checks.
+# languagetool_mother_tongue = ""
+# accept_words = ["ablation", "LaTeX"]
+# accept_wordlists = ["words.txt"]
+# reject_words = []
+# vale_styles_path = "~/.local/share/vale/styles"
+# STY403: non-blocking GNU style readability metrics and long-sentence alerts.
+check_readability = true
+style_max_sentence_words = 45
+
+[online_checks]
+# NET010: LanguageTool Plus API (stays offline until --online is passed; requires
+# FLEDGE_LANGUAGETOOL_USERNAME & FLEDGE_LANGUAGETOOL_API_KEY env vars).
+# Note: if copied into a project via `fledge init`, offline commands work as-is, and
+# `--online` requires `--config fledge.toml` to explicitly confirm prose upload.
+online_languagetool = true
+# languagetool_server_url = "http://127.0.0.1:8081/v2/check"
 
 [submission_checks]
 scan_private_comments = true # PRV005: TODO and private notes inside TeX comments.
@@ -109,8 +147,10 @@ check_author_syntax = true # BIB115: literal "et al.", ;/& separators, unbraced 
 check_identifiers = true # BIB116: ISBN-10, ISBN-13, and ISSN check-digit validation.
 check_field_hygiene = true # BIB117: placeholder years, quoted months, single-hyphen pages, manager bloat.
 check_bibtex_ordering = true # BIB118: classic BibTeX crossref/@string order (skipped for biblatex).
-# BIB119: Biber --validate-datamodel check on selected .bib files.
+# BIB119: Biber --validate-datamodel check on selected .bib files (with --noconf).
 # validate_biber_datamodel = true
+# biber_extra_entry_types = []
+# biber_extra_fields = []
 # BIB120: maximum cited/included reference count.
 # max_references = 0
 
@@ -129,11 +169,15 @@ check_link_destinations = true # PDF221: broken internal link destinations and l
 forbid_link_borders = true # PDF222: visible default hyperref border boxes (advisory).
 check_pdf_structure_integrity = true # PDF223: qpdf --check structural verification.
 detect_invisible_text = true # PDF226: hidden/invisible/micro-font text candidates (advisory).
-# PDF406: ISO PDF/UA or PDF/A conformance via optional veraPDF ("ua2", "ua1", "2b", "4", etc.).
+# PDF406: ISO PDF/UA or PDF/A conformance via optional veraPDF ("ua2", "ua1", "wt1r", "2b", "4", ...).
 # verapdf_profile = "ua2"
+# verapdf_memory_mb = 512
 # PDF227/PDF228: CMYK ink coverage limit and color page inventory via optional Ghostscript.
 # max_ink_coverage_pct = 300.0
 # report_color_pages = true
+# ink_coverage_dpi = 75
+# ink_coverage_box = "crop" # "crop", "media", or "trim"
+# ink_coverage_icc_profile = ""
 # PDF229/PDF230: CMYK rich-black text and ExtGState overprint hazards.
 # forbid_rich_black_text = true
 # forbid_white_overprint = true
@@ -155,6 +199,15 @@ check_local_package_shadows = true
 [rendered_pdf_artwork]
 # The whole final PDF, including text and rules.
 # required_color_space = ""
+
+# [source_transforms]
+# Copy-only figure hygiene during `prepare` (PKG203; original files remain untouched):
+# optimize_pdf_figures = true
+# pdf_figure_strip_metadata = true
+# pdf_figure_object_streams = "disable" # use for strict PDF 1.4 / PDF/A-1b venues
+# optimize_raster_figures = true
+# raster_strip_metadata = true # strips EXIF/XMP/comment/PNG text while keeping ICC profiles
+# convert_svg_to_pdf = true
 
 # ---------------------------------------------------------------------------
 # Venue-specific additions

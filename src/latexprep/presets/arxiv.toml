@@ -69,6 +69,12 @@ forbid_output_drivers = true
 # blocks and formatter directives are kept; the original is never changed.
 # Use "retain" to keep every comment or "all" to remove every removable comment.
 comment_policy = "private"
+# prepare only (PKG202): write a deterministic 00README.json v2 declaring main & engine.
+# emit_arxiv_readme = true
+# prepare only (PKG203): convert SVGs (arXiv does not convert them) and shrink large figures.
+# convert_svg_to_pdf = true
+# optimize_pdf_figures = true
+# optimize_raster_figures = true
 
 [build_checks]
 # BLD105: TeX Live year arXiv compiles with; warns if your local release differs.

@@ -22,8 +22,8 @@ Common options:
   --reference-pdf PATH            PDF that the build must match page by page, for example the
                                   version you already submitted.
   --max-pages PAGES               Total page limit, including references.  [x>=1]
-  --online / --offline            Allow configured DOI/URL checks to send public queries; offline by
-                                  default.
+  --online / --offline            Allow configured online checks (DOI/URL queries, or opt-in
+                                  LanguageTool prose); offline by default.
   --emit-bib-edits TOML           Write reviewable [[bibliography_transform.field_edits]] proposals
                                   from online findings to a TOML file without modifying any .bib
                                   file.

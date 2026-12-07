@@ -24,14 +24,21 @@ direct. No Fledge result guarantees that a venue will accept a submission.
 - **No unsandboxed fallback exists.** If the sandbox cannot start, for example
   inside another sandbox or under a restrictive host policy, builds cannot run
   and the run ends with exit code 4.
-- **Optional `qpdf`, MuPDF, Ghostscript, TeXcount and Biber checks** are covered
-  by both recorded-output unit tests and live sandbox integration tests on macOS
-  and Linux (`tests/live/test_integration_pdf_tools.py`). Optional tools that are
-  not installed on a host (such as `verapdf` or `vale`) remain mock-tested and
-  behave according to `missing_optional_tools` (`fail`, `warn`, or `skip`).
-- **The chktex lint (`CHK001`) is only lightly tested on Linux.** It has run live
-  under the macOS sandbox; its Bubblewrap configuration on Linux has not yet been
-  confirmed in a live run. See [lint with chktex](chktex.md).
+- **Optional external tools** (`qpdf`, MuPDF, Ghostscript, TeXcount, Biber,
+  ImageMagick, Inkscape, `verapdf`, and prose tools `typos`, `harper-cli`, `vale`,
+  `hunspell`, `proselint`, `diction`, `style`, `languagetool`) are covered by
+  recorded-output unit tests and, for the installed core PDF/TeX tools, live
+  sandbox integration tests on macOS and Linux
+  (`tests/live/test_integration_pdf_tools.py`). Optional tools must live under
+  trusted system/Homebrew prefixes (not `$HOME` virtualenvs), JVM-backed tools
+  (`verapdf`, `languagetool`) require an OpenJDK installation, and any missing
+  optional tool behaves according to `missing_optional_tools` (`fail`, `warn`, or
+  `skip`).
+- **The chktex lint (`CHK001`)** is exercised live under both macOS `sandbox-exec`
+  and Linux Bubblewrap in the weekly `live-macos` and `live-linux` CI jobs (on
+  Ubuntu 24.04 with both Ubuntu packages and current TeX Live). Other Linux
+  distributions and custom `chktexrc` locations are not tested. See
+  [lint with chktex](chktex.md).
 - **Builds never generate bitmap fonts.** The build environment disables
   `mktexpk`, so a font that exists only as METAFONT source, for example
   T1-encoded Computer Modern without the `cm-super` package, ends the build
@@ -114,10 +121,12 @@ These questions need a person, even when a related check passes:
 - Figure metadata (PNG, JPEG, TIFF, WebP, SVG, EPS, EXIF GPS/thumbnails and
   included PDFs) is reported by default and never removed from originals. During
   `prepare`, opt-in `metadata_privacy.strip_image_metadata` (`PRV106`) performs
-  lossless metadata stripping on copied PNG/JPEG assets, and
+  lossless metadata stripping on copied PNG/JPEG assets, opt-in `PKG203`
+  transforms (`pdf_figure_strip_metadata`, `raster_strip_metadata`) strip
+  metadata on staged PDF and raster copies, and
   `suppress_included_pdf_information` (`TEX204`) keeps included PDF
-  information dictionaries out of the built PDF (re-export PDF figures carrying
-  page-level XMP or `PieceInfo` data).
+  information dictionaries out of the built PDF (re-export any PDF figure whose
+  page-level XMP or `PieceInfo` data cannot be stripped in staging).
 - HTML captures at most eight affected page pairs and 12 MiB of PNG data.
   Visual previews explain recorded differences, not every page or PDF object.
 - Submission-text export supports literal declarations and common formatting.

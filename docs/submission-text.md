@@ -11,6 +11,7 @@ with `--main main.tex`, or use `main` in the discovered project settings.
 fledge submission-text paper --field title
 fledge submission-text paper --field abstract
 fledge submission-text paper --field keywords
+fledge submission-text paper --compare-metadata portal.json
 fledge submission-text paper --json
 ```
 
@@ -22,6 +23,12 @@ exit with code 3 when any field is unresolved. Input/configuration failures use
 code 4; with `--json` they print an object with `schema_version` and `error` (the
 message) to stdout as well as the message to stderr. Missing optional fields do not
 make a preview fail.
+
+`--compare-metadata FILE` cross-checks extracted title, abstract, keywords and
+literal authors against a JSON file exported from a submission portal (such as
+`{"title": "...", "abstract": "...", "keywords": [...], "authors": [...]}`). It
+cannot be combined with `--field`; any mismatch prints details (or populates
+`metadata_comparison` with `--json`) and exits with code 3.
 
 ## Projects with several documents
 

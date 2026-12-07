@@ -47,6 +47,7 @@ agents
 :caption: Reference
 
 checks
+settings-reference
 workflow
 workflow-reference
 limitations

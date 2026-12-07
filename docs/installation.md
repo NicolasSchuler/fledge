@@ -152,18 +152,68 @@ route has not been tested live.
 
 ## Tools
 
-| Operation | Tools |
+| Operation | Core tools |
 | --- | --- |
 | `inspect`, `bib check` | Python package only; with TeX installed, `kpsewhich` also confirms files that the TeX installation supplies |
 | `submission-text`, `init`, `rules`, `rule` | Python package only |
 | `check`, `prepare`, `doctor` | `latexmk`, the selected TeX engine and packages, the bibliography backend (BibTeX or [Biber](workflow-reference.md#biber-on-macos)), plus Poppler |
-| PDF analysis and comparison | `pdfinfo`, `pdftotext`, `pdftoppm`, `pdffonts`, `pdfdetach`, `pdfimages`; `pdftohtml` for text geometry |
-| Formatting and optional PDF checks | `tex-fmt`; `qpdf` and MuPDF's `mutool` |
-| Lint suggestions (`CHK001`) | `chktex`; see [lint with chktex](chktex.md) |
+| PDF analysis and comparison | `pdfinfo`, `pdftotext`, `pdftoppm`, `pdffonts`, `pdfdetach`, `pdfimages` |
 
-A tool is needed only for the checks that use it. When a configured check's tool
-is missing, that check is reported as incomplete rather than passed. Fledge never
-installs tools during a run.
+### Optional tools
+
+An optional tool is needed only for the checks or transforms that use it. When a
+configured check's optional tool is missing, `missing_optional_tools` (`fail`,
+`warn` or `skip`; see [missing optional tools](configuration.md#missing-optional-tools))
+controls how the gap is reported — a missing tool never counts as a pass. Fledge
+never installs tools during a run.
+
+% Begin generated optional-tools: run scripts/generate_check_docs.py; do not edit by hand.
+
+| Tool | Checks / transforms | Probed by `doctor` | Purpose |
+| --- | --- | --- | --- |
+| `biber` | `BIB119` | Yes | Biblatex `.bib` datamodel validation (`biber --tool --validate-datamodel`) and Biber builds |
+| `chktex` | `CHK001` | Yes | LaTeX style linting reported as suggestions; see [lint with chktex](chktex.md) |
+| `diction` | `STY402` | Yes | Opt-in wordiness and cliche checking (`prose_checks.linters = ["diction"]`) |
+| `gs` | `PDF227`, `PDF228` | Yes | Ghostscript per-page CMYK total ink coverage and color-page inventory |
+| `harper-cli` | `STY402` | Yes | Opt-in offline prose grammar and typo linting (`prose_checks.linters = ["harper-cli"]`) |
+| `hunspell` | `STY402` | Yes | Opt-in dictionary-backed spell-checking (`prose_checks.linters = ["hunspell"]`) |
+| `inkscape` | `PKG203` | Yes | Opt-in copy-only SVG-to-PDF conversion during `prepare` |
+| `languagetool` | `STY402` | Yes | Optional offline LanguageTool CLI (`prose_checks.linters = ["languagetool"]`; see also `NET010` for LanguageTool Plus / server HTTP API) |
+| `magick` | `PKG203` | Yes | ImageMagick raster figure optimization/downscaling during `prepare` |
+| `mutool` | `PDF213`–`PDF216`, `PDF226`, `PDF229`, `PDF301`, `PDF304`–`PDF307`, `PDF309`, `PDF310`, `PDF313` | Yes | MuPDF paint and drawing traces (stroke width, color space, contrast, clipping, rich black, invisible text) |
+| `pdftohtml` | `PDF202`–`PDF204`, `PDF231` | Yes | Poppler text geometry (rendered text size, printable text bounds, text overlap, stranded headings) |
+| `proselint` | `STY402` | Yes | Opt-in editorial prose linting (`prose_checks.linters = ["proselint"]`) |
+| `qpdf` | `PDF209`–`PDF211`, `PDF217`–`PDF224`, `PDF230`, `PDF308`, `PDF402`–`PDF405`, `PKG203` | Yes | PDF object, annotation, action, bookmark, transparency, link, structure-tree, integrity and figure optimization checks |
+| `style` | `STY403` | Yes | Opt-in GNU `style` readability metrics and sentence alerts (`prose_checks.check_readability`) |
+| `tex-fmt` | `FMT001`–`FMT004`, `FMT101`–`FMT103` | Yes | Read-only LaTeX formatting checks (`fledge fmt`) and opt-in formatting during `prepare` |
+| `texcount` | `MAN023` | Yes | Opt-in manuscript word-count bounds (`manuscript_min_words` / `manuscript_max_words`) |
+| `typos` | `STY402` | Yes | Opt-in prose typo linting (`prose_checks.linters = ["typos"]`) |
+| `vale` | `STY402` | Yes | Opt-in offline Vale style-pack and vocabulary linting (`prose_checks.linters = ["vale"]`) |
+| `verapdf` | `PDF406` | Yes | Opt-in ISO PDF/UA and PDF/A conformance validation (`pdf_checks.verapdf_profile`) |
+
+% End generated optional-tools.
+
+#### Notes on optional prose, figure and JVM tools
+
+- **System prefix requirement:** Optional tools must be installed under a system
+  or Homebrew prefix (for example `/opt/homebrew`, `/usr/local`, `/usr`, or
+  `/Applications`), not in a `$HOME` virtualenv (`~/.local/bin`, `pipx`, or
+  `~/.venv`), because the sandbox never grants execution from `$HOME`. Install
+  `proselint` via Homebrew (`brew install proselint`) or your OS package manager.
+- **Hunspell dictionaries:** On macOS, Homebrew `hunspell` ships without
+  dictionaries; place `en_US.{dic,aff}` (and `en_GB.{dic,aff}` if needed) in
+  `~/Library/Spelling` or `/Library/Spelling` (Fledge stages matching pairs from
+  `~/Library/Spelling`, `~/.local/share/hunspell`, or `prose_checks.hunspell_dictionary_paths`).
+- **Vale styles:** Fledge runs Vale offline (`--no-global`, never `vale sync`) and
+  stages pure-YAML styles (such as `write-good` and `Google`) from a project
+  `.vale.ini`, `prose_checks.vale_styles_path`, or `~/.local/share/vale/styles`.
+  Styles that use Tengo `script:` rules are refused.
+- **Java-based tools (`verapdf`, `languagetool`):** Install an OpenJDK package
+  (for example `brew install openjdk` on macOS or `openjdk-21-jre-headless` on
+  Debian/Ubuntu). Fledge launches the JVM directly without relying on macOS's
+  `/usr/bin/java` stub. For the online LanguageTool Plus API (`NET010`), export
+  `FLEDGE_LANGUAGETOOL_USERNAME` and `FLEDGE_LANGUAGETOOL_API_KEY` in your shell
+  environment (never in `fledge.toml`).
 
 ## Migrating from latex-prep
 

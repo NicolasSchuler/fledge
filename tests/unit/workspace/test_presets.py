@@ -100,6 +100,18 @@ class PresetContentTests(unittest.TestCase):
         self.assertTrue(final.pdf_checks.forbid_link_borders)
         self.assertTrue(final.pdf_checks.check_pdf_structure_integrity)
         self.assertTrue(final.pdf_checks.detect_invisible_text)
+        self.assertEqual(
+            final.prose_checks.linters,
+            ("typos", "harper-cli", "vale", "hunspell", "proselint", "diction"),
+        )
+        self.assertIn(("write-good.E-Prime", "NO"), final.prose_checks.vale_rule_levels)
+        self.assertEqual(final.prose_checks.proselint_disabled_checks, ("typography",))
+        self.assertEqual(final.prose_checks.harper_ignore_rules, ("LongSentences",))
+        self.assertEqual(final.prose_checks.languagetool_level, "picky")
+        self.assertTrue(final.prose_checks.check_readability)
+        self.assertEqual(final.prose_checks.style_max_sentence_words, 45)
+        self.assertTrue(final.online_checks.online_languagetool)
+        self.assertFalse(final.online_checks.online)
         self.assertIsNone(final.included_figure_artwork.required_color_space)
         self.assertIsNone(final.rendered_pdf_artwork.required_color_space)
         self.assertIsNone(final.build_checks.expected_texlive_year)

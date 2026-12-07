@@ -32,6 +32,7 @@ forbid_attachments = true # PDF109: embedded files can carry names and source.
 scan_identity_hints = true # PRV003: acknowledgements and self-identifying phrases.
 scan_private_comments = true # PRV005: TODO and private notes inside TeX comments.
 scan_secrets = true # PRV004: credential-shaped tokens and private-key headers.
+scan_dead_regions = true # PRV008: private notes or secrets hidden in \begin{comment}/\iffalse.
 report_unused_assets = true # PKG106: leftover files that may also identify you.
 # PRV001 (source) and PRV002 (PDF text and metadata): list every author name,
 # institution, email domain, grant number and repository or project URL that
@@ -77,6 +78,12 @@ suppress_included_pdf_information = true
 # XXX, "private", "internal", "confidential" or "note to self" from the separate
 # copy, if reviewers receive the source as well as the PDF.
 # comment_policy = "private"
+# prepare only (PKG203): strip identifying metadata from copied PDF/PNG/JPEG figures
+# while preserving ICC color profiles (uses optional qpdf / ImageMagick).
+# optimize_pdf_figures = true
+# pdf_figure_strip_metadata = true
+# optimize_raster_figures = true
+# raster_strip_metadata = true
 
 # ---------------------------------------------------------------------------
 # Venue-specific additions

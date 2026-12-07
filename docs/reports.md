@@ -38,7 +38,7 @@ Artifacts
   pdf: /private/tmp/submission/manuscript.pdf
   report: /private/tmp/submission/report.json
 
-Not checked (needs your settings): anonymity, page limit, ZIP size limit, forbidden packages, strict font embedding, image resolution, 95 other opt-in checks. Set them in fledge.toml (start with fledge init --preset anonymous-review|arxiv|camera-ready); see https://nicolasschuler.github.io/fledge/configuration.html
+Not checked (needs your settings): anonymity, page limit, ZIP size limit, forbidden packages, strict font embedding, image resolution, 134 other opt-in checks. Set them in fledge.toml (start with fledge init --preset anonymous-review|arxiv|camera-ready); see https://nicolasschuler.github.io/fledge/configuration.html
 
 Explain a check: fledge rule TEX001
 
@@ -313,7 +313,9 @@ settings), `opt-in` (once configured), `suggestion` (only when selected) or
 `always` (a guard that ignoring its code does not switch off). `enabled_by` lists
 what switches on an opt-in check or a suggestion, such as `"max_pages"`,
 `"required_fields in [bibliography_checks]"` or `"--select ALL --select STY101"`,
-and is empty for the others.
+and is empty for the others. `commands` lists the CLI commands that can run the
+check (such as `["inspect", "check", "prepare"]`), and `optional_tools` lists any
+optional external tools it invokes (such as `["qpdf"]`).
 
 Version 3 added the outcome `internal_error` (exit 70) and the severity
 `suggestion`, and moved runs that Fledge could not check, such as a missing tool,
@@ -375,19 +377,25 @@ decision to you. Suggestions never change the outcome or the exit code. Every
 format shows them in a section of their own, after the findings, and counts them
 separately; in JSON their `severity` is `suggestion`.
 
-| Suggestions | What they cover | Needs |
-| --- | --- | --- |
-| `STY1` | Obsolete packages, driver options and commands (`times`, `subfigure`, `\bf`, `$$`, `eqnarray`), `[h]`-only floats and `center` inside floats | Sources only |
-| `STY2` | Unused labels, names printed twice (`Figure~\cref`) and `\ref` to an equation | Sources only |
-| `STY3` | Missing ties before references, `et al.` spacing, hyphenated number ranges, straight quotes, `...`, a space before `\footnote` and `\cite\cite` | Sources only |
-| `STY4` | Two spellings of one term, such as modelling and modeling | Sources only |
-| `STY5` | No `\DocumentMetadata` with the document language and tagging | Sources only |
-| `BIB111`–`BIB113` | A cited preprint, a URL that repeats the DOI, one venue spelled several ways | Sources only |
-| `BLD013`–`BLD015` | hyperref's PDF-string warnings, obsolete packages and commands named in the log, and BibTeX or Biber warnings | A build (`check` or `prepare`) |
-| `CHK001` | The warnings of chktex, the LaTeX lint tool; see [lint with chktex](chktex.md) | chktex installed |
+% Begin generated suggestions: run scripts/generate_check_docs.py; do not edit by hand.
+
+| Selector / codes | `--suggest` | What they cover | Needs |
+| --- | --- | --- | --- |
+| `STY1` (`STY101`–`STY104`) | Yes | Obsolete packages and output driver options; Obsolete commands and environments; Floats placed with \[h\] alone; center environments inside floats | Sources only |
+| `STY2` (`STY201`–`STY204`) | Yes | Labels that are never referenced; Reference names printed twice; Equations referenced with \\ref; Author-year citation semantics | Sources only |
+| `STY3` (`STY301`–`STY315`) | Yes | Missing tie before references and citations; Sentence spacing after 'et al.'; Number ranges with a hyphen; Straight double quotes; Ellipses typed as three periods; Space before a footnote; Consecutive citation commands; Duplicate consecutive words or citation keys; Font switch declaration used with an argument; Bare math operators and ellipses in math mode; Table typography and scaling hygiene; Float caption placement conventions; Skipped heading hierarchy levels; Long URLs without xurl or breakurl; Editorial polish (label spacing, prose breaks, footnotes, T1 encoding) | Sources only |
+| `STY401` | Yes | Terms spelled in two ways | Sources only |
+| `STY501` | Yes | Tagged PDF with a document language | Sources only |
+| `BIB111`–`BIB113` | Yes | Cited preprint; URL that repeats the DOI; Venue spelled several ways | Sources (`inspect`, `check`, `prepare`, or `bib check`) |
+| `BLD013`–`BLD015`, `BLD023` | Yes | Removed tokens in PDF strings; Obsolete or deprecated packages and commands; Bibliography tool warnings; Multiple PDFs with page group on one page | A build (`check` or `prepare`) |
+| `CHK001` | No (`--select ALL --select CHK001`) | chktex warning | `chktex` installed |
+
+% End generated suggestions.
 
 Suggestions are off by default: `ALL` in the check selection does not switch them
-on. Select a suggestion by its code, family or prefix beside `ALL` in
+on. Pass `--suggest` on `inspect`, `check`, `prepare` or `bib check` to enable
+every built-in suggestion that command can run (except `CHK001`, which requires
+`chktex`), or select a suggestion by its code, family or prefix beside `ALL` in
 `[checks] select` of the settings file, or with `--select` on the command line,
 which replaces the configured selection. For example, `--select ALL --select STY3`
 adds the typography suggestions and `--select ALL --select STY --select BIB11`

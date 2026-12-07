@@ -46,7 +46,7 @@ sources, or `submission.zip` when the venue asks for sources.
 | Phrases that identify | `PRV003` reports acknowledgements and self-citation phrasing such as "in our earlier work" next to a citation (advisory) |
 | Figure metadata | `PRV103` searches the metadata of the figures the document includes for `image_identity_terms`; `PRV104` reports home-folder paths such as `/Users/<name>/` there without any setting |
 | Included PDF figures | `PRV105` reports identity terms and home-folder paths that included PDFs leave in the built PDF; the preset's `suppress_included_pdf_information` (`TEX204`) keeps their information dictionaries and file names out of the PDF that `prepare` builds |
-| Comments and files | Private notes in comments (`PRV005`), credential-shaped text (`PRV004`) and unused files (`PKG106`), which matter when reviewers receive the source |
+| Comments and files | Private notes in comments (`PRV005`) and dead regions (`PRV008`), credential-shaped text (`PRV004`) and unused files (`PKG106`), which matter when reviewers receive the source |
 | Draft leftovers | The `draft` class option (`TEX102`), which replaces figures with boxes, and the `showframe` package (`TEX103`), which draws page frames |
 | PDF | Embedded fonts (`PDF104`) and no attachments (`PDF109`); rejecting Type 3 fonts (`PDF105`) is a commented-out line of the preset |
 | Layout | Layout manipulation such as negative spacing or shrunken margins (`MAN002`, advisory) and floats: a caption on every figure and table (`MAN011`) and labels after their captions (`MAN013`) block; a missing label (`MAN012`) and a float the text never refers to (`MAN014`) are reported as warnings, through `[checks] advisory`; the order of first references (`MAN015`) is a commented-out line of the preset |
@@ -67,8 +67,13 @@ Copy these from the venue's current call for papers:
 - `max_archive_bytes` (`PKG105`): an upload size limit;
 - `forbid_type3_fonts = true` (`PDF105`): when the venue rejects Type 3 fonts,
   which often come from bitmap fonts in figures;
-- `comment_policy = "private"` under `[source_transforms]`: when reviewers also
-  receive the source, this removes comments with private markers from the copy.
+- `comment_policy = "private"` and `strip_dead_regions = true` under
+  `[source_transforms]`: when reviewers also receive the source, this removes
+  private comments and `\begin{comment}`/`\iffalse` blocks from the copy;
+- `strip_image_metadata = true` under `[metadata_privacy]` (`PRV106`) or
+  `pdf_figure_strip_metadata = true` / `raster_strip_metadata = true` under
+  `[source_transforms]` (`PKG203`): copy-only figure metadata stripping during
+  `prepare`.
 
 ## What Fledge cannot see
 
@@ -76,8 +81,10 @@ Copy these from the venue's current call for papers:
   distinctive dataset name or a self-citation written in the third person.
 - Text inside images, such as a logo or a screenshot with a user name.
 - The XMP and application data (PieceInfo) of included PDF pages, which pdfLaTeX
-  and LuaLaTeX still copy into the PDF; the figure files themselves are never
-  rewritten. Re-export a figure whose metadata names you.
+  and LuaLaTeX still copy into the PDF unless the staged PDF figures are
+  stripped via opt-in `optimize_pdf_figures` + `pdf_figure_strip_metadata`
+  (`PKG203`); original figure files are never rewritten. Re-export any figure
+  whose embedded metadata names you.
 - Whether the paper is anonymous as a whole. That remains a human judgment; see
   [limitations](limitations.md#questions-that-need-human-judgment).
 

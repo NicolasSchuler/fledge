@@ -1,4 +1,5 @@
 # Minimal project configuration. These selectors preserve the default checks.
+# Curated starter only — see docs/settings-reference.md for every setting and bound.
 [checks]
 select = ["ALL"]
 ignore = []

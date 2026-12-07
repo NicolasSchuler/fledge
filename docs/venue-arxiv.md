@@ -53,7 +53,10 @@ placeholders. Copy them from arXiv's current instructions, not from memory:
 - `filename_allowed_characters` (`PKG102`): the characters arXiv accepts in file
   names;
 - `expected_texlive_year` under `[build_checks]` (`BLD105`): the TeX Live release
-  arXiv compiles with, so a different local release is reported.
+  arXiv compiles with, so a different local release is reported;
+- `emit_arxiv_readme = true` (`PKG202`) and opt-in copy-only figure preparation
+  (`optimize_pdf_figures`, `optimize_raster_figures`, `convert_svg_to_pdf`,
+  `externalize_tikz`, `PKG203`) under `[source_transforms]`.
 
 ## Upload a `.bbl` on purpose
 

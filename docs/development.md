@@ -496,20 +496,27 @@ records: they explain why Fledge is built as it is, were written on 6 to
 - [Bounded benchmark](parallelization-benchmark.md): recorded local synthetic
   measurements and their limits.
 
-`fledge rule CODE` lists the behavioral tests associated with each check.
+`fledge rule CODE` explains a check's scope, activation, applicable commands,
+reviewability and optional tools; `fledge rule CODE --json` also lists the
+behavioral tests associated with each check.
 
 ## Extend an implemented check
 
 Follow the current option and dispatch paths rather than treating the design
 documents as an implemented plugin API. A check usually needs its typed options in
 `core/options/`, family rule metadata in `core/rules/`, and execution dispatch to agree.
+Every option dataclass field must have a Google-style `Attributes:` docstring entry
+(enforced by `scripts/generate_check_docs.py` and `tests/architecture/test_docs.py`).
 The per-rule facts are fields of the rule itself: `mandatory` for a guard that check
 selection never removes, `reviewable` when a reviewed exception may target it,
-`not_checked_area` for an opt-in area that a run reports as not checked, and `triggers`
-(`SettingTrigger` entries) declaring which option fields activate an opt-in check.
+`not_checked_area` for an opt-in area that a run reports as not checked, `optional_tools`
+naming any optional external executables the check invokes, `tuning_settings` linking
+secondary tuning fields, and `triggers` (`SettingTrigger` entries) declaring which
+option fields activate an opt-in check or mandatory transform guard.
 {download}`workflow/check_policy.py <../src/latexprep/workflow/check_policy.py>` and
 {download}`workflow/rule_catalogue.py <../src/latexprep/workflow/rule_catalogue.py>` derive
-check-selection projection and catalogue activation directly from `Rule.triggers`.
+check-selection projection, command applicability and catalogue activation directly from
+`Rule` metadata.
 
 Add an explicit code, descriptive title, scope and fix text to the applicable
 data-only `*_rules.py` module, registered by
@@ -529,11 +536,14 @@ a test that only constructs a `Finding`. Keep evidence types and failure states
 intact when changing execution order, and check scheduling and serial/parallel
 equivalence separately from rule behavior.
 
-After changing a rule, regenerate the catalogue with
-`python scripts/generate_check_docs.py`. It derives each code's group (on by
-default, opt-in or always enforced) and its enabling settings from `Rule.triggers`
-via `workflow/rule_catalogue.py`, and shows the rule's fix text. A test fails while
-`docs/checks.md` is stale; the generated tables are never edited by hand.
+After changing a rule, setting, preset or optional tool, regenerate the derived
+documentation with `python scripts/generate_check_docs.py`. It updates the
+families, catalogue and operational-diagnostics tables in `docs/checks.md`, the
+complete `docs/settings-reference.md`, the preset summary in
+`docs/configuration.md`, the suggestions table in `docs/reports.md`, and the
+optional-tools table in `docs/installation.md`. `tests/architecture/test_docs.py`
+and `scripts/generate_check_docs.py --check` fail while any generated section is
+stale; generated blocks are never edited by hand.
 
 `latexprep` is organized into a two-dimensional subpackage hierarchy, and
 [the module map](modules.md) assigns each module to its vertical layer and horizontal slice
@@ -697,12 +707,12 @@ literal citation graph of the selected main file in
 (`build_citation_graph`). The offline preprint suggestion and the online
 published-version check ask the same preprint detector, in
 {download}`tex/bibliography_preprints.py <../src/latexprep/tex/bibliography_preprints.py>`.
-The online checks are layered, each module importing only those before it: `online_options` (settings and outcomes), `public_url`
-(which addresses may be requested), `pinned_dns` (resolution in a disposable
-child), `online_http_wire` (the HTTP/1.1 bytes, testable on a `StreamReader`),
-`online_http_session` (the client, with `resolver` and `transport` seams that
-tests replace), `crossref` (typed replies), `online_inputs`, `online_findings` (the
-wording of findings and next steps) and `online_checks` (the checks). No test needs a
+The online checks live in `checks/online/` and are layered, each module importing only those before it: `core/options/online_options.py` (settings and outcomes), `public_url.py`
+(which addresses may be requested, including loopback-only LanguageTool URLs), `pinned_dns.py` (resolution in a disposable
+child), `http_wire.py` (the HTTP/1.1 bytes, testable on a `StreamReader`),
+`http_session.py` (the client, with `resolver` and `transport` seams that
+tests replace), `crossref.py` and `providers.py` (typed Crossref, DataCite, OpenAlex and DBLP replies), `comparison.py`, `inputs.py`, `findings.py` (the
+wording of findings and next steps), `languagetool.py` (`NET010` LanguageTool Plus/server prose checks) and `checks.py` (the orchestrator). No test needs a
 network.
 PDF checkers share a few modules. {download}`checks/pdf/tools.py <../src/latexprep/checks/pdf/tools.py>`
 holds the tool session that freezes the inputs and runs each Poppler, qpdf or MuPDF

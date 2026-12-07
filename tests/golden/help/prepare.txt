@@ -34,8 +34,8 @@ Common options:
   --dry-run                       Check and plan the edits without writing a submission copy; add
                                   --diff to see them.
   --diff                          Show the diff of every planned or applied edit.
-  --online / --offline            Allow configured DOI/URL checks to send public queries; offline by
-                                  default.
+  --online / --offline            Allow configured online checks (DOI/URL queries, or opt-in
+                                  LanguageTool prose); offline by default.
   --config PATH                   Use this TOML settings file instead of discovering project
                                   configuration.
   --json                          Print the report as JSON (the same as --output-format json).

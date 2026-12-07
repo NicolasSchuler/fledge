@@ -14,6 +14,8 @@ required_metadata = ["title", "author"]
 
 `fledge init /path/to/paper` writes a commented starter file. The report's
 `execution.config_path` records which file was used (`null` means none). The
+[settings reference](settings-reference.md) lists every accepted key, type,
+default and bound; the
 {download}`example configuration <../examples/project-config.toml>` shows the
 defaults and a few alternatives. `fledge COMMAND --help` lists the common options
 first and the advanced ones after them.
@@ -25,16 +27,21 @@ for a common situation. Each one is a starting point, not a certification of
 venue compliance: values such as the page limit, ZIP size, identity terms and
 image resolution stay as placeholders for you to fill in.
 
-| Preset | Switches on |
-| --- | --- |
-| `arxiv` | No `draft` class option or `showframe` package (`TEX102`, `TEX103`); embedded fonts; private-comment, secret, shell-escape and unused-file scans; no fixed output drivers or `psfig` (`MAN018`); describes what arXiv runs: BibTeX and Biber but not makeindex or makeglossaries, so generated index and glossary files ship and a missing one warns (`TEX012`), and pdfLaTeX or XeLaTeX but not LuaLaTeX (`TEX013`); removes private comments from the prepared copy. Placeholders: ZIP size, filename characters, Type 3 fonts, `.bbl` coverage and format version, TeX Live year |
-| `anonymous-review` | No `draft` class option or `showframe` package (`TEX102`, `TEX103`); embedded fonts, no attachments; identity-hint, private-comment, secret and unused-file scans; layout-manipulation and float-structure checks; keeps the information of included PDF figures out of the prepared PDF (`TEX204`). Placeholders: page limit, identity terms, image-metadata terms, ZIP size, review line numbers, Type 3 fonts, comment removal |
-| `camera-ready` | Embedded fonts without Type 3, consistent page size, no encryption, JavaScript or attachments; a PDF Title (`PDF206`); title and author metadata, ORCID, float structure and hygiene scans; DOIs for articles and proceedings papers, protected capitals in titles and works cited twice (`BIB104`, `BIB107`, `BIB108`). Placeholders: page limit and size, document class, image resolution, declarations, PDF Author, forbidden line numbers, tagged PDF (`MAN019`), TeX Live year, figure color space |
+% Begin generated presets: run scripts/generate_check_docs.py; do not edit by hand.
+
+| Preset | Purpose | Active opt-in checks & transforms | Policy overrides & placeholders |
+| --- | --- | --- | --- |
+| `anonymous-review` | Double-blind review: identity hints, your identity terms, dead regions, figure metadata, float structure | `MAN002`, `MAN011`, `MAN012`, `MAN013`, `MAN014`, `PDF104`, `PDF109`, `PKG106`, `PRV003`, `PRV004`, `PRV005`, `PRV008`, `TEX102`, `TEX103`, `TEX204` (prepare) | advisory: `MAN012`, `MAN014`; placeholders: `max_pages`, `forbid_type3_fonts`, `identity_terms`, `identity_term_matching`, `max_archive_bytes`, `image_identity_terms`, `check_float_reference_order`, `require_line_numbers`, `comment_policy`, `optimize_pdf_figures`, `pdf_figure_strip_metadata`, `optimize_raster_figures`, `raster_strip_metadata` |
+| `arxiv` | Public source upload: .bib for arXiv's BibTeX, private comments, secrets, unused files, fonts | `MAN018`, `PDF104`, `PKG106`, `PRV004`, `PRV005`, `PRV006`, `TEX013`, `TEX102`, `TEX103`, `TEX201` (prepare) | `venue_runs_index_tools = false` (`TEX012` warns); placeholders: `forbid_type3_fonts`, `max_archive_bytes`, `filename_allowed_characters`, `check_bbl_coverage`, `biblatex_bbl_format_version`, `emit_arxiv_readme`, `convert_svg_to_pdf`, `optimize_pdf_figures`, `optimize_raster_figures`, `expected_texlive_year` |
+| `camera-ready` | Final version: strict PDF fonts and page size, metadata, bibliography, float structure, non-blocking prose checks | `BIB104`, `BIB107`, `BIB108`, `BIB114`, `BIB115`, `BIB116`, `BIB117`, `BIB118`, `BLD104`, `MAN002`, `MAN006`, `MAN007`, `MAN008`, `MAN009`, `MAN011`, `MAN012`, `MAN013`, `MAN014`, `MAN017`, `MAN018`, `MAN020`, `MAN021`, `PDF102`, `PDF104`, `PDF105`, `PDF106`, `PDF107`, `PDF108`, `PDF109`, `PDF206`, `PDF210`, `PDF211`, `PDF212`, `PDF221`, `PDF222`, `PDF223`, `PDF226`, `PKG106`, `PRV004`, `PRV005`, `PRV006`, `PRV008`, `STY402`, `STY403`, `TEX102`, `TEX103` | advisory: `MAN012`, `MAN014`, `MAN017`; `missing_optional_tools = "warn"`; placeholders: `max_pages`, `expected_page_width_pt`, `expected_page_height_pt`, `expected_document_class`, `required_class_options`, `min_image_dpi`, `require_unicode_maps`, `min_pdf_version`, `max_pdf_version`, `check_float_reference_order`, `required_declarations`, `require_document_metadata`, `required_commands`, `manuscript_min_words`, `manuscript_max_words`, `word_count_include_mode`, `max_figures`, `max_tables`, `max_floats`, `chktex_disable_warnings`, `chktex_enable_warnings`, `chktex_check_preamble`, `chktex_quote_style`, `languagetool_mother_tongue`, `accept_words`, `accept_wordlists`, `reject_words`, `vale_styles_path`, `languagetool_server_url`, `max_archive_bytes`, `validate_biber_datamodel`, `biber_extra_entry_types`, `biber_extra_fields`, `max_references`, `required_metadata`, `verapdf_profile`, `verapdf_memory_mb`, `max_ink_coverage_pct`, `report_color_pages`, `ink_coverage_dpi`, `ink_coverage_box`, `ink_coverage_icc_profile`, `forbid_rich_black_text`, `forbid_white_overprint`, `check_stranded_headings`, `expected_texlive_year`, `required_color_space`, `optimize_pdf_figures`, `pdf_figure_strip_metadata`, `pdf_figure_object_streams`, `optimize_raster_figures`, `raster_strip_metadata`, `convert_svg_to_pdf` |
+
+% End generated presets.
 
 ```sh
 fledge init --list
 fledge init /path/to/paper --preset arxiv
 fledge check /path/to/paper --preset arxiv
+fledge check /path/to/paper --preset arxiv --preset camera-ready
 ```
 
 `fledge init [DIRECTORY]` writes `fledge.toml` in the directory (default: the
@@ -47,13 +54,15 @@ you add `--force`, and warns when a higher-priority file such as `.fledge.toml`
 would shadow the new one.
 
 `--preset NAME` on `inspect`, `check`, `prepare`, `bib check` and `pdf check`
-applies a preset without writing a file. The preset is the lowest layer: your settings file overrides it
-and command-line options override both. Tables merge key by key, so a file's
-`[submission_checks]` replaces only the keys it names and the preset's other keys
-stay in effect. Top-level keys and arrays replace the preset's value outright.
-The JSON report records the preset in `execution.preset`. The `arxiv` preset's
-comment removal (`source_transforms.comment_policy = "private"`) affects only
-`prepare`.
+applies a preset without writing a file, and may be repeated (for example
+`--preset arxiv --preset camera-ready`) to compose presets in order: later presets
+override earlier ones key by key inside tables. The preset layer sits beneath
+your settings file, and command-line options override both. Tables merge key by
+key, so a file's `[submission_checks]` replaces only the keys it names and the
+preset's other keys stay in effect. Top-level keys and arrays replace the preset's
+value outright. The JSON report records the preset or comma-separated presets in
+`execution.preset`. The `arxiv` preset's comment removal
+(`source_transforms.comment_policy = "private"`) affects only `prepare`.
 
 ## Choose checks
 
@@ -117,9 +126,15 @@ is not mistaken for a full audit. JSON reports list the same areas in
 Some default checks concern submission readiness: packages declared before
 `hyperref` that must follow it (`TEX010`), EPS and PS figures, which block
 preparation unless their converted PDF is shipped (`TEX011`), a package that the
-chosen engine cannot run, such as fontspec under pdfLaTeX (`TEX014`), private-note
-markers in comments (`PRV007`), home-folder paths in figure metadata (`PRV104`)
-and the information that included PDF figures leave in the built PDF (`PRV105`).
+chosen engine cannot run, such as fontspec under pdfLaTeX (`TEX014`), conflicting
+packages or option clashes (`TEX015`), distorted `\includegraphics` dimensions
+(`TEX016`), unnumbered `\label` targets (`TEX017`), dropped tabular footnotes
+(`TEX018`), invisible/bidi Unicode characters (`TEX019`), draft or local URLs
+(`TEX020`), external `.aux` cross-reference integrity (`TEX021`), `00README`
+manifest validation (`PKG009`), garbled extracted PDF text (`PDF116`),
+private-note markers in comments (`PRV007`), home-folder paths in figure metadata
+(`PRV104`) and the information that included PDF figures leave in the built PDF
+(`PRV105`).
 Three more depend on what the receiving service runs, which you describe as
 shown below: a missing generated `.bbl` (`TEX009`) or index and glossary file
 (`TEX012`), and an engine the service does not offer (`TEX013`).
@@ -161,10 +176,31 @@ reported this way is a warning in every respect, so a
 [suppression](preparation-options.md#preservation-and-explicit-exceptions) with a
 written reason can mark it as reviewed at one location.
 
-The `anonymous-review` and `camera-ready` presets list `MAN012` and `MAN014`:
-a teaser figure without a label, or an appendix figure that the text never
-cites, is common in published papers. To make one block, set `advisory`
-without it in your settings file, for example `advisory = []`.
+The `anonymous-review` preset lists `MAN012` and `MAN014`, and the `camera-ready`
+preset lists `MAN012`, `MAN014` and `MAN017`: a teaser figure without a label, an
+appendix figure that the text never cites, or a class that activates review line
+numbers through its own option is common in published papers. To make one block,
+set `advisory` without it in your settings file, for example `advisory = []`.
+
+### Missing optional tools
+
+When a configured check needs an optional external tool (such as `qpdf`, `mutool`,
+`pdftohtml`, `gs`, `verapdf`, `texcount`, `typos`, `vale`, `harper-cli`, `hunspell`,
+`proselint`, `diction`, `style`, `languagetool`, `magick` or `inkscape`) that is not
+installed, `missing_optional_tools` (or
+`--missing-optional-tools fail|warn|skip` on the command line) decides how Fledge
+reports the gap:
+
+- `fail` (the default): preserve the check's own severity on the missing-tool
+  finding (blocking checks record an incomplete error and exit with code 4, while
+  advisory prose checks such as `STY402`/`STY403` remain non-blocking warnings);
+- `warn` (set by the `camera-ready` preset): downgrade the missing-tool finding to
+  an incomplete warning (exit code 1) so other checks still report cleanly;
+- `skip`: record an informational skipped note without changing the exit code.
+
+A missing optional tool never counts as a pass under any policy. See
+[optional tools](installation.md#optional-tools) for the full list of optional
+tools and the checks that use them.
 
 ### Describe the receiving service
 
@@ -261,10 +297,11 @@ ignore = ["TEX001"]
 required_metadata = ["title", "author"]
 ```
 
-Thresholds, identity terms, expected values, transformations, and network options
-keep their existing typed tables. See [the check catalogue](checks.md),
+Threshold, policy, transformation and network options live in the typed tables
+documented in the [settings reference](settings-reference.md). See also
+[the check catalogue](checks.md),
 {download}`constraint settings <../examples/settings.toml>`, and
-{download}`additional check settings <../examples/checks.toml>` for supported policies.
+{download}`additional check settings <../examples/checks.toml>`.
 
 ## Choose the TeX engine
 
@@ -434,9 +471,14 @@ online_metadata = true
 - `--online` and `--offline` on `inspect`, `check`, `prepare` and `bib check`
   override permission only; they do not select checks. A selected check without
   permission is reported as skipped, and with no check selected no request is made.
-- Requests disclose DOI/URL targets to the destination and selected reference
-  titles to Crossref for searches. Manuscript and bibliography files are not
-  uploaded.
+- Reference checks disclose DOI/URL targets to the destination and selected
+  reference titles to Crossref/metadata providers without uploading manuscript or
+  bibliography files. When `online_languagetool` (`NET010`) is explicitly enabled
+  in a trusted configuration, Fledge sends extracted body prose (with inline LaTeX
+  commands/math tagged as markup unless `languagetool_use_annotated_text = false`)
+  with `inputLogging=no` to LanguageTool Plus or the configured
+  `languagetool_server_url`; auto-discovered project configs cannot enable
+  `online_languagetool` or set `languagetool_server_url` without `--config`.
 - Entries come from the `.bib` resources the selected document declares, so an
   unused backup copy spends no requests; without a resolvable declaration every
   `.bib` file in the project is used.
@@ -457,3 +499,70 @@ online_metadata = true
   baseline.
 - Remote failures remain advisory evidence, never successful validation or
   permission to apply automatic corrections.
+
+## External tool configuration and isolation
+
+Fledge runs every external tool in a scrubbed, network-free sandbox and applies a
+strict boundary to native tool configuration files:
+
+- **Never executed or adopted directly** (`latexmkrc`, `biber.conf`, `luaotfload.conf`,
+  `texmf.cnf`, `dvipdfmx.cfg`, raw `texcount -opt=` files, `verapdf` `plugins.xml`):
+  Fledge suppresses auto-discovery (`-norc`, `--noconf`, `parse_first_line=f`,
+  `--nosocket` for LuaLaTeX, isolated `APPDATA`/`INKSCAPE_PROFILE_DIR`, strict
+  ImageMagick `policy.xml` with `png:`/`jpeg:` coder pinning) and exposes safe
+  declarative settings in `fledge.toml`:
+  - `[build_checks]`: `max_build_passes` (1–10), `bibtex_min_crossrefs` (1–10000).
+    Project-level `luaotfload.conf`, `luaotfloadrc`, and `.luaotfloadrc` files are
+    reported (`BLD107`) and stripped from disposable LuaLaTeX build copies, and
+    LuaLaTeX builds receive an isolated ephemeral `HOME`.
+  - `[bibliography_checks]`: `biber_no_std_macros`, `biber_no_xname`,
+    `biber_extra_entry_types`, `biber_extra_fields` (synthesized into a DOCTYPE-free
+    datamodel XML passed with `--noconf --configfile`).
+  - `[manuscript_checks]`: TeXcount `word_count_include_mode` (`"separate"` or
+    `"merge"`), `word_count_weights` (7 nonnegative integers),
+    `word_count_include_bibliography`, `word_count_macro_rules`,
+    `word_count_env_rules` (screening all staged files for `%TC:template`,
+    `%TC:fileinclude`, `%TC:insert`, `%TC:subst`, unsafe `\input`/`\import` targets,
+    and Perl open/glob hazards in `main`), plus ChkTeX overrides
+    `chktex_disable_warnings` (1–49), `chktex_enable_warnings` (1–49),
+    `chktex_check_preamble` (`true` -> `-H1`, `false` -> `-H0`, omitted preserves
+    ChkTeX/`.chktexrc`), `chktex_ignore_inline_suppressions`, and
+    `chktex_quote_style` (`"logical"` / `"traditional"`).
+  - `[pdf_checks]`: veraPDF `verapdf_profile` (including `wt1r`),
+    `verapdf_profile_file` (frozen `.xml`, no DTD/ENTITY; always requires explicit
+    `--config` because veraPDF evaluates executable rule expressions inside its JVM),
+    `verapdf_max_failures_displayed` (default 10), `verapdf_memory_mb` (256–8192,
+    default 512); Ghostscript `ink_coverage_dpi` (36–300, default 75),
+    `ink_coverage_box` (`"crop"`, `"media"`, or `"trim"`), and
+    `ink_coverage_icc_profile` (frozen `.icc`/`.icm`; auto-discovered project configs
+    cannot point it outside the project root without `--config`).
+  - `[prose_checks]`: offline prose linters (`linters`: `"typos"`, `"harper-cli"`,
+    `"vale"`, `"hunspell"`, `"proselint"`, `"diction"`, `"languagetool"` for
+    `STY402`), shared `language`, `accept_words`, `accept_wordlists`,
+    `reject_words`, tool-specific tuning (`vale_styles`, `vale_rule_levels`,
+    `harper_ignore_rules`, `proselint_disabled_checks`, `languagetool_level`,
+    `languagetool_disabled_rules`, etc.), and GNU `style` readability
+    (`check_readability`, `style_max_sentence_words` for `STY403`). Fledge
+    auto-stages fallback pure-YAML Vale styles from `~/.local/share/vale/styles`
+    and complete Hunspell `.dic`/`.aff` pairs from `~/Library/Spelling` /
+    `~/.local/share/hunspell`; auto-discovered project configs cannot point
+    `vale_styles_path` or `hunspell_dictionary_paths` outside the project root
+    without `--config`. For online LanguageTool Plus (`NET010`), set
+    `online_checks.online_languagetool = true` with `--online` (and `--config`
+    when defined in a project `fledge.toml`) and supply credentials via
+    `FLEDGE_LANGUAGETOOL_USERNAME` and `FLEDGE_LANGUAGETOOL_API_KEY`.
+  - `[source_transforms]`: `qpdf` `pdf_figure_object_streams` (`"generate"`,
+    `"preserve"`, `"disable"`), `pdf_figure_remove_unreferenced_resources`,
+    `pdf_figure_strip_metadata`; ImageMagick `raster_jpeg_quality` (1–100),
+    `raster_strip_metadata` (strips EXIF/XMP/comment and PNG textual chunks while
+    preserving ICC profiles), `raster_colorspace` (`"sRGB"` / `"Gray"`); Inkscape
+    `svg_export_pdf_version` (`"1.4"` / `"1.5"`), `svg_export_text_to_path`,
+    `svg_export_area` (`"page"` / `"drawing"`), `svg_export_dpi` (72–1200, default 300;
+    SVG XML pre-scan rejects DTD/ENTITY/XInclude, external URIs, and unbundled relative
+    artwork references).
+- **Validated allowlist and clean re-serialization** (`.chktexrc`, `tex-fmt.toml`,
+  `typos.toml`, `.vale.ini`, `proselint.json`): Fledge parses the project file within
+  size and symlink bounds, refuses unsafe keys or modes, layers `fledge.toml` settings
+  on top, and writes a clean copy into the per-command workspace. For `tex-fmt`, set
+  `[formatting_options]` knobs (`wrap`, `wrap_min`, `use_tabs`, `format_tables`,
+  `lists`, `verbatims`, `no_indent_envs`, `wrap_chars`, `use_project_config`).

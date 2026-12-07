@@ -9,19 +9,25 @@ metadata response is applied automatically.
 
 The runnable {download}`preparation settings <../examples/preparation.toml>` select conservative
 bibliography formatting and private-comment removal. Other operations below are
-independent opt-ins. CLI options override TOML; unknown keys and invalid types fail.
+independent opt-ins; see the [settings reference](settings-reference.md) for every
+field, default and validation bound. CLI options override TOML (`--bibliography-backend`,
+`--format`/`--no-format`, `--normalize-doi`/`--no-normalize-doi`, `--cleanup`/`--no-cleanup`,
+and `--emit-bib-edits` on `check`/`bib check` to draft reviewable bibliography field edits);
+unknown keys and invalid types fail.
 
 ## Bibliography and source transformations
 
 ```toml
 layout = "flat"
-bibliography_backend = "bibtex" # auto, bibtex, or biber
-apply_formatting = true # the --format option
-normalize_doi = true
+bibliography_backend = "bibtex" # auto, bibtex, or biber (--bibliography-backend)
+apply_formatting = true # --format / --no-format
+normalize_doi = true # --normalize-doi / --no-normalize-doi
+cleanup = true # --cleanup / --no-cleanup
 
 [bibliography_transform]
 format_entries = true
 remove_fields = ["file", "annotation"]
+strip_manager_fields = true
 cited_only = true
 order_entries = false
 key_renames = { oldKey = "newKey" }
@@ -35,18 +41,45 @@ replacement = "A {GPU} study"
 
 [source_transforms]
 comment_policy = "private" # retain, private, or all
+strip_dead_regions = false # strip \begin{comment}, \iffalse...\fi, trailing text
+dead_region_if_exceptions = [] # conditional names (without \) kept when stripping
 merge_inputs = false
 # inline_bibliography = "main.bbl"
 filename_overrides = { "figures/chart.pdf" = "result-chart.pdf" }
 suppress_included_pdf_information = true # TEX204
+emit_arxiv_readme = false # PKG202: emit deterministic 00README.json
+optimize_pdf_figures = false # PKG203: copy-only qpdf recompression
+pdf_figure_object_streams = "generate" # generate, preserve, or disable
+pdf_figure_remove_unreferenced_resources = true
+pdf_figure_strip_metadata = false
+optimize_raster_figures = false # PKG203: copy-only PNG/JPEG optimization
+raster_jpeg_quality = 90 # 1–100
+raster_strip_metadata = false # preserve ICC while stripping EXIF/XMP/comments
+convert_svg_to_pdf = false # PKG203: copy-only Inkscape SVG-to-PDF conversion
+svg_export_pdf_version = "1.5" # 1.4 or 1.5
+svg_export_text_to_path = false
+svg_export_area = "drawing" # page or drawing
+svg_export_dpi = 300 # 72–1200
+externalize_tikz = false # PKG203: copy-only TikZ externalization
 
 [formatting_options]
 exclude = ["generated/*.tex"]
 blank_lines = "preserve" # formatter, preserve, or collapse
+wrap = true # optional tex-fmt wrap toggle
+# wrap_min = 70 # minimum wrap length (must not exceed wrap_length)
+use_tabs = false
+format_tables = false
+lists = [] # extra list environments for tex-fmt
+verbatims = [] # extra verbatim environments for tex-fmt
+no_indent_envs = [] # extra no-indent environments for tex-fmt
+wrap_chars = [] # single printable wrap characters
+use_project_config = true # validate & re-serialize project tex-fmt.toml allowlist
 ```
 
 Bibliography edits preserve values, macros, brace protection, comments and unknown
-fields unless the operation explicitly selects them. Renames update supported
+fields unless the operation explicitly selects them. `strip_manager_fields = true`
+removes common reference-manager export fields (`file`, `local-url`, `bdsk-file-*`,
+`mendeley-groups`, etc.) under `BIB202`. Renames update supported
 literal citations and bibliography relationships together. A merge keeps the
 chosen target's metadata; it does not reconcile conflicting records. Cited-only
 output retains supported relationship closure and `nocite` usage. Ambiguous
@@ -59,6 +92,9 @@ Field-edit tables require exactly one before-state choice (`expected` or
 `remove = true`). This supports adding and deleting fields despite TOML having
 no null value. Array rows `[key, field, expected, replacement]` remain supported
 for literal replacements. Guarded field edits precede DOI-prefix normalization.
+On `fledge check` or `fledge bib check` with `--online`, `--emit-bib-edits FILE`
+writes candidate remote metadata updates as commented `[[bibliography_transform.field_edits]]`
+snippets for manual review without modifying the project.
 
 Source merging supports standalone literal `input` lines; it preserves their
 tokens and removes only fully inlined files in staging. `include`, imports and
@@ -67,7 +103,22 @@ inlining accepts an explicitly supplied literal BibTeX `thebibliography` file;
 it does not inline arbitrary biblatex output. Comments retain newline-suppression
 markers, literal environments, license blocks and formatter/template directives.
 Comment removal edits only `.tex`, `.ltx` and `.latex` files; local class and
-style files are copied unchanged. Formatter output must preserve protected spans
+style files are copied unchanged. `strip_dead_regions = true` additionally removes
+`\begin{comment}...\end{comment}`, `\iffalse...\fi` (respecting
+`dead_region_if_exceptions`) and trailing text after `\end{document}`/`\endinput`
+under `TEX201`. `emit_arxiv_readme = true` (`PKG202`) writes a deterministic
+`00README.json` declaring the toplevel main file and resolved compiler. Opt-in figure preparation (`optimize_pdf_figures` with `pdf_figure_object_streams`,
+`pdf_figure_remove_unreferenced_resources`, and `pdf_figure_strip_metadata`;
+`optimize_raster_figures` with `raster_max_dimension_px`, `raster_allowlist`,
+`convert_opaque_png_to_jpeg`, `raster_jpeg_quality`, `raster_strip_metadata`, and
+`raster_colorspace`; `convert_svg_to_pdf` with `svg_export_pdf_version`,
+`svg_export_text_to_path`, `svg_export_area`, and `svg_export_dpi`; and
+`externalize_tikz`) operates copy-only in staging under `PKG203` and is verified
+afterwards by `PDF103` and `CMP001`–`CMP003`. When `formatting_options.use_project_config`
+is enabled, Fledge validates a project `tex-fmt.toml` against a strict allowlist
+(refusing file lists, recursive walks, and symlinks), layers `fledge.toml`
+`[formatting_options]` plus top-level `wrap_length` / `tab_size` on top, and passes a
+clean re-serialized config to `tex-fmt`. Formatter output must preserve protected spans
 and pass a second idempotence run. A formatter-off region starts at a comment
 line `% tex-fmt: off` and ends at `% tex-fmt: on`; the prefixes `fmt` and
 `fledge` are accepted as well. Only `tex-fmt` itself
@@ -82,10 +133,10 @@ the prepared main file, usually `\documentclass`:
 for LuaLaTeX. No line moves, so findings about the prepared copy name the same lines
 as findings about the original. pdfTeX and LuaTeX otherwise copy each included PDF's information
 dictionary (author, title, creator) and file name into the built PDF, where
-`PRV105` reports identity terms and home-folder paths. The line does not cover the
-included pages' XMP and application data (PieceInfo), which are still copied, and
-the figure files themselves are not rewritten; re-export a figure whose metadata
-must not be shared. XeLaTeX copies none of this. A main file that already sets
+`PRV105` reports identity terms and home-folder paths. The line does not cover the included pages' XMP and application data (PieceInfo),
+which are still copied unless staged PDF figures are stripped with opt-in
+`optimize_pdf_figures` + `pdf_figure_strip_metadata` (`PKG203`); original figure
+files are never rewritten, so re-export any figure whose metadata must not be shared. XeLaTeX copies none of this. A main file that already sets
 either value is left unchanged.
 
 ## Generated files
@@ -217,14 +268,16 @@ a successful release with such decisions reports `accepted_exceptions` (exit 2).
 Suppressions annotate advisories and do not authorize errors. Incomplete evidence,
 build failures, unsafe transformations and archive mismatches cannot be waived.
 Unmatched or ineligible decisions are reported. A `document` field additionally
-scopes a decision in multi-document jobs. New check codes are not automatically
-eligible for exceptions.
+scopes a decision in multi-document jobs. Each check's reviewability is marked in
+the [check catalogue](checks.md) (`reviewable` under *Scope & traits*) and shown by
+`fledge rule CODE`; new check codes are not automatically eligible for exceptions.
 
 ## Metadata, artwork and structural evidence
 
 ```toml
 [metadata_privacy]
 image_identity_terms = ["Example Author"]
+strip_image_metadata = false # PRV106: lossless PNG/JPEG metadata stripping during prepare
 
 [[metadata_privacy.edits]]
 path = "main.tex"
@@ -256,8 +309,12 @@ classify_type3_glyphs = true
 Metadata changes require an exact before-value in one supported literal source
 declaration. The final rebuilt PDF is checked again for the selected replacements
 and removed values. Authorship or rights are never erased implicitly. Image
-identity checks inspect supported PNG/JPEG metadata; they do not decode raster
-text or establish anonymity.
+identity checks inspect supported PNG, JPEG, TIFF, WebP, SVG, EPS, EXIF
+GPS/thumbnail and included PDF figure metadata; they do not decode raster text or
+establish anonymity. Opt-in `metadata_privacy.strip_image_metadata = true`
+(`PRV106`) losslessly strips text, EXIF, XMP, IPTC and comment metadata chunks
+from copied PNG and JPEG figures during `prepare` without touching originals or
+re-encoding pixels.
 
 Per-author checks use explicit sequential preamble records and required command
 names, rather than maintaining publisher templates. Heading checks match declared

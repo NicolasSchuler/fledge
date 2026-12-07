@@ -43,7 +43,7 @@ The top-level package marker: version metadata, silent library logger and lazy p
 
 ## Core domain, options and rules
 
-Pure domain vocabulary, findings, reports, validated settings and option schemas, rule catalogues, limits, safety helpers and binary media readers. Imports only itself and the package root. (73 modules)
+Pure domain vocabulary, findings, reports, validated settings and option schemas, rule catalogues, limits, safety helpers and binary media readers. Imports only itself and the package root. (75 modules)
 
 | Module | Responsibility |
 | --- | --- |
@@ -61,6 +61,7 @@ Pure domain vocabulary, findings, reports, validated settings and option schemas
 | `core.finding_weight` | How hard a check hits when it does not pass: one mapping from outcome to severity |
 | `core.findings` | Findings: one check's result, and the constructors for findings that no check produces |
 | `core.image_metadata_decoders` | Bounded decoders of the metadata blocks of PNG and JPEG files |
+| `core.languagetool_schema` | Shared LanguageTool JSON response parser, UTF-16 offset map and prose chunker |
 | `core.limits` | Unit constants and the limits that more than one module shares |
 | `core.measurement_findings` | Findings for configured PDF measurements: three-state outcomes that never pass by omission |
 | `core.options.__init__` | Typed option dataclasses and TOML parsing helpers for Fledge settings |
@@ -78,6 +79,7 @@ Pure domain vocabulary, findings, reports, validated settings and option schemas
 | `core.options.pdf_artwork_options` | Artwork policy options and the rules they switch on (no measurement code) |
 | `core.options.pdf_check_options` | The option schema of the configured PDF measurements, and which checks it enables |
 | `core.options.pdf_inspection_options` | Validated option schema for top-level PDF inspection acceptance policies |
+| `core.options.prose_check_options` | Validated option schema for `[prose_checks]` linters, wordlists, readability and LanguageTool rules |
 | `core.options.reporting_options` | Validated option schema for explicit scoped review decisions (`[reporting]`) |
 | `core.options.source_transform_options` | Validated option schema for opt-in source transformations (`[source_transforms]`) |
 | `core.options.structure_options` | Validated option schema for PDF structure checks (`[structure_checks]`) |
@@ -139,7 +141,7 @@ Project discovery, bounded snapshot import, ZIP validation, reproducible archive
 
 ## TeX and BibTeX source analysis
 
-Bounded TeX and BibTeX lexers, literal source graph, expanded document view, citation graph, literal metadata readers and shared `.bib` readers. Depends only on `core` (isolated from `workspace` and `runtime`). (31 modules)
+Bounded TeX and BibTeX lexers, literal source graph, expanded document view, citation graph, literal metadata readers and shared `.bib` readers. Depends only on `core` (isolated from `workspace` and `runtime`). (32 modules)
 
 | Module | Responsibility |
 | --- | --- |
@@ -161,6 +163,7 @@ Bounded TeX and BibTeX lexers, literal source graph, expanded document view, cit
 | `tex.manuscript_vocabulary` | The command and environment vocabularies the opt-in manuscript policies share |
 | `tex.package_headers` | Literal release metadata of the class and package files a build loaded |
 | `tex.project_files` | The files of a project as the source graph inventories them, and how their names compare |
+| `tex.prose_projection` | Aligned body-prose, clean-prose and annotated markup projections of an expanded TeX document |
 | `tex.source_analysis` | Inspecting a project's sources without editing them: roots, dependencies and lint |
 | `tex.source_command_checks` | Judging the commands of one parsed source: which ones the literal subset cannot follow |
 | `tex.source_file_commands` | Which LaTeX commands read a project file, and how each names its file |
@@ -177,12 +180,13 @@ Bounded TeX and BibTeX lexers, literal source graph, expanded document view, cit
 
 ## Restricted runtime and sandboxes
 
-Fail-closed sandboxed subprocess execution, Seatbelt and Bubblewrap backends, process accounting, resource monitors and tool discovery. Depends only on `core` (isolated from `workspace`, `tex` and `build`). (11 modules)
+Fail-closed sandboxed subprocess execution, Seatbelt and Bubblewrap backends, process accounting, resource monitors and tool discovery. Depends only on `core` (isolated from `workspace`, `tex` and `build`). (12 modules)
 
 | Module | Responsibility |
 | --- | --- |
 | `runtime.__init__` | Sandboxed external tool execution, process supervision and toolchain probing |
 | `runtime.command_runner` | The port that checks use to run external tools, and the values it exchanges |
+| `runtime.jvm_launcher` | Resolve JVM-backed CLI tools (LanguageTool, veraPDF) into direct, bounded and sandbox-safe OpenJDK invocations |
 | `runtime.process_control` | Starting and stopping child processes so that none outlives a cancelled launcher |
 | `runtime.process_table` | How the platform lists processes, and which registered command each one belongs to |
 | `runtime.resource_monitor` | Process, memory and storage accounting for restricted tool commands |
@@ -195,11 +199,12 @@ Fail-closed sandboxed subprocess execution, Seatbelt and Bubblewrap backends, pr
 
 ## TeX build orchestration
 
-Isolated `latexmk` builds, engine selection, Biber and LuaLaTeX font-cache preparation, build logs, recorder traces, loaded kernel options and `tex-fmt` formatting. (19 modules)
+Isolated `latexmk` builds, engine selection, Biber and LuaLaTeX font-cache preparation, build logs, recorder traces, loaded kernel options and `tex-fmt` formatting. (20 modules)
 
 | Module | Responsibility |
 | --- | --- |
 | `build.__init__` | LaTeX compilation, bibliography backends, font caches and formatting |
+| `build._texfmt_configuration` | Strict allowlist validator and clean synthesizer for project `tex-fmt.toml` |
 | `build.biber_toolchain` | A sealed single-architecture Biber that macOS Seatbelt may execute |
 | `build.bibliography_controls` | Which bibliography backend a build's fresh control files require |
 | `build.build_bibliography` | Bibliography backends in one build: when to prepare Biber, and what the controls require |
@@ -221,7 +226,7 @@ Isolated `latexmk` builds, engine selection, Biber and LuaLaTeX font-cache prepa
 
 ## Isolated check slices
 
-Eight horizontally isolated check slices (`bibliography`, `manuscript`, `pdf`, `submission`, `online`, `style`, `chktex`, `build`). No slice may import from any sibling check slice, and `_private` modules are confined to their own subpackage. (92 modules)
+Eight horizontally isolated check slices (`bibliography`, `manuscript`, `pdf`, `submission`, `online`, `style`, `chktex`, `build`). No slice may import from any sibling check slice, and `_private` modules are confined to their own subpackage. (96 modules)
 
 | Module | Responsibility |
 | --- | --- |
@@ -269,6 +274,7 @@ Eight horizontally isolated check slices (`bibliography`, `manuscript`, `pdf`, `
 | `checks.online.http_session` | Bounded requests to public hosts: connection, pacing, budget, redirects and caching |
 | `checks.online.http_wire` | The HTTP/1.1 bytes of one request and its bounded response |
 | `checks.online.inputs` | What an online check may send: bibliography entries and source links, bounded |
+| `checks.online.languagetool` | Opt-in LanguageTool Plus and explicit server API prose check (`NET010`) |
 | `checks.online.pinned_dns` | Resolving a host name to public addresses without letting a slow resolver stall a job |
 | `checks.online.providers` | Multi-provider remote metadata adapters (DBLP, OpenAlex, DataCite) and DOI-less citation grounding |
 | `checks.online.public_url` | Which URLs and network addresses an online check may request, and how they are shown |
@@ -299,9 +305,12 @@ Eight horizontally isolated check slices (`bibliography`, `manuscript`, `pdf`, `
 | `checks.pdf.tool_output` | Parsers for the text and XML that Poppler and MuPDF print about a PDF |
 | `checks.pdf.tools` | Running PDF tools: argument builders, frozen inputs, sessions and measurements |
 | `checks.style.__init__` | Opt-in LaTeX style suggestions for obsolete macros, references and typography |
+| `checks.style._prose_adapters` | Sandboxed prose-linter adapters for `typos`, `harper-cli`, `vale` and `hunspell` |
+| `checks.style._prose_config` | Shared wordlists, language mapping and allowlisted config staging for local prose linters |
+| `checks.style._prose_extra_adapters` | Sandboxed adapters for `proselint`, GNU `diction`, GNU `style` and offline `languagetool` CLI |
 | `checks.style.editorial` | Editorial polish style suggestions (`STY204`, `STY308`-`STY315`) |
 | `checks.style.obsolete` | Obsolete packages, package options and commands (`STY101`, `STY102`) |
-| `checks.style.prose_lint` | Opt-in sandboxed `typos`, `vale`, or `harper-cli` prose linting over `StyleContext.prose` (`STY402`) |
+| `checks.style.prose_lint` | Opt-in local prose linting (`STY402`) and GNU `style` readability analysis (`STY403`) |
 | `checks.style.references` | Cross-reference suggestions: unused labels, doubled names, `\ref` to equations (`STY2xx`) |
 | `checks.style.suggestions` | Optional style suggestions about the manuscript sources: the `STY` family |
 | `checks.style.support` | What the style suggestions share: the prose view of a document and the finding per occurrence |
