@@ -5,7 +5,7 @@ Usage: fledge inspect [OPTIONS] INPUT
 Common options:
   -m, --main FILE                 Main .tex file of the document, relative to INPUT; needed when
                                   INPUT holds several documents.
-  --preset [anonymous-review|arxiv|camera-ready]
+  --preset [academic-prose|anonymous-review|arxiv|camera-ready]
                                   Apply an example preset beneath the settings file and command-line
                                   options (repeatable, applied left to right); a starting point, not
                                   a compliance certification (fledge init --list).

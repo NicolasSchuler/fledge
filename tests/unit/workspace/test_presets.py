@@ -69,8 +69,17 @@ class PresetContentTests(unittest.TestCase):
                 text = preset_text(name)
                 self.assertIn(f'Fledge preset "{name}"', text.splitlines()[0])
                 self.assertIn("not certify", text)
-                self.assertIn("Venue-specific additions", text)
-                self.assertIn("Venue-specific top-level settings", text)
+                if name != "academic-prose":
+                    self.assertIn("Venue-specific additions", text)
+                    self.assertIn("Venue-specific top-level settings", text)
+                else:
+                    # Composable academic-prose preset sets ONLY [prose_checks] (offline).
+                    from latexprep.core.settings import Settings
+
+                    self.assertEqual(set(preset_values(name)), {"prose_checks"})
+                    self.assertEqual(
+                        settings.missing_optional_tools, Settings().missing_optional_tools
+                    )
 
     def _assert_camera_ready_preset(self) -> None:
         final = load_settings(None, {}, preset="camera-ready")
@@ -102,10 +111,13 @@ class PresetContentTests(unittest.TestCase):
         self.assertTrue(final.pdf_checks.detect_invisible_text)
         self.assertEqual(
             final.prose_checks.linters,
-            ("typos", "harper-cli", "vale", "hunspell", "proselint", "diction"),
+            ("typos", "harper-cli", "vale", "proselint"),
         )
-        self.assertIn(("write-good.E-Prime", "NO"), final.prose_checks.vale_rule_levels)
-        self.assertEqual(final.prose_checks.proselint_disabled_checks, ("typography",))
+        self.assertEqual(final.prose_checks.vale_styles, ("Vale", "FledgeAcademic"))
+        self.assertEqual(
+            final.prose_checks.proselint_disabled_checks,
+            ("typography", "lexical_illusions"),
+        )
         self.assertEqual(final.prose_checks.harper_ignore_rules, ("LongSentences",))
         self.assertEqual(final.prose_checks.languagetool_level, "picky")
         self.assertTrue(final.prose_checks.check_readability)
@@ -184,7 +196,9 @@ class PresetContentTests(unittest.TestCase):
         self.assertIn(".bib", PRESETS["arxiv"])
 
     def test_unknown_preset_error_lists_valid_names(self):
-        with self.assertRaisesRegex(PreparationError, "anonymous-review, arxiv, camera-ready"):
+        with self.assertRaisesRegex(
+            PreparationError, "academic-prose, anonymous-review, arxiv, camera-ready"
+        ):
             load_settings(None, {}, preset="neurips")
         with self.assertRaises(PreparationError):
             preset_values("../arxiv")
@@ -292,7 +306,10 @@ class PresetPrecedenceTests(ProjectTestCase):
             with self.subTest(command=command):
                 result = CliRunner().invoke(cli, [command, str(self.root), "--preset", "nope"])
                 self.assertEqual(result.exit_code, 64, result.output)
-                self.assertIn("'anonymous-review', 'arxiv', 'camera-ready'", result.output)
+                self.assertIn(
+                    "'academic-prose', 'anonymous-review', 'arxiv', 'camera-ready'",
+                    result.output,
+                )
 
     def test_repeatable_presets_layer_left_to_right_beneath_config(self):
         composed = load_settings(None, {}, preset=("camera-ready", "arxiv"))

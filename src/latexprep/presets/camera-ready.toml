@@ -95,19 +95,16 @@ check_revision_colors = true # MAN021: leftover rebuttal \textcolor/\color highl
 # chktex_quote_style = "logical" # "logical" or "traditional"
 
 [prose_checks]
-# STY402: non-blocking offline prose checks across all installed linters (missing tools warn).
-# Add domain terms or author names to accept_words / accept_wordlists as needed, or trim this
-# list if any linter proves too noisy for your paper.
-linters = ["typos", "harper-cli", "vale", "hunspell", "proselint", "diction"]
+# STY402: non-blocking offline prose checks (missing tools warn).
+# Default English set trims redundant spellcheckers (add "hunspell" for non-English
+# manuscripts or domain dictionaries, and add domain terms to accept_words/accept_wordlists).
+linters = ["typos", "harper-cli", "vale", "proselint"]
 language = "en-US"
-# Vale automatically loads synced styles found in ~/.local/share/vale/styles (or set
-# vale_styles_path explicitly); missing styles fall back cleanly to built-in Vale.
-vale_styles = ["Vale", "write-good", "Google"]
-# Turn off product-doc / E-Prime / LaTeX-hostile Vale rules that spam academic papers.
-vale_rule_levels = { "write-good.E-Prime" = "NO", "Google.Contractions" = "NO", "Google.We" = "NO", "Google.FirstPerson" = "NO", "Google.Latin" = "NO", "Google.Spacing" = "NO", "Google.Will" = "NO", "Google.Passive" = "NO", "Google.Quotes" = "NO", "Google.Headings" = "NO", "Google.Acronyms" = "NO", "Google.Semicolons" = "NO", "Google.Parens" = "NO" }
-# Avoid duplicating GNU style's long-sentence alert and LaTeX-vs-Unicode typography noise.
+# Built-in Vale spelling + bundled pure-YAML FledgeAcademic style (zero downloads needed).
+vale_styles = ["Vale", "FledgeAcademic"]
+# Avoid duplicating GNU style's long-sentence alert and LaTeX-vs-Unicode/word-repeat noise.
 harper_ignore_rules = ["LongSentences"]
-proselint_disabled_checks = ["typography"]
+proselint_disabled_checks = ["typography", "lexical_illusions"]
 # LanguageTool Plus (NET010): stricter camera-ready register without LaTeX quote/space noise.
 languagetool_level = "picky"
 languagetool_disabled_rules = ["EN_QUOTES", "EN_UNPAIRED_QUOTES", "WHITESPACE_RULE"]

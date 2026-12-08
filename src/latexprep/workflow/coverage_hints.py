@@ -13,7 +13,6 @@ from ..core.documentation_links import CONFIGURATION_GUIDE
 from ..core.execution_records import OTHER_OPT_IN_AREA, NotCheckedArea
 from ..core.rules.rules import RULES
 from ..core.settings import toml_table
-from ..workspace.presets import preset_names
 from .check_policy import opt_in_activation
 
 # Opt-in areas named individually when they are not configured; every other
@@ -101,7 +100,10 @@ def not_checked_summary(
     where = (
         f"Add them to {config_path}"
         if config_path
-        else f"Set them in fledge.toml (start with fledge init --preset {'|'.join(preset_names())})"
+        else (
+            "Set them in fledge.toml (start with fledge init --preset camera-ready; "
+            "fledge init --list shows all presets)"
+        )
     )
     return (
         f"Not checked (needs your settings): {', '.join(labels)}. "

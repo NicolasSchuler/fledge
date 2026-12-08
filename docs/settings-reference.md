@@ -302,6 +302,8 @@ Every remote check is opt-in and bounded; nothing is retried automatically.
 | `languagetool_dicts` | array of string | `[]` | — | `NET010` | Optional LanguageTool Plus personal dictionary names. |
 | `languagetool_use_annotated_text` | boolean | `true` | — | `NET010` | Send LanguageTool's `data` annotated-text JSON so inline math and LaTeX commands do not trigger false grammar errors. |
 | `languagetool_server_url` | string | *unset* | — | `NET010` | Explicit opt-in LanguageTool `/v2/check` URL (either a custom `https://` server or loopback `http://127.0.0.1:<port>/v2/check` / `http://localhost:<port>/v2/check`); defaults to LanguageTool Plus. |
+| `languagetool_auto_detect_language` | boolean | `false` | — | `NET010` | Send `language=auto` to the LanguageTool HTTP API instead of `prose_checks.language`. |
+| `languagetool_preferred_variants` | array of string | `[]` | — | `NET010` | Optional BCP-47 variant preferences (for example `("en-US", "de-DE")`) sent as `preferredVariants` when `languagetool_auto_detect_language` is enabled. |
 | `online_providers` | array of string | `["crossref"]` | — | `NET009` | Metadata providers queried by `online_grounding` (`crossref`, `dblp`, `openalex`, `datacite`). |
 | `online_replication_urls` | array of string | `[]` | — | `NET007` | The configured links of the replication link check. |
 | `online_contact_email` | string | *unset* | — | — | The contact address for Crossref's polite pool, or `None`. |
@@ -397,16 +399,23 @@ Configuration for multi-linter prose checks, readability and LanguageTool rules.
 | `vale_rule_levels` | array of [string, string] pairs | `[]` | — | `STY402` | Explicit `(rule_pattern, level)` overrides layered into Vale. |
 | `harper_ignore_rules` | array of string | `[]` | — | `STY402` | Harper rule names passed via `--ignore`. |
 | `harper_only_rules` | array of string | `[]` | — | `STY402` | Harper rule names passed via `--only`. |
+| `harper_enable_rules` | array of string | `[]` | — | `STY402` | Default-off Harper rule names enabled alongside standard rules. |
 | `hunspell_dictionaries` | array of string | `[]` | — | `STY402` | Explicit Hunspell dictionary names (defaults from `language`, for example `"en_US"`). |
 | `hunspell_dictionary_paths` | array of string | `[]` | — | `STY402` | Optional local directories holding `.dic`/`.aff` pairs staged into Hunspell's `DICPATH`. |
+| `hunspell_warn_rare_words` | boolean | `false` | — | `STY402` | Pass `-r` to Hunspell to warn on rare dictionary words. |
+| `typos_corrections` | array of [string, string] pairs | `[]` | — | `STY402` | Explicit `(wrong, right)` replacements layered into `typos.toml` `[default.extend-words]`. |
 | `proselint_disabled_checks` | array of string | `[]` | — | `STY402` | Proselint check paths to disable in the staged config. |
+| `proselint_enabled_checks` | array of string | `[]` | — | `STY402` | Proselint check paths to explicitly enable (child overrides parent disabled prefix). |
 | `proselint_max_errors` | integer | `200` | `1..10_000` | `STY402` | Positive maximum findings limit written to proselint config. |
-| `diction_beginner` | boolean | `false` | — | `STY402` | Pass `-b` (ignore common beginner mistakes) to GNU `diction`. |
+| `diction_beginner` | boolean | `false` | — | `STY402` | Pass `-b` (report common beginner mistakes) to GNU `diction`. |
 | `diction_ignore_double_words` | boolean | `true` | — | `STY402` | Pass `-d` (skip repeated-word checks already covered by `STY308`) to GNU `diction`. |
 | `diction_phrase_file` | string | *unset* | — | `STY402` | Optional project-relative custom phrase file for `diction`. |
+| `diction_no_default_file` | boolean | `false` | — | `STY402` | Pass `-n` to GNU `diction` (requires `diction_phrase_file`). |
 | `check_readability` | boolean | `false` | — | `STY403` | Whether to run GNU `style` readability analysis (`STY403`). |
 | `style_max_sentence_words` | integer | *unset* | `1..1000` | `STY403` | Flag sentences longer than this word count (`style -l`). |
 | `style_max_ari` | number | *unset* | `0..100` | `STY403` | Flag sentences with ARI above this threshold (`style -r`). |
+| `style_max_passive_pct` | number | *unset* | `0..100` | `STY403` | Warn when overall document passive-voice percentage exceeds this limit (`0..100`). |
+| `style_max_avg_sentence_words` | number | *unset* | `1..200` | `STY403` | Warn when document average sentence length exceeds this limit (`1..200`). |
 | `style_report_passive` | boolean | `false` | — | `STY403` | Flag sentences using passive voice (`style -p`). |
 | `style_report_nominalizations` | boolean | `false` | — | `STY403` | Flag sentences with nominalizations (`style -N`). |
 | `style_report_metrics` | boolean | `true` | — | `STY403` | Emit the document readability summary finding when `STY403` runs. |

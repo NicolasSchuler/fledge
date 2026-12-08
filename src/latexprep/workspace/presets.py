@@ -16,16 +16,14 @@ from ..core.errors import PreparationError
 
 # One-line descriptions for `fledge init --list`; each name has a <name>.toml file.
 PRESETS: dict[str, str] = {
+    "academic-prose": (
+        "Offline academic prose: typos, Harper, Vale FledgeAcademic, Proselint, GNU style"
+    ),
     "anonymous-review": (
-        "Double-blind review: identity hints, your identity terms, dead regions, figure metadata, "
-        "float structure"
+        "Double-blind review: identity terms, dead regions, figure metadata, floats"
     ),
-    "arxiv": "Public source upload: .bib for arXiv's BibTeX, private comments, secrets, unused "
-    "files, fonts",
-    "camera-ready": (
-        "Final version: strict PDF fonts and page size, metadata, bibliography, float structure, "
-        "non-blocking prose checks"
-    ),
+    "arxiv": "Public upload: .bib for arXiv BibTeX, comments, secrets, unused files, fonts",
+    "camera-ready": "Final version: PDF fonts/size, metadata, bibliography, floats, prose checks",
 }
 
 

@@ -9,7 +9,7 @@ Usage: fledge init [OPTIONS] [DIRECTORY]
   compliance. An existing fledge.toml is kept unless --force is given.
 
 Options:
-  --preset [anonymous-review|arxiv|camera-ready]
+  --preset [academic-prose|anonymous-review|arxiv|camera-ready]
                                   Start from an example preset instead of the minimal starter file.
   --force                         Overwrite an existing fledge.toml.
   --list                          List the presets and exit.

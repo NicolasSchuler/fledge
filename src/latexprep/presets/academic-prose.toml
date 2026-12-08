@@ -1,0 +1,35 @@
+# Fledge preset "academic-prose": offline academic manuscript prose and readability checks.
+#
+# This is not a publisher policy and passing it does not certify that the
+# publisher will accept the files. It configures only [prose_checks] (leaving
+# venue build, PDF, privacy and optional-tool policies untouched) so it composes
+# cleanly with any venue preset, for example:
+#
+#   fledge inspect paper --preset arxiv --preset academic-prose
+#   fledge init --preset academic-prose
+#
+# Codes such as STY402 and STY403 are explained by `fledge rule STY402`.
+
+[prose_checks]
+# STY402: non-blocking offline prose linters tuned for academic LaTeX manuscripts.
+# Add "hunspell" for non-English papers or domain dictionaries.
+linters = ["typos", "harper-cli", "vale", "proselint"]
+language = "en-US"
+# Built-in Vale spelling + bundled pure-YAML FledgeAcademic style (zero downloads needed).
+vale_styles = ["Vale", "FledgeAcademic"]
+# Avoid duplicating GNU style's long-sentence alert and LaTeX-vs-Unicode/word-repeat noise.
+harper_ignore_rules = ["LongSentences"]
+proselint_disabled_checks = ["typography", "lexical_illusions"]
+# Opt-in strict academic Harper rules (enable for formal journals):
+# harper_enable_rules = ["AvoidContractions"]
+# accept_words = ["ablation", "LaTeX"]
+# accept_wordlists = ["words.txt"]
+# reject_words = []
+# typos_corrections = { "hte" = "the" }
+
+# STY403: non-blocking GNU style readability metrics and long-sentence alerts.
+check_readability = true
+style_max_sentence_words = 45
+# Optional document-level readability thresholds:
+# style_max_passive_pct = 25.0
+# style_max_avg_sentence_words = 25.0

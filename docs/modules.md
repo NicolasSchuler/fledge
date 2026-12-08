@@ -226,7 +226,7 @@ Isolated `latexmk` builds, engine selection, Biber and LuaLaTeX font-cache prepa
 
 ## Isolated check slices
 
-Eight horizontally isolated check slices (`bibliography`, `manuscript`, `pdf`, `submission`, `online`, `style`, `chktex`, `build`). No slice may import from any sibling check slice, and `_private` modules are confined to their own subpackage. (96 modules)
+Eight horizontally isolated check slices (`bibliography`, `manuscript`, `pdf`, `submission`, `online`, `style`, `chktex`, `build`). No slice may import from any sibling check slice, and `_private` modules are confined to their own subpackage. (99 modules)
 
 | Module | Responsibility |
 | --- | --- |
@@ -308,6 +308,9 @@ Eight horizontally isolated check slices (`bibliography`, `manuscript`, `pdf`, `
 | `checks.style._prose_adapters` | Sandboxed prose-linter adapters for `typos`, `harper-cli`, `vale` and `hunspell` |
 | `checks.style._prose_config` | Shared wordlists, language mapping and allowlisted config staging for local prose linters |
 | `checks.style._prose_extra_adapters` | Sandboxed adapters for `proselint`, GNU `diction`, GNU `style` and offline `languagetool` CLI |
+| `checks.style._prose_postprocess` | Language gating, placeholder filtering and fair bounded selection for local prose linters |
+| `checks.style._vale_config` | Offline `.vale.ini` and style-tree staging with fail-closed column-0 YAML validation |
+| `checks.style.academic_prose` | Academic LaTeX prose suggestions (`STY316`, `STY404`-`STY406`) |
 | `checks.style.editorial` | Editorial polish style suggestions (`STY204`, `STY308`-`STY315`) |
 | `checks.style.obsolete` | Obsolete packages, package options and commands (`STY101`, `STY102`) |
 | `checks.style.prose_lint` | Opt-in local prose linting (`STY402`) and GNU `style` readability analysis (`STY403`) |
@@ -384,13 +387,14 @@ Job lifecycle, task scheduler, multi-document runs, PDF pipeline, staging, verif
 
 ## Command line and report renderers
 
-The `fledge` CLI entry points, exit codes, option helpers, terminal/compact/HTML/CI renderers, diagnostic bundles and logging. The only layer that may import `click` or `rich`, calling `workflow` solely through its public facade. (28 modules)
+The `fledge` CLI entry points, exit codes, option helpers, terminal/compact/HTML/CI renderers, diagnostic bundles and logging. The only layer that may import `click` or `rich`, calling `workflow` solely through its public facade. (29 modules)
 
 | Module | Responsibility |
 | --- | --- |
 | `__main__` | Run the command line when the package is executed as `python -m latexprep` |
 | `cli.__init__` | Command-line interface, terminal rendering and report formatting for Fledge |
 | `cli._previews` | The PDF-differences section of the HTML report: before and after page images |
+| `cli._prose_report` | Compact prose section, repeated unknown-word digest and readability line across report formats |
 | `cli._regions` | SVG diagrams of the page regions a PDF finding reports, for the HTML report |
 | `cli._text` | Escaping of report values for the HTML renderers |
 | `cli.app` | The `fledge` command line: commands, options, settings layering and exit codes |

@@ -476,7 +476,7 @@ class NotCheckedFooterTests(unittest.TestCase):
                 "forbidden packages, strict font embedding, image resolution, "
             )
         )
-        self.assertIn("fledge init --preset anonymous-review|arxiv|camera-ready", summary)
+        self.assertIn("fledge init --preset camera-ready; fledge init --list", summary)
         self.assertIn("configuration.html", summary)
         terminal = render_terminal(report)
         self.assertIn(summary, terminal.splitlines())
