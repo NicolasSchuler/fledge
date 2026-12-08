@@ -22,6 +22,11 @@ from ..core.package_inventory import InventoryRow, PackageInventory, PackageStat
 from ..core.report import Outcome, RedactedReport, Report, redact_report
 from ..core.text_safety import sanitize_terminal_text
 from ..workflow import not_checked_summary
+from ._prose_report import (
+    extract_readability_summaries,
+    partition_prose_views,
+    print_prose_section,
+)
 from .finding_view import (
     ALWAYS_LISTED_RULES,
     DEFAULT_RENDER_OPTIONS,
@@ -345,15 +350,23 @@ def _clipped_message(message: str) -> str:
     )
 
 
-def _print_findings(report: RedactedReport, views: list[FindingView], console: Console) -> None:
+def _print_findings(
+    report: RedactedReport,
+    views: list[FindingView],
+    console: Console,
+    *,
+    show_no_issues: bool,
+) -> None:
     """Print each finding with its follow-ons, then what could not run or finish.
 
-    A note that no issues were found follows when every view is of an always-listed rule.
+    A note that no issues were found follows when ``show_no_issues`` is true (computed
+    over the unpartitioned views so prose advisories never hide behind a clean message).
 
     Args:
         report: The redacted report.
-        views: The finding views to print, each cause followed by its follow-ons.
+        views: The main finding views to print, each cause followed by its follow-ons.
         console: The console to print on.
+        show_no_issues: Whether every unpartitioned view belongs to an always-listed rule.
     """
     index = 0
     while index < len(views):
@@ -365,7 +378,7 @@ def _print_findings(report: RedactedReport, views: list[FindingView], console: C
             index += 1
         if follow_ons:
             _print_follow_ons(follow_ons, console)
-    if all(view.finding.rule in ALWAYS_LISTED_RULES for view in views):
+    if show_no_issues:
         console.print(Text("No issues found within this command's stated scope."))
     not_run = not_run_summaries(report)
     if not_run:
@@ -527,8 +540,12 @@ def print_redacted_report(
         return
     records = read_execution_records(report.execution)
     views = finding_views(report, show_hidden=options.show_passed)
+    show_no_issues = all(view.finding.rule in ALWAYS_LISTED_RULES for view in views)
+    main_views, prose_items, truncation_notes = partition_prose_views(views)
+    readability_summaries = extract_readability_summaries(report)
     _print_summary(report, records, options, console)
-    _print_findings(report, views, console)
+    _print_findings(report, main_views, console, show_no_issues=show_no_issues)
+    print_prose_section(prose_items, truncation_notes, readability_summaries, console)
     _print_suggestions(
         suggestion_views(report, show_hidden=options.show_passed),
         records.silenced_suggestions,

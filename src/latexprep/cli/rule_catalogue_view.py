@@ -94,6 +94,38 @@ def _activation_line(activation: RuleActivation) -> str:
     return f"{line} {activation.note.replace('`', '')}" if activation.note else line
 
 
+_TUNING_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("Vale", ("vale_",)),
+    ("Harper", ("harper_",)),
+    ("Hunspell", ("hunspell_",)),
+    ("Proselint", ("proselint_",)),
+    ("GNU diction", ("diction_",)),
+    ("GNU style", ("style_",)),
+    ("LanguageTool", ("languagetool_",)),
+    ("Typos", ("typos_",)),
+)
+
+
+def _print_tuning_settings(rule: Rule, console: Console) -> None:
+    """Print tuning settings, grouped cleanly by tool when a rule has many prose knobs."""
+    if not rule.tuning_settings:
+        return
+    if len(rule.tuning_settings) <= 6:
+        rendered = ", ".join(f"{group}.{field}" for group, field in rule.tuning_settings)
+        console.print(Text(f"Tuning: {rendered}"))
+        return
+    grouped: dict[str, list[str]] = {}
+    for group, field in rule.tuning_settings:
+        label = next(
+            (name for name, prefixes in _TUNING_GROUPS if field.startswith(prefixes)),
+            "Shared",
+        )
+        grouped.setdefault(label, []).append(f"{group}.{field}")
+    console.print(Text("Tuning:"))
+    for label, fields in grouped.items():
+        console.print(Text(f"  {label}: {', '.join(fields)}"))
+
+
 def print_rule_explanation(rule: Rule, console: Console, *, defaults: Settings) -> None:
     """Explain one check: what it examines, when it runs, the suggested fix and its name.
 
@@ -114,6 +146,7 @@ def print_rule_explanation(rule: Rule, console: Console, *, defaults: Settings) 
     console.print(Text(f"Reviewable: {review_line}"))
     if rule.optional_tools:
         console.print(Text(f"Optional tools: {', '.join(rule.optional_tools)}"))
+    _print_tuning_settings(rule, console)
     console.print(Text(f"Next: {rule.fix}"))
     if rule.reference_url:
         console.print(Text(f"Reference: {rule.reference_url}"))

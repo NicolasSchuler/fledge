@@ -446,6 +446,349 @@ class OnlineDisclosureTests(unittest.TestCase):
         self.assertNotIn("No issues found", shown)
 
 
+class ProsePresentationTests(unittest.TestCase):
+    """Readable prose/readability presentation across terminal, compact, HTML, CI and rules."""
+
+    def _mixed_prose_report(self) -> Report:
+        return Report(
+            "inspect",
+            main="main.tex",
+            outcome=Outcome.BLOCKED,
+            findings=[
+                Finding(
+                    "source.missing_input",
+                    "Missing included file 'appendix.tex'.",
+                    severity="error",
+                    status="failed",
+                    path="main.tex",
+                    line=3,
+                ),
+                Finding(
+                    "style.prose_typos",
+                    "typos: Possible typo 'teh' -> the",
+                    severity="warning",
+                    status="failed",
+                    path="main.tex",
+                    line=14,
+                    suggestion="Replace 'teh' with the.",
+                    details={
+                        "tool": "typos",
+                        "linter_rule": "typo",
+                        "matched_text": "teh",
+                        "corrections": ["the"],
+                        "column": 9,
+                    },
+                ),
+                Finding(
+                    "style.prose_typos",
+                    "hunspell: Unknown word 'ResNet' (no suggestions)",
+                    severity="warning",
+                    status="failed",
+                    path="main.tex",
+                    line=18,
+                    details={
+                        "tool": "hunspell",
+                        "linter_rule": "hunspell.spelling",
+                        "matched_text": "ResNet",
+                        "suggestions": [],
+                    },
+                ),
+                Finding(
+                    "style.prose_typos",
+                    "hunspell: Unknown word 'ResNet' (no suggestions)",
+                    severity="warning",
+                    status="failed",
+                    path="main.tex",
+                    line=42,
+                    details={
+                        "tool": "hunspell",
+                        "linter_rule": "hunspell.spelling",
+                        "matched_text": "ResNet",
+                        "suggestions": [],
+                    },
+                ),
+                Finding(
+                    "style.prose_typos",
+                    "vale: Tool unavailable",
+                    severity="warning",
+                    status="inconclusive",
+                    details={"tool": "vale", "missing_tools": ["vale"]},
+                ),
+                Finding(
+                    "style.prose_readability",
+                    "Readability: 142 sentences, avg 21.5 words, 14% passive, Kincaid 12.4.",
+                    severity="info",
+                    status="passed",
+                    path="main.tex",
+                    details={
+                        "tool": "style",
+                        "readability_summary": True,
+                        "metrics": {"sentences": 142, "avg_sentence_words": 21.5},
+                    },
+                ),
+            ],
+        )
+
+    def test_prose_section_readability_line_and_unknown_word_digest(self) -> None:
+        from latexprep.cli.ci_annotations import render_ci_annotations
+        from latexprep.cli.html_report import render_html
+        from latexprep.cli.rule_catalogue_view import print_rule_explanation
+        from latexprep.core.rules.rules import BY_CODE
+        from latexprep.core.settings import Settings
+
+        report = self._mixed_prose_report()
+        terminal = render_terminal(report)
+        self.assertIn("Missing included file", terminal)
+        self.assertIn("Tool unavailable", terminal)
+        self.assertIn("Prose and readability (advisory warnings — never block)", terminal)
+        self.assertNotIn("exit 1", terminal)
+        self.assertIn(
+            "Readability: 142 sentences, avg 21.5 words, 14% passive, Kincaid 12.4.", terminal
+        )
+        self.assertIn("main.tex:14:9  STY402 [typos]  Possible typo 'teh' -> the", terminal)
+        # Repeated unknown words collapse into a digest with copyable accept_words snippet.
+        self.assertIn("Repeated unknown words:", terminal)
+        self.assertIn("'ResNet' (2x: main.tex:18, main.tex:42)", terminal)
+        self.assertIn('accept_words = ["ResNet"]', terminal)
+        self.assertNotIn("No issues found", terminal)
+
+        # Prose-only warning report must NOT print "No issues found".
+        prose_only = Report(
+            "inspect",
+            main="main.tex",
+            outcome=Outcome.PASSED_WITH_ADVISORIES,
+            findings=[
+                Finding(
+                    "style.prose_typos",
+                    "typos: Possible typo 'teh' -> the",
+                    severity="warning",
+                    status="failed",
+                    path="main.tex",
+                    line=14,
+                    details={"tool": "typos", "linter_rule": "typo", "matched_text": "teh"},
+                )
+            ],
+        )
+        prose_only_term = render_terminal(prose_only)
+        self.assertNotIn("No issues found", prose_only_term)
+        self.assertIn("Prose and readability (advisory warnings — never block)", prose_only_term)
+
+        # Clean readability-only report shows the Readability line without warning header.
+        clean_readability = Report(
+            "inspect",
+            main="main.tex",
+            outcome=Outcome.PASSED,
+            findings=[
+                Finding(
+                    "style.prose_readability",
+                    "Readability: 50 sentences, avg 18.0 words, 10% passive, Kincaid 11.2.",
+                    severity="info",
+                    status="passed",
+                    path="main.tex",
+                    details={"tool": "style", "readability_summary": True, "metrics": {}},
+                )
+            ],
+        )
+        clean_term = render_terminal(clean_readability)
+        self.assertIn("No issues found within this command's stated scope.", clean_term)
+        self.assertIn(
+            "Readability: 50 sentences, avg 18.0 words, 10% passive, Kincaid 11.2.", clean_term
+        )
+        self.assertNotIn("advisory warnings", clean_term)
+        clean_html = render_html(clean_readability)
+        self.assertIn('class="readability-summary"', clean_html)
+        self.assertNotIn("Advisory prose warnings", clean_html)
+        self.assertNotIn("exit 1", clean_html)
+
+        # HTML renders a dedicated prose table + readability strip + accept_words snippet.
+        html = render_html(report)
+        self.assertIn('id="prose-readability"', html)
+        self.assertIn('class="readability-summary"', html)
+        self.assertIn("Repeated unknown words", html)
+        self.assertIn("accept_words", html)
+
+        # CI annotations emit prose advisories as ::notice with col= while blockers stay ::error.
+        ci = render_ci_annotations(report)
+        self.assertIn("::error title=", ci)
+        self.assertIn("::notice title=STY402 Local prose checks,file=main.tex,line=14,col=9::", ci)
+
+        # Grouped tuning settings in `fledge rule STY402`.
+        buf = StringIO()
+        print_rule_explanation(
+            BY_CODE["STY402"],
+            Console(file=buf, width=120, color_system=None, markup=False, highlight=False),
+            defaults=Settings(),
+        )
+        rule_out = buf.getvalue()
+        self.assertIn("Tuning:", rule_out)
+        self.assertIn("Vale:", rule_out)
+        self.assertIn("Harper:", rule_out)
+        self.assertIn("LanguageTool:", rule_out)
+
+    def test_prose_report_edge_cases_html_and_ci_cap(self) -> None:
+        from latexprep.cli._prose_report import prose_tool_name
+
+        self.assertEqual(
+            prose_tool_name(Finding("online.languagetool", "m", severity="warning")),
+            "languagetool",
+        )
+        self.assertEqual(
+            prose_tool_name(Finding("style.prose_typos", "m", severity="warning")),
+            "prose",
+        )
+        many_findings: list[Finding] = [
+            Finding(
+                "online.languagetool",
+                "LanguageTool (R1): Replace word",
+                severity="warning",
+                status="failed",
+                path="main.tex",
+                line=5,
+                suggestion="Consider rewriting this sentence.",
+                details={"rule_id": "R1", "column": 4},
+            ),
+            Finding(
+                "style.prose_typos",
+                "vale: Same text",
+                severity="warning",
+                status="failed",
+                path="main.tex",
+                suggestion="Same text",
+                details={"tool": "vale", "linter_rule": "Vale.Spelling", "matched_text": "a b"},
+            ),
+            Finding(
+                "style.prose_typos",
+                "hunspell: Unknown word",
+                severity="warning",
+                status="failed",
+                suggestion=None,
+                details={
+                    "tool": "hunspell",
+                    "linter_rule": "hunspell.spelling",
+                    "matched_text": "FooBar",
+                    "suggestions": ["Foo"],
+                },
+            ),
+            Finding(
+                "style.prose_typos",
+                "hunspell: Unknown word",
+                severity="warning",
+                status="failed",
+                path="a.tex",
+                line=2,
+                details={
+                    "tool": "hunspell",
+                    "linter_rule": "hunspell.spelling",
+                    "matched_text": "FooBar",
+                    "suggestions": ["Foo", "Bar"],
+                },
+            ),
+            Finding(
+                "style.prose_typos",
+                "typos: 4 more prose suggestions are not listed.",
+                severity="warning",
+                status="failed",
+                path="main.tex",
+                details={"tool": "typos", "not_listed": 4},
+            ),
+        ]
+        # Add 30 more prose warnings to exercise the CI annotation prose cap.
+        many_findings.extend(
+            Finding(
+                "style.prose_typos",
+                f"vale: Style note {idx}",
+                severity="warning",
+                status="failed",
+                path="main.tex",
+                line=10 + idx,
+                details={"tool": "vale", "linter_rule": f"Style.R{idx}"},
+            )
+            for idx in range(30)
+        )
+        from latexprep.cli.ci_annotations import render_ci_annotations
+        from latexprep.cli.html_report import render_html
+
+        report = Report(
+            "inspect",
+            main="main.tex",
+            outcome=Outcome.PASSED_WITH_ADVISORIES,
+            findings=many_findings,
+        )
+        term = render_terminal(report)
+        self.assertIn("Next: Consider rewriting this sentence.", term)
+        self.assertIn("FooBar", term)
+        self.assertIn("-> Foo, Bar", term)
+        self.assertIn("typos: 4 more prose suggestions are not listed.", term)
+        self.assertNotIn("(see --json for details)", term)
+        html = render_html(report)
+        self.assertIn("4 more prose suggestions are not listed.", html)
+        self.assertIn("Consider rewriting this sentence.", html)
+        self.assertIn("&rarr; Foo, Bar", html)
+        self.assertNotIn("exit 1", html)
+        ci = render_ci_annotations(report)
+        self.assertIn("additional prose warnings omitted from CI annotations", ci)
+
+        # Multi-document attribution & multi-tool same-location grouping.
+        multi = Report(
+            "inspect",
+            outcome=Outcome.PASSED_WITH_ADVISORIES,
+            findings=[
+                Finding(
+                    "style.prose_readability",
+                    "Readability: 10 sentences, avg 12.0 words.",
+                    severity="info",
+                    status="passed",
+                    path="paper.tex",
+                    details={"tool": "style", "readability_summary": True, "document": "paper.tex"},
+                ),
+                Finding(
+                    "style.prose_readability",
+                    "Readability: 8 sentences, avg 15.0 words.",
+                    severity="info",
+                    status="passed",
+                    path="supp.tex",
+                    details={"tool": "style", "readability_summary": True, "document": "supp.tex"},
+                ),
+                Finding(
+                    "style.prose_typos",
+                    "hunspell: Unknown word 'ResNet'",
+                    severity="warning",
+                    status="failed",
+                    path="shared.tex",
+                    line=4,
+                    details={
+                        "tool": "hunspell",
+                        "linter_rule": "hunspell.spelling",
+                        "matched_text": "ResNet",
+                        "document": "paper.tex",
+                    },
+                ),
+                Finding(
+                    "style.prose_typos",
+                    "vale: Unknown word 'ResNet'",
+                    severity="warning",
+                    status="failed",
+                    path="shared.tex",
+                    line=4,
+                    details={
+                        "tool": "vale",
+                        "linter_rule": "Vale.Spelling",
+                        "matched_text": "ResNet",
+                        "document": "paper.tex",
+                    },
+                ),
+            ],
+        )
+        multi_term = render_terminal(multi)
+        self.assertIn("paper.tex: Readability: 10 sentences", multi_term)
+        self.assertIn("supp.tex: Readability: 8 sentences", multi_term)
+        self.assertIn("paper.tex: shared.tex:4", multi_term)
+        self.assertNotIn("(+1 more)", multi_term)
+        multi_html = render_html(multi)
+        self.assertIn("paper.tex: Readability: 10 sentences", multi_html)
+        self.assertIn("supp.tex: Readability: 8 sentences", multi_html)
+
+
 class ConsoleFactoryTests(unittest.TestCase):
     """The consoles of standard output and standard error: blanks, terminals and literal text."""
 

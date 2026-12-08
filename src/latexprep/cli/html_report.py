@@ -15,6 +15,11 @@ from importlib import resources
 from ..core.package_inventory import PackageStatus
 from ..core.report import RedactedReport, Report, redact_report
 from ._previews import pdf_previews_html
+from ._prose_report import (
+    extract_readability_summaries,
+    partition_prose_views,
+    prose_section_html,
+)
 from ._regions import regions_html
 from ._text import escape_html
 from .finding_view import (
@@ -169,8 +174,11 @@ def _findings_html(report: RedactedReport, views: list[FindingView]) -> list[str
         The HTML parts of the findings section.
     """
     parts = ["<h2>Findings and actions</h2>"]
-    for index, view in enumerate(views, 1):
+    main_views, prose_items, truncation_notes = partition_prose_views(views)
+    readability_summaries = extract_readability_summaries(report)
+    for index, view in enumerate(main_views, 1):
         parts.extend(_finding_html(view, index, report))
+    parts.extend(prose_section_html(prose_items, truncation_notes, readability_summaries))
     if not_run := not_run_summaries(report):
         parts.append(
             "<section><h3>Checks that did not run</h3>"

@@ -12,6 +12,7 @@ from __future__ import annotations
 from ..core.path_safety import is_relative_posix_path
 from ..core.report import RedactedReport, Report, redact_report
 from ..core.text_safety import escape_annotation_text
+from ._prose_report import MAX_PROSE_CI_ANNOTATIONS, is_compact_prose_view
 from .finding_view import (
     DEFAULT_RENDER_OPTIONS,
     FindingView,
@@ -44,7 +45,13 @@ def render_ci_annotations(
 def _level(view: FindingView) -> str:
     """Choose the annotation command of a finding: error, warning or notice."""
     finding = view.finding
-    if view.review or view.cause or finding.status == "passed" or finding.is_suggestion:
+    if (
+        view.review
+        or view.cause
+        or finding.status == "passed"
+        or finding.is_suggestion
+        or is_compact_prose_view(view)
+    ):
         return "notice"
     return {"error": "error", "warning": "warning"}.get(finding.severity, "notice")
 
@@ -68,6 +75,9 @@ def _file_fields(view: FindingView, prefix: str) -> list[str]:
     fields = ["file=" + escape_annotation_text(path, property_value=True)]
     if type(finding.line) is int and finding.line > 0:
         fields.append(f"line={finding.line}")
+        col = finding.details.get("column")
+        if type(col) is int and col > 0:
+            fields.append(f"col={col}")
     return fields
 
 
@@ -115,7 +125,24 @@ def render_redacted_ci_annotations(
     """
     views = finding_views(public, show_hidden=options.show_passed)
     prefix = options.annotation_prefix.strip("/")
-    lines = [_annotation(view, prefix) for view in views]
+    lines: list[str] = []
+    prose_emitted = 0
+    prose_omitted = 0
+    for view in views:
+        if is_compact_prose_view(view):
+            if prose_emitted >= MAX_PROSE_CI_ANNOTATIONS:
+                prose_omitted += 1
+                continue
+            prose_emitted += 1
+        lines.append(_annotation(view, prefix))
+    if prose_omitted:
+        lines.append(
+            "::notice title=Prose checks::"
+            + escape_annotation_text(
+                f"{prose_omitted} additional prose warning"
+                f"{'' if prose_omitted == 1 else 's'} omitted from CI annotations."
+            )
+        )
     lines.extend(
         f"::notice title=Not run::{escape_annotation_text(line)}"
         for line in not_run_summaries(public)
