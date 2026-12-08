@@ -20,9 +20,13 @@ from .support import Occurrence, StyleContext
 
 # White space within one paragraph: spaces and tabs, with at most one line break.
 _SPACE = r"(?:[ \t]+(?:\r?\n[ \t]*)?|\r?\n[ \t]*)"
-# A word ending in a letter, white space, then a reference or citation that wants a tie.
+# Common reference/citation abbreviations ending in a period (Fig., Sec., Tab., Eq., ...).
+_REF_ABBREV = r"(?:Figs?|Secs?|Tabs?|Eqs?|Ch|App|Alg|Thm|Lem|Def|Prop|Cor|Rem|Ex|Vol|No|pp?)\."
+# A word ending in a letter (or a reference abbreviation ending in '.'), white space, then
+# a reference or citation that wants a tie.
 _UNTIED_REFERENCE = re.compile(
-    rf"(?<![\\\w])\w*[^\W\d_](?P<space>{_SPACE})\\(?P<command>ref|eqref|cref|cite)(?![A-Za-z@])"
+    rf"(?<![\\\w])(?:{_REF_ABBREV}|\w*[^\W\d_])(?P<space>{_SPACE})"
+    r"\\(?P<command>ref|eqref|cref|cite)(?![A-Za-z@])"
 )
 # "et al." followed by white space and a lower-case word, a command or a parenthesis: the
 # sentence does not end, but TeX sets the wider space that follows a sentence.

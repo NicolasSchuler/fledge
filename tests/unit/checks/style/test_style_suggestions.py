@@ -338,8 +338,10 @@ class TypographyTests(StyleTestCase):
     def test_untied_references(self) -> None:
         body = "As Figure \\ref{f} and see\n\\cite{k} show, in \\cref{t} and Eq. \\eqref{e}."
         findings = self.suggestions(body, "STY301")
-        self.assert_suggested(findings, [3, 4, 4])
-        self.assertEqual([finding.details["word"] for finding in findings], ["Figure", "see", "in"])
+        self.assert_suggested(findings, [3, 4, 4, 4])
+        self.assertEqual(
+            [finding.details["word"] for finding in findings], ["Figure", "see", "in", "Eq."]
+        )
         clean = (
             "As Figure~\\ref{f}, see~\\cite{k}, Figure%\n\\ref{g}, \\item \\cite{x}, "
             "(\\ref{a}), $x \\ref{b}$ and 2020 \\cite{y}."
@@ -584,7 +586,45 @@ class StyleCleanCaseTests(StyleTestCase):
         self.assert_clean(
             "STY401",
             "Our modeling, the dataset, \\begin{center}text\\end{center} the color center, "
-            "\\centering and \\label{modelling}; the analyses are analyzed.",
+            "\\centering and \\label{modelling}; the analyses are analyzed; we re-form the "
+            "committee for tax reform.",
+        )
+
+    @clean_case("STY316")
+    def test_abbreviation_spacing_clean(self) -> None:
+        self.assert_clean(
+            "STY316",
+            "Methods, e.g., neural nets, i.e.\\ models, cf.~\\cite{a}, and A vs.\\ B.",
+        )
+        self.assert_clean(
+            "STY316",
+            "Methods, e.g. neural nets and cf. Section~2.",
+            preamble="\\frenchspacing\n",
+        )
+
+    @clean_case("STY404")
+    def test_acronym_hygiene_clean(self) -> None:
+        self.assert_clean(
+            "STY404",
+            "\\begin{abstract}We study Large Language Models (LLM). "
+            "Each LLM scales.\\end{abstract}\n"
+            "We study Large Language Models (LLM) and measure CO2 levels in Part II (II).\n"
+            "Later we evaluate the LLM benchmark.",
+        )
+
+    @clean_case("STY405")
+    def test_crossref_naming_clean(self) -> None:
+        self.assert_clean(
+            "STY405",
+            "Figure~\\ref{fig:1} starts a sentence. In Fig.~\\ref{fig:2} and Fig.~\\ref{fig:3}, "
+            "all mid-sentence references are consistent; ``Figure~\\ref{fig:q}'' is quoted.",
+        )
+
+    @clean_case("STY406")
+    def test_latin_abbreviations_clean(self) -> None:
+        self.assert_clean(
+            "STY406",
+            "Smith et al.~\\cite{a} show examples, e.g., apples, i.e., fruit, cf.~Table~1, etc.",
         )
 
     @clean_case("STY501")
@@ -599,3 +639,139 @@ class StyleCleanCaseTests(StyleTestCase):
             self.root, "main.tex", selection=CheckSelection(select=("ALL", "STY501"))
         )
         self.assertEqual(findings, [])
+
+
+class AcademicProseStyleTests(StyleTestCase):
+    r"""``STY316`` and ``STY404`` to ``STY406``, plus ``STY301``/``STY401`` extensions."""
+
+    def test_abbreviation_spacing(self) -> None:
+        body = (
+            "We compare methods, e.g. neural models and i.e. linear fits.\n"
+            "See cf. \\cite{a} and A vs. b.\n"
+            "American e.g., neural nets and e.g.\\ fine models stay clean.\n"
+        )
+        self.assert_suggested(self.suggestions(body, "STY316"), [3, 3, 4, 4])
+        self.assertEqual(self.suggestions(body, "STY316", preamble="\\frenchspacing\n"), [])
+
+    def test_acronym_hygiene(self) -> None:
+        body = (
+            "\\begin{abstract}\n"
+            "We introduce Graph Neural Network (GNN) once.\n"
+            "\\end{abstract}\n"
+            "We evaluate Large Language Model (LLM) on benchmarks.\n"
+            "The LLM model achieves high accuracy.\n"
+            "We never reuse Support Vector Machine (SVM) below.\n"
+        )
+        findings = self.suggestions(body, "STY404")
+        kinds = [(f.details.get("acronym"), f.details.get("kind")) for f in findings]
+        self.assertEqual(
+            kinds,
+            [("GNN", "defined_once"), ("LLM", "ras_syndrome"), ("SVM", "defined_once")],
+        )
+
+    def test_crossref_naming(self) -> None:
+        body = (
+            "Figure~\\ref{f0} starts a sentence.\n"
+            "We plot in Fig.~\\ref{f1} and Fig.~\\ref{f2}, while also showing "
+            "in Figure~\\ref{f3} and in Figure~\\ref{f4}.\n"
+        )
+        findings = self.suggestions(body, "STY405")
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0].details, {"Figure": 2, "Fig.": 2})
+
+    def test_latin_abbreviations(self) -> None:
+        body = (
+            "Smith et. al. and Jones et al, wrote about this.\n"
+            "Items e.g, apples, i.e oranges, c.f. notes, and etc.\n"
+        )
+        findings = self.suggestions(body, "STY406")
+        self.assertEqual(len(findings), 6)
+
+    def test_sty301_abbreviated_refs_and_sty401_compounds_and_ise_ize(self) -> None:
+        untied = "See Fig. \\ref{f1} and Eq. \\eqref{e1}.\nSentence ends. \\cite{a}.\n"
+        self.assert_suggested(self.suggestions(untied, "STY301"), [3, 3])
+        variants = (
+            "Our pre-trained model beats pretrained baselines.\n"
+            "We regularise the loss and regularize the weights.\n"
+            "We re-form the board for tax reform.\n"
+        )
+        findings = self.suggestions(variants, "STY401")
+        keys = {tuple(sorted(f.details)) for f in findings}
+        self.assertIn(("pre-trained", "pretrained"), keys)
+        self.assertIn(("regularise", "regularize"), keys)
+        self.assertNotIn(("re-form", "reform"), keys)
+
+    def test_academic_prose_edge_branches(self) -> None:
+        from latexprep.checks.style.academic_prose import _plausible_expansion
+
+        # \frenchspacing followed by \nonfrenchspacing restores STY316; comment breaks space check.
+        body = "Compare e.g. models and i.e.%\n comment.\n"
+        findings = self.suggestions(
+            body, "STY316", preamble="\\frenchspacing\n\\nonfrenchspacing\n"
+        )
+        self.assertEqual(len(findings), 1)
+
+        # _plausible_expansion rejects non-expansions cleanly.
+        for prefix, acr in (
+            ("Single", "AB"),
+            ("Two words", "A1"),
+            ("the and of", "AB"),
+            ("Completely Different Words", "XYZ"),
+            ("Large Language in", "LLI"),
+        ):
+            self.assertIsNone(_plausible_expansion(prefix, acr))
+
+        # Unrelated parentheticals and RAS inside abstract are handled cleanly.
+        acr_body = (
+            "\\begin{abstract}\n"
+            "We evaluate Large Language Model (LLM) here. The LLM model is abstract-only.\n"
+            "\\end{abstract}\n"
+            "We also test Large Language Model (LLM) in body; unrelated text (XYZ) is ignored.\n"
+            "The LLM scales well.\n"
+        )
+        acr_findings = self.suggestions(acr_body, "STY404")
+        self.assertEqual(len(acr_findings), 1)
+        self.assertEqual(acr_findings[0].details.get("kind"), "ras_syndrome")
+
+    def test_academic_prose_review_regressions(self) -> None:
+        # STY316: late, scoped, macro-defined or dead \frenchspacing never hides earlier hits.
+        body316 = (
+            "First e.g. case.\n"
+            "{\\frenchspacing Scoped e.g. ok.} After e.g. case.\n"
+            "\\newcommand{\\myfs}{\\frenchspacing}\n"
+            "\\iffalse \\frenchspacing \\fi\n"
+            "Before late e.g. case. \\frenchspacing Late e.g. ok.\n"
+        )
+        self.assert_suggested(self.suggestions(body316, "STY316"), [3, 4, 7])
+
+        # STY404: unrelated initials do not count as expansion; RAS acronym match is case-sensitive.
+        body404 = (
+            "We evaluated the largest service provider (LLM).\n"
+            "We define Controller Area Network (CAN) and use CAN here; we can network daily.\n"
+            "We study Retrieval-Augmented Generation (RAG) and Out of Distribution (OOD) once.\n"
+        )
+        findings404 = self.suggestions(body404, "STY404")
+        kinds404 = [(f.details.get("acronym"), f.details.get("kind")) for f in findings404]
+        self.assertEqual(kinds404, [("RAG", "defined_once"), ("OOD", "defined_once")])
+
+        # STY405: \emph{...} stays mid-sentence; \item and blank lines start sentences; Fig.\ works.
+        body405 = (
+            "\\begin{itemize}\n"
+            "\\item Figure~\\ref{f0} starts an item.\n"
+            "\\end{itemize}\n"
+            "See \\emph{both} Figure~\\ref{f1} and \\emph{all} Figure~\\ref{f2}.\n"
+            "Also Fig.\\ \\ref{f3} and Fig.~\\ref{f4}.\n"
+        )
+        findings405 = self.suggestions(body405, "STY405")
+        self.assertEqual(len(findings405), 1)
+        self.assertEqual(findings405[0].details, {"Figure": 2, "Fig.": 2})
+
+        # STY406: C.F. Gauss / e.e / i.g stay clean; soft-wrapped "et al\nword" is flagged.
+        body406 = "C.F. Gauss noted e.e and i.g remain valid.\nJones et al\nshowed this.\n"
+        findings406 = self.suggestions(body406, "STY406")
+        self.assertEqual(len(findings406), 1)
+
+        # STY401: meaning-changing re-sent / resent stays clean.
+        self.assertEqual(
+            self.suggestions("We re-sent the letter, but still resent the handling.", "STY401"), []
+        )

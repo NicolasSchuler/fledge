@@ -26,6 +26,12 @@ from ...core.rules.rules import BY_CODE
 from ...tex.expanded_document import ExpandedDocument, environment_regions
 from ...tex.literal_metadata import accessibility_metadata
 from ...tex.manuscript_vocabulary import FLOAT_ENVIRONMENTS
+from .academic_prose import (
+    abbreviation_spacing,
+    acronym_hygiene,
+    crossref_naming,
+    latin_abbreviations,
+)
 from .editorial import (
     author_year_citations,
     duplicate_words_and_cite_keys,
@@ -74,7 +80,85 @@ _SPELLING_PAIRS = (
         r"optimiz(?:e|es|ed|ing|ation|ations|er)",
     ),
     ("normalise", r"normalis(?:e|es|ed|ing|ation)", "normalize", r"normaliz(?:e|es|ed|ing|ation)"),
+    (
+        "generalise",
+        r"generalis(?:e|es|ed|ing|ation)",
+        "generalize",
+        r"generaliz(?:e|es|ed|ing|ation)",
+    ),
+    (
+        "regularise",
+        r"regularis(?:e|es|ed|ing|ation)",
+        "regularize",
+        r"regulariz(?:e|es|ed|ing|ation)",
+    ),
+    ("visualise", r"visualis(?:e|es|ed|ing|ation)", "visualize", r"visualiz(?:e|es|ed|ing|ation)"),
+    (
+        "characterise",
+        r"characteris(?:e|es|ed|ing|ation)",
+        "characterize",
+        r"characteriz(?:e|es|ed|ing|ation)",
+    ),
+    (
+        "parameterise",
+        r"parameteris(?:e|es|ed|ing|ation)",
+        "parameterize",
+        r"parameteriz(?:e|es|ed|ing|ation)",
+    ),
+    ("summarise", r"summaris(?:e|es|ed|ing)", "summarize", r"summariz(?:e|es|ed|ing)"),
+    (
+        "initialise",
+        r"initialis(?:e|es|ed|ing|ation)",
+        "initialize",
+        r"initializ(?:e|es|ed|ing|ation)",
+    ),
+    (
+        "standardise",
+        r"standardis(?:e|es|ed|ing|ation)",
+        "standardize",
+        r"standardiz(?:e|es|ed|ing|ation)",
+    ),
+    ("minimise", r"minimis(?:e|es|ed|ing|ation)", "minimize", r"minimiz(?:e|es|ed|ing|ation)"),
+    ("maximise", r"maximis(?:e|es|ed|ing|ation)", "maximize", r"maximiz(?:e|es|ed|ing|ation)"),
     ("data set", r"data[\s~]+sets?", "dataset", r"datasets?"),
+)
+_HYPHENATED_COMPOUND = re.compile(r"(?<![\\\w-])([A-Za-z]{2,16})-([A-Za-z]{2,16})(?![\w-])")
+_CLOSED_WORD = re.compile(r"(?<![\\\w-])([A-Za-z]{4,32})(?![\w-])")
+# Distinct-meaning hyphenated vs closed word pairs never treated as spelling variants.
+_EXCLUDED_COMPOUND_PAIRS = frozenset(
+    {
+        "co-op",
+        "de-sert",
+        "pre-sent",
+        "pro-ject",
+        "re-call",
+        "re-cite",
+        "re-count",
+        "re-cover",
+        "re-create",
+        "re-dress",
+        "re-fine",
+        "re-form",
+        "re-fuse",
+        "re-lay",
+        "re-lease",
+        "re-mark",
+        "re-move",
+        "re-pair",
+        "re-place",
+        "re-ply",
+        "re-press",
+        "re-search",
+        "re-sent",
+        "re-serve",
+        "re-sign",
+        "re-solve",
+        "re-sort",
+        "re-store",
+        "re-treat",
+        "re-turn",
+        "sub-ject",
+    }
 )
 
 
@@ -137,6 +221,43 @@ def _centered_floats(context: StyleContext) -> list[Occurrence]:
     ]
 
 
+def _hyphenated_vs_closed_variants(prose: str) -> list[Occurrence]:
+    """Find hyphenated compounds (``pre-trained``) mixed with their closed form (``pretrained``)."""
+    hyphen_offsets: dict[str, list[int]] = {}
+    for match in _HYPHENATED_COMPOUND.finditer(prose):
+        token = match.group().lower()
+        if token in _EXCLUDED_COMPOUND_PAIRS:
+            continue
+        hyphen_offsets.setdefault(token, []).append(match.start())
+    if not hyphen_offsets:
+        return []
+    cancellation_point()
+    needed_closed = {h.replace("-", "") for h in hyphen_offsets}
+    closed_offsets: dict[str, list[int]] = {}
+    for match in _CLOSED_WORD.finditer(prose):
+        word = match.group(1).lower()
+        if word in needed_closed:
+            closed_offsets.setdefault(word, []).append(match.start())
+    occurrences: list[Occurrence] = []
+    for hyphenated, h_offsets in sorted(hyphen_offsets.items()):
+        cancellation_point()
+        closed = hyphenated.replace("-", "")
+        c_offsets = closed_offsets.get(closed)
+        if not c_offsets:
+            continue
+        rarer = h_offsets if len(h_offsets) < len(c_offsets) else c_offsets
+        occurrences.append(
+            Occurrence(
+                rarer[0],
+                f"Both {hyphenated!r} ({len(h_offsets)}) and {closed!r} "
+                f"({len(c_offsets)}) occur; one spelling reads more consistently.",
+                suggestion=f"Use either {hyphenated!r} or {closed!r} throughout.",
+                details={hyphenated: len(h_offsets), closed: len(c_offsets)},
+            )
+        )
+    return occurrences
+
+
 def _spelling_variants(context: StyleContext) -> list[Occurrence]:
     """Find terms spelled in two ways in one document, such as behaviour and behavior.
 
@@ -164,6 +285,7 @@ def _spelling_variants(context: StyleContext) -> list[Occurrence]:
                 details={first: len(first_offsets), second: len(second_offsets)},
             )
         )
+    occurrences.extend(_hyphenated_vs_closed_variants(prose))
     return sorted(occurrences, key=lambda occurrence: occurrence.offset)
 
 
@@ -220,7 +342,11 @@ _CHECKS: dict[str, StyleCheck] = {
     "STY313": heading_hierarchy,
     "STY314": long_url_wrapping,
     "STY315": editorial_misc,
+    "STY316": abbreviation_spacing,
     "STY401": _spelling_variants,
+    "STY404": acronym_hygiene,
+    "STY405": crossref_naming,
+    "STY406": latin_abbreviations,
     "STY501": _accessibility_metadata,
 }
 STYLE_CODES = tuple(_CHECKS)

@@ -160,7 +160,8 @@ RULES = (
             "State what leaves the machine when online checks run: bibliography checks send "
             "DOI identifiers, URL destinations and bibliography titles to DOI, Crossref and "
             "selected public hosts without uploading the manuscript; when NET010 "
-            "(online_languagetool) is explicitly enabled, extracted body prose is sent to "
+            "(online_languagetool) is explicitly enabled, extracted body prose (with dead "
+            "regions blanked and raw LaTeX markup scrubbed to whitespace) is sent to "
             "LanguageTool Plus (with inputLogging=no) or the configured LanguageTool server. "
             "Online checks are off unless requested."
         ),
@@ -199,11 +200,11 @@ RULES = (
     Rule(
         code="NET010",
         name="online.languagetool",
-        title="LanguageTool Plus / server grammar and style check",
+        title="Online LanguageTool",
         description=(
             "Opt-in (--online + online_checks.online_languagetool): send extracted body "
-            "prose (as LanguageTool annotated text so inline math and LaTeX markup do not "
-            "trigger false grammar errors) to LanguageTool Plus (credentials from "
+            "prose (with dead regions blanked and raw LaTeX markup scrubbed to whitespace "
+            "inside LanguageTool annotated text) to LanguageTool Plus (credentials from "
             "FLEDGE_LANGUAGETOOL_USERNAME and FLEDGE_LANGUAGETOOL_API_KEY, always with "
             "inputLogging=no) or to an explicitly configured online_checks."
             "languagetool_server_url, mapping matches back to .tex line numbers. Non-blocking."
@@ -231,6 +232,8 @@ RULES = (
             ("online_checks", "languagetool_dicts"),
             ("online_checks", "languagetool_use_annotated_text"),
             ("online_checks", "languagetool_server_url"),
+            ("online_checks", "languagetool_auto_detect_language"),
+            ("online_checks", "languagetool_preferred_variants"),
         ),
     ),
 )

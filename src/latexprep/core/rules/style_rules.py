@@ -382,15 +382,29 @@ RULES = (
         reference_url=_L2TABU,
     ),
     Rule(
+        code="STY316",
+        name="style.abbreviation_spacing",
+        title="Sentence spacing after e.g., i.e., cf. or vs.",
+        description=(
+            "Mid-sentence 'e.g.', 'i.e.', 'cf.' or 'vs.' followed by a plain space and a "
+            "lower-case word, command or parenthesis, which TeX sets as wider sentence-ending "
+            "space. Skipped when \\frenchspacing is active or a comma follows." + _PROSE + _SCOPE
+        ),
+        tests=(_TESTS + "AcademicProseStyleTests.test_abbreviation_spacing",),
+        fix=r"Write e.g.\ before a word, or e.g., (American comma) or \frenchspacing.",
+        suggestion=True,
+        reference_url=_LSHORT,
+    ),
+    Rule(
         code="STY401",
         name="style.spelling_variants",
         title="Terms spelled in two ways",
         description=(
-            "Both spellings of a term from a short list in one document: behaviour and "
-            "behavior, modelling and modeling, analyse and analyze, colour and color, "
-            "centre and center, labelled and labeled, optimise and optimize, normalise and "
-            "normalize, data set and dataset. One finding per pair, at the first use of "
-            "the rarer spelling." + _PROSE + _SCOPE
+            "Both spellings of a term in one document: British/American spelling pairs "
+            "(such as behaviour/behavior, modelling/modeling, analyse/analyze, colour/color, "
+            "centre/center, labelled/labeled, -ise/-ize variants, data set/dataset) and "
+            "hyphenated vs closed compounds (such as pre-trained/pretrained). One finding "
+            "per pair, at the first use of the rarer spelling." + _PROSE + _SCOPE
         ),
         tests=(_TESTS + "WordingTests.test_spelling_variants",),
         fix="Choose one spelling, usually the one the venue's language variant uses.",
@@ -400,7 +414,7 @@ RULES = (
     Rule(
         code="STY402",
         name="style.prose_typos",
-        title="Prose spelling, grammar and style linting (external local linters)",
+        title="Local prose checks",
         description=(
             "Opt-in (prose_checks.linters or legacy manuscript_checks.check_prose_typos): "
             "run one or more configured offline prose linters (typos, vale, harper-cli, "
@@ -439,13 +453,18 @@ RULES = (
             ("prose_checks", "vale_rule_levels"),
             ("prose_checks", "harper_ignore_rules"),
             ("prose_checks", "harper_only_rules"),
+            ("prose_checks", "harper_enable_rules"),
             ("prose_checks", "hunspell_dictionaries"),
             ("prose_checks", "hunspell_dictionary_paths"),
+            ("prose_checks", "hunspell_warn_rare_words"),
+            ("prose_checks", "typos_corrections"),
             ("prose_checks", "proselint_disabled_checks"),
+            ("prose_checks", "proselint_enabled_checks"),
             ("prose_checks", "proselint_max_errors"),
             ("prose_checks", "diction_beginner"),
             ("prose_checks", "diction_ignore_double_words"),
             ("prose_checks", "diction_phrase_file"),
+            ("prose_checks", "diction_no_default_file"),
             ("prose_checks", "languagetool_level"),
             ("prose_checks", "languagetool_mother_tongue"),
             ("prose_checks", "languagetool_disabled_rules"),
@@ -460,7 +479,7 @@ RULES = (
     Rule(
         code="STY403",
         name="style.prose_readability",
-        title="Prose readability metrics and sentence complexity (GNU style)",
+        title="Readability (GNU style)",
         description=(
             "Opt-in (prose_checks.check_readability, style_max_sentence_words, style_max_ari, "
             "style_report_passive, or style_report_nominalizations): run GNU style over "
@@ -483,6 +502,8 @@ RULES = (
                     ("check_readability", False),
                     ("style_max_sentence_words", None),
                     ("style_max_ari", None),
+                    ("style_max_passive_pct", None),
+                    ("style_max_avg_sentence_words", None),
                     ("style_report_passive", False),
                     ("style_report_nominalizations", False),
                 ),
@@ -493,6 +514,52 @@ RULES = (
             ("prose_checks", "language"),
             ("prose_checks", "style_report_metrics"),
         ),
+    ),
+    Rule(
+        code="STY404",
+        name="style.acronym_hygiene",
+        title="Unused acronym definitions and redundant RAS nouns",
+        description=(
+            "An acronym explicitly defined via 'Full Name (ACR)' that is never used again "
+            "in its scope (abstract and body scoped separately), or redundant-noun RAS "
+            "syndrome repeating the final word of the expansion (such as 'LLM model')."
+            + _PROSE
+            + _SCOPE
+        ),
+        tests=(_TESTS + "AcademicProseStyleTests.test_acronym_hygiene",),
+        fix="Remove unused parenthetical abbreviations or drop the redundant repeated noun.",
+        suggestion=True,
+        reference_url=_LSHORT,
+    ),
+    Rule(
+        code="STY405",
+        name="style.crossref_naming",
+        title="Mixed full and abbreviated cross-reference prefixes",
+        description=(
+            "Mid-sentence manual cross-references mixing full and abbreviated prefixes "
+            "(Figure vs Fig., Section vs Sec., Table vs Tab., Equation vs Eq.) before \\ref "
+            "or \\eqref when both appear more than once mid-sentence. Sentence-initial full "
+            "forms are allowed." + _PROSE + _SCOPE
+        ),
+        tests=(_TESTS + "AcademicProseStyleTests.test_crossref_naming",),
+        fix="Use one consistent mid-sentence prefix convention (or cleveref \\cref).",
+        suggestion=True,
+        reference_url=_LSHORT,
+    ),
+    Rule(
+        code="STY406",
+        name="style.latin_abbreviations",
+        title="Malformed Latin abbreviations",
+        description=(
+            "Unambiguous malformed Latin abbreviations in body prose: 'et. al', 'et al' "
+            "missing its period, 'i.e'/'e.g' missing a period, 'c.f.', and redundant 'and etc.'."
+            + _PROSE
+            + _SCOPE
+        ),
+        tests=(_TESTS + "AcademicProseStyleTests.test_latin_abbreviations",),
+        fix="Use standard Latin punctuation ('et al.', 'e.g.', 'i.e.', 'cf.', 'etc.').",
+        suggestion=True,
+        reference_url=_LSHORT,
     ),
     Rule(
         code="STY501",
