@@ -96,6 +96,17 @@ def _check_vale_rule_level(location: str, value: object) -> None:
     require_choice(location, value, tuple(sorted(_VALE_RULE_LEVELS)))
 
 
+def _check_single_line_term(location: str, value: object) -> None:
+    """Validate one single-line correction key or replacement in ``typos_corrections``."""
+    require_text(
+        location,
+        value,
+        expected="a nonempty single-line term without line breaks",
+        pattern=_SINGLE_LINE_TERM.pattern,
+        max_length=128,
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class ProseCheckOptions:
     """Configuration for multi-linter prose checks, readability and LanguageTool rules.
@@ -122,19 +133,31 @@ class ProseCheckOptions:
         vale_rule_levels: Explicit ``(rule_pattern, level)`` overrides layered into Vale.
         harper_ignore_rules: Harper rule names passed via ``--ignore``.
         harper_only_rules: Harper rule names passed via ``--only``.
+        harper_enable_rules: Default-off Harper rule names enabled alongside standard rules.
         hunspell_dictionaries: Explicit Hunspell dictionary names (defaults from
             ``language``, for example ``"en_US"``).
         hunspell_dictionary_paths: Optional local directories holding ``.dic``/``.aff``
             pairs staged into Hunspell's ``DICPATH``.
+        hunspell_warn_rare_words: Pass ``-r`` to Hunspell to warn on rare dictionary words.
+        typos_corrections: Explicit ``(wrong, right)`` replacements layered into
+            ``typos.toml`` ``[default.extend-words]``.
         proselint_disabled_checks: Proselint check paths to disable in the staged config.
+        proselint_enabled_checks: Proselint check paths to explicitly enable (child overrides
+            parent disabled prefix).
         proselint_max_errors: Positive maximum findings limit written to proselint config.
-        diction_beginner: Pass ``-b`` (ignore common beginner mistakes) to GNU ``diction``.
+        diction_beginner: Pass ``-b`` (report common beginner mistakes) to GNU ``diction``.
         diction_ignore_double_words: Pass ``-d`` (skip repeated-word checks already
             covered by ``STY308``) to GNU ``diction``.
         diction_phrase_file: Optional project-relative custom phrase file for ``diction``.
+        diction_no_default_file: Pass ``-n`` to GNU ``diction`` (requires
+            ``diction_phrase_file``).
         check_readability: Whether to run GNU ``style`` readability analysis (``STY403``).
         style_max_sentence_words: Flag sentences longer than this word count (``style -l``).
         style_max_ari: Flag sentences with ARI above this threshold (``style -r``).
+        style_max_passive_pct: Warn when overall document passive-voice percentage exceeds
+            this limit (``0..100``).
+        style_max_avg_sentence_words: Warn when document average sentence length exceeds
+            this limit (``1..200``).
         style_report_passive: Flag sentences using passive voice (``style -p``).
         style_report_nominalizations: Flag sentences with nominalizations (``style -N``).
         style_report_metrics: Emit the document readability summary finding when
@@ -154,6 +177,8 @@ class ProseCheckOptions:
         "proselint_max_errors": Bounds(1, 10_000),
         "style_max_sentence_words": Bounds(1, 1_000),
         "style_max_ari": Bounds(0, 100),
+        "style_max_passive_pct": Bounds(0, 100),
+        "style_max_avg_sentence_words": Bounds(1, 200),
         "languagetool_cli_memory_mb": Bounds(256, 8_192),
     }
 
@@ -171,20 +196,28 @@ class ProseCheckOptions:
 
     harper_ignore_rules: tuple[str, ...] = ()
     harper_only_rules: tuple[str, ...] = ()
+    harper_enable_rules: tuple[str, ...] = ()
 
     hunspell_dictionaries: tuple[str, ...] = ()
     hunspell_dictionary_paths: tuple[str, ...] = ()
+    hunspell_warn_rare_words: bool = False
+
+    typos_corrections: tuple[tuple[str, str], ...] = ()
 
     proselint_disabled_checks: tuple[str, ...] = ()
+    proselint_enabled_checks: tuple[str, ...] = ()
     proselint_max_errors: int = 200
 
     diction_beginner: bool = False
     diction_ignore_double_words: bool = True
     diction_phrase_file: str | None = None
+    diction_no_default_file: bool = False
 
     check_readability: bool = False
     style_max_sentence_words: int | None = None
     style_max_ari: float | None = None
+    style_max_passive_pct: float | None = None
+    style_max_avg_sentence_words: float | None = None
     style_report_passive: bool = False
     style_report_nominalizations: bool = False
     style_report_metrics: bool = True
@@ -268,10 +301,27 @@ class ProseCheckOptions:
             item_format=_HARPER_RULE_NAME,
             max_items=_MAX_RULE_OVERRIDES,
         )
+        require_unique_strings(
+            "harper_enable_rules",
+            self.harper_enable_rules,
+            item_format=_HARPER_RULE_NAME,
+            max_items=_MAX_RULE_OVERRIDES,
+        )
         if set(self.harper_ignore_rules) & set(self.harper_only_rules):
             raise SettingsError(
                 "harper_ignore_rules and harper_only_rules cannot overlap",
                 ("harper_ignore_rules", "harper_only_rules"),
+            )
+        if set(self.harper_ignore_rules) & set(self.harper_enable_rules):
+            raise SettingsError(
+                "harper_ignore_rules and harper_enable_rules cannot overlap",
+                ("harper_ignore_rules", "harper_enable_rules"),
+            )
+        if self.harper_only_rules and self.harper_enable_rules:
+            raise SettingsError(
+                "harper_only_rules and harper_enable_rules cannot be combined "
+                "(list opt-in rules directly in harper_only_rules)",
+                ("harper_only_rules", "harper_enable_rules"),
             )
         require_unique_strings(
             "hunspell_dictionaries",
@@ -282,18 +332,42 @@ class ProseCheckOptions:
         require_unique_strings(
             "hunspell_dictionary_paths", self.hunspell_dictionary_paths, max_items=16
         )
+        require_pairs(
+            "typos_corrections",
+            self.typos_corrections,
+            first=_check_single_line_term,
+            second=_check_single_line_term,
+            unique_first=True,
+            max_items=_MAX_RULE_OVERRIDES,
+        )
         require_unique_strings(
             "proselint_disabled_checks",
             self.proselint_disabled_checks,
             item_format=_PROSELINT_CHECK_NAME,
             max_items=_MAX_RULE_OVERRIDES,
         )
+        require_unique_strings(
+            "proselint_enabled_checks",
+            self.proselint_enabled_checks,
+            item_format=_PROSELINT_CHECK_NAME,
+            max_items=_MAX_RULE_OVERRIDES,
+        )
+        if set(self.proselint_disabled_checks) & set(self.proselint_enabled_checks):
+            raise SettingsError(
+                "proselint_disabled_checks and proselint_enabled_checks cannot list the same check",
+                ("proselint_disabled_checks", "proselint_enabled_checks"),
+            )
         require_text(
             "diction_phrase_file",
             self.diction_phrase_file,
             expected="a nonempty project-relative file path",
             allow_none=True,
         )
+        if self.diction_no_default_file and not self.diction_phrase_file:
+            raise SettingsError(
+                "diction_no_default_file requires diction_phrase_file",
+                ("diction_no_default_file", "diction_phrase_file"),
+            )
 
     def _validate_languagetool_fields(self) -> None:
         """Validate shared LanguageTool options and cross-field constraints."""
@@ -346,6 +420,8 @@ class ProseCheckOptions:
             self.check_readability
             or self.style_max_sentence_words is not None
             or self.style_max_ari is not None
+            or self.style_max_passive_pct is not None
+            or self.style_max_avg_sentence_words is not None
             or self.style_report_passive
             or self.style_report_nominalizations
         )

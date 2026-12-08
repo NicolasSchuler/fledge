@@ -7,9 +7,11 @@ import unittest
 
 from latexprep.core.errors import PreparationError, SettingsError
 from latexprep.core.languagetool_schema import (
+    LanguageToolMatch,
     Utf16IndexMap,
     chunk_annotated_segments,
     chunk_plain_prose,
+    is_accepted_spelling_match,
     parse_languagetool_json,
     utf16_len,
     utf16_to_py_index,
@@ -101,10 +103,78 @@ class LanguageToolSchemaTests(unittest.TestCase):
             self.assertLessEqual(utf16_len(chunk.raw_text), 25)
             rel = chunk.base_offset - 50
             self.assertEqual(full[rel : rel + len(chunk.raw_text)], chunk.raw_text)
-            rebuilt = "".join(
+            # Wire annotation scrubs markup to spaces/newlines while keeping exact UTF-16 length.
+            wire_rebuilt = "".join(
                 entry.get("text") or entry.get("markup") or "" for entry in chunk.annotation
             )
-            self.assertEqual(rebuilt, chunk.raw_text)
+            self.assertEqual(utf16_len(wire_rebuilt), utf16_len(chunk.raw_text))
+            for entry in chunk.annotation:
+                if "markup" in entry:
+                    self.assertTrue(set(entry["markup"]) <= {" ", "\n"})
+
+    def test_annotated_markup_scrubbing_preserves_surrogate_utf16_offsets_and_visible_slice(
+        self,
+    ) -> None:
+        # Supplementary math symbol inside markup takes 2 UTF-16 units; scrubbed markup
+        # must expand to 2 spaces so offsets into visible prose remain exact.
+        segments = (
+            ProseSegment("markup", "$\\alpha \\cite{secret_key} \U0001d465$", "X"),
+            ProseSegment("text", " teh "),
+            ProseSegment("markup", "\\includegraphics{private/path.pdf}", ""),
+            ProseSegment("text", "end."),
+        )
+        chunks = chunk_annotated_segments(segments, base_offset=0, max_utf16_units=200)
+        self.assertEqual(len(chunks), 1)
+        chunk = chunks[0]
+        wire = json.dumps({"annotation": list(chunk.annotation)})
+        self.assertNotIn("secret_key", wire)
+        self.assertNotIn("private/path.pdf", wire)
+        self.assertNotIn("\\alpha", wire)
+
+        wire_concat = "".join(
+            entry.get("text") or entry.get("markup") or "" for entry in chunk.annotation
+        )
+        self.assertEqual(utf16_len(wire_concat), utf16_len(chunk.raw_text))
+        # LanguageTool reports the UTF-16 offset of "teh" against the wire string.
+        teh_wire_u16 = utf16_len(wire_concat[: wire_concat.index("teh")])
+        index_map = Utf16IndexMap(chunk.raw_text)
+        py_start = index_map.to_py_index(teh_wire_u16, strict=True)
+        py_end = index_map.to_py_index(teh_wire_u16 + 3, strict=True)
+        self.assertEqual(chunk.raw_text[py_start:py_end], "teh")
+        self.assertEqual(chunk.visible_slice(py_start, py_end), "teh")
+        # A span overlapping markup is never returned by visible_slice.
+        self.assertIsNone(chunk.visible_slice(0, py_end))
+
+    def test_is_accepted_spelling_match_sentence_initial_semantics(self) -> None:
+        spelling = LanguageToolMatch(
+            offset_utf16=0,
+            length_utf16=5,
+            message="Spelling",
+            short_message="",
+            rule_id="MORFOLOGIK_RULE_EN_US",
+            category_id="TYPOS",
+            issue_type="misspelling",
+            replacements=(),
+        )
+        grammar = LanguageToolMatch(
+            offset_utf16=0,
+            length_utf16=5,
+            message="Grammar",
+            short_message="",
+            rule_id="SOME_GRAMMAR",
+            category_id="GRAMMAR",
+            issue_type="grammar",
+            replacements=(),
+        )
+        accepted = frozenset({"ablation", "LaTeX", "iPhone", "x"})
+        self.assertTrue(is_accepted_spelling_match(spelling, "ablation", accepted))
+        self.assertTrue(is_accepted_spelling_match(spelling, "Ablation", accepted))
+        self.assertFalse(is_accepted_spelling_match(spelling, "ABLATION", accepted))
+        self.assertTrue(is_accepted_spelling_match(spelling, "LaTeX", accepted))
+        self.assertFalse(is_accepted_spelling_match(spelling, "latex", accepted))
+        self.assertFalse(is_accepted_spelling_match(spelling, "IPhone", accepted))
+        self.assertFalse(is_accepted_spelling_match(spelling, "X", accepted))
+        self.assertFalse(is_accepted_spelling_match(grammar, "ablation", accepted))
 
 
 class ProseAndOnlineOptionTests(unittest.TestCase):
@@ -177,3 +247,37 @@ class ProseAndOnlineOptionTests(unittest.TestCase):
             ProseCheckOptions(accept_words=("line1\nline2",))
         with self.assertRaises(SettingsError):
             ProseCheckOptions(reject_words=("bad\rword",))
+        with self.assertRaises(SettingsError):
+            ProseCheckOptions(
+                harper_ignore_rules=("AvoidContractions",),
+                harper_enable_rules=("AvoidContractions",),
+            )
+        with self.assertRaises(SettingsError):
+            ProseCheckOptions(
+                proselint_disabled_checks=("typography",),
+                proselint_enabled_checks=("typography",),
+            )
+        with self.assertRaises(SettingsError):
+            ProseCheckOptions(diction_no_default_file=True)
+        with self.assertRaises(SettingsError):
+            OnlineOptions(languagetool_preferred_variants=("en-US",))
+        # Valid Tier 2 options and readability triggers.
+        t2 = ProseCheckOptions(
+            harper_enable_rules=("AvoidContractions",),
+            hunspell_warn_rare_words=True,
+            typos_corrections=(("hte", "the"),),
+            proselint_disabled_checks=("typography",),
+            proselint_enabled_checks=("typography.symbols.curly_quotes",),
+            diction_phrase_file="phrases.txt",
+            diction_no_default_file=True,
+            style_max_passive_pct=25.0,
+            style_max_avg_sentence_words=24.0,
+        )
+        self.assertTrue(t2.readability_enabled)
+        self.assertTrue(ProseCheckOptions(style_max_passive_pct=20.0).readability_enabled)
+        self.assertTrue(ProseCheckOptions(style_max_avg_sentence_words=22.0).readability_enabled)
+        auto_lt = OnlineOptions(
+            languagetool_auto_detect_language=True,
+            languagetool_preferred_variants=("en-US", "de-DE"),
+        )
+        self.assertTrue(auto_lt.languagetool_auto_detect_language)

@@ -102,6 +102,7 @@ class DetailKey(StrEnum):
         STAGE: The job stage that produced the finding.
         PATH: The project-relative path inside an evidence or detail record.
         LINE: The line number inside an evidence or detail record.
+        COLUMN: The 1-based physical column inside the originating source file.
         REASON: A human-readable reason inside an evidence or detail record.
         PAGE: The PDF page the finding concerns.
         INPUT_LINE: The input line a build log reported for a file it did not resolve.
@@ -124,6 +125,7 @@ class DetailKey(StrEnum):
     STAGE = "stage"
     PATH = "path"
     LINE = "line"
+    COLUMN = "column"
     REASON = "reason"
     BYTES_READ = "bytes_read"
     PAGE = "page"

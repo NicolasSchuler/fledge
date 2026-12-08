@@ -76,6 +76,8 @@ class LanguageToolResponse:
         incomplete_results: Whether LanguageTool set ``warnings.incompleteResults``.
         incomplete_reason: Optional detail explaining incomplete results.
         detected_language: Detected language code when present.
+        detected_language_confidence: Confidence score (``0..1``) of ``detected_language``,
+            when reported by the server.
         software_version: LanguageTool version string when present.
         premium: Whether the server reported Premium/Plus capability.
     """
@@ -84,8 +86,22 @@ class LanguageToolResponse:
     incomplete_results: bool = False
     incomplete_reason: str | None = None
     detected_language: str | None = None
+    detected_language_confidence: float | None = None
     software_version: str | None = None
     premium: bool = False
+
+
+def _merge_sorted_spans(spans: Sequence[tuple[int, int]]) -> tuple[tuple[int, int], ...]:
+    """Merge overlapping or adjacent ``(start, end)`` intervals."""
+    merged: list[tuple[int, int]] = []
+    for start, end in sorted(spans):
+        if end <= start:
+            continue
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return tuple(merged)
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,10 +111,59 @@ class PlainProseChunk:
     Attributes:
         base_offset: Starting 0-based Python character offset in ``ExpandedDocument.text``.
         text: Exact slice submitted as LanguageTool's ``text`` parameter.
+        placeholder_spans: Sorted disjoint ``(start, end)`` synthetic placeholder ranges
+            relative to ``text``.
     """
 
     base_offset: int
     text: str
+    placeholder_spans: tuple[tuple[int, int], ...] = ()
+
+    def is_wholly_placeholder(self, start: int, end: int) -> bool:
+        """Return whether ``text[start:end]`` covers only synthetic placeholder characters."""
+        if end <= start or not self.placeholder_spans:
+            return False
+        starts = [span[0] for span in self.placeholder_spans]
+        cursor = max(0, start)
+        limit = min(end, len(self.text))
+        touched = False
+        while cursor < limit:
+            while cursor < limit and self.text[cursor].isspace():
+                cursor += 1
+            if cursor >= limit:
+                break
+            idx = bisect.bisect_right(starts, cursor) - 1
+            if idx < 0 or self.placeholder_spans[idx][1] <= cursor:
+                return False
+            touched = True
+            cursor = self.placeholder_spans[idx][1]
+        return touched
+
+    def visible_slice(self, start: int, end: int) -> str | None:
+        """Return ``text[start:end]`` only when non-empty and free of placeholder overlap."""
+        if end <= start or start < 0 or end > len(self.text):
+            return None
+        for span_start, span_end in self.placeholder_spans:
+            if span_start >= end:
+                break
+            if span_end > start:
+                return None
+        snippet = self.text[start:end]
+        return snippet if snippet.strip() else None
+
+    def visible_non_space_chars(self) -> int:
+        """Return count of non-whitespace characters outside synthetic placeholders."""
+        if not self.placeholder_spans:
+            return sum(1 for ch in self.text if not ch.isspace())
+        total = 0
+        cursor = 0
+        for span_start, span_end in self.placeholder_spans:
+            if span_start > cursor:
+                total += sum(1 for ch in self.text[cursor:span_start] if not ch.isspace())
+            cursor = max(cursor, span_end)
+        if cursor < len(self.text):
+            total += sum(1 for ch in self.text[cursor:] if not ch.isspace())
+        return total
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,15 +172,85 @@ class AnnotatedChunk:
 
     Attributes:
         base_offset: Starting 0-based Python character offset in ``ExpandedDocument.text``.
-        raw_text: Exact concatenation of every ``text`` and ``markup`` string in
-            ``annotation``; LanguageTool reports UTF-16 offsets against this string.
+        raw_text: Exact concatenation of the original ``text`` and ``markup`` slices covered
+            by this chunk; LanguageTool reports UTF-16 offsets against this string because
+            every scrubbed ``markup`` entry keeps the exact UTF-16 code-unit length of its
+            original slice.
         annotation: Tuple of ``{"text": ...}`` / ``{"markup": ..., "interpretAs": ...}``
-            objects ready for ``json.dumps({"annotation": list(annotation)})``.
+            objects ready for ``json.dumps({"annotation": list(annotation)})``, where
+            ``markup`` entries contain only spaces and newlines (never raw LaTeX syntax).
+        text_spans: Sorted, non-overlapping ``(start, end)`` Python-character slices within
+            ``raw_text`` that originate from visible ``"text"`` segments.
     """
 
     base_offset: int
     raw_text: str
     annotation: tuple[dict[str, str], ...]
+    text_spans: tuple[tuple[int, int], ...] = ()
+
+    def visible_slice(self, start: int, end: int) -> str | None:
+        """Return ``raw_text[start:end]`` only when it falls wholly inside visible text."""
+        if end <= start or start < 0 or end > len(self.raw_text):
+            return None
+        if not self.text_spans:
+            return None
+        for span_start, span_end in self.text_spans:
+            if span_start <= start and end <= span_end:
+                return self.raw_text[start:end]
+            if span_start > start:
+                break
+        return None
+
+    def has_visible_overlap(self, start: int, end: int) -> bool:
+        """Return whether ``[start, end)`` touches visible prose rather than only markup."""
+        if start < 0 or end < start or end > len(self.raw_text) or not self.text_spans:
+            return False
+        if start == end:
+            return any(span_start <= start <= span_end for span_start, span_end in self.text_spans)
+        for span_start, span_end in self.text_spans:
+            if span_start >= end:
+                break
+            if span_end > start:
+                overlap = self.raw_text[max(start, span_start) : min(end, span_end)]
+                if overlap.strip():
+                    return True
+        return False
+
+
+def is_accepted_spelling_match(
+    match: LanguageToolMatch,
+    token: str,
+    accept_words: frozenset[str],
+) -> bool:
+    """Return whether a LanguageTool spelling match targets an explicitly accepted term.
+
+    Matches ``token`` verbatim in ``accept_words`` and, matching Vale's vocabulary rule,
+    accepts sentence-initial capitalization (``Token`` when ``token`` is accepted) without
+    broadening mixed-case identifiers or single characters.
+    """
+    if not accept_words or not token:
+        return False
+    if match.issue_type != "misspelling" and match.category_id != "TYPOS":
+        return False
+    if token in accept_words:
+        return True
+    return (
+        len(token) >= 2
+        and token[0].isupper()
+        and token[1:].islower()
+        and token.lower() in accept_words
+    )
+
+
+def _scrub_markup_preserving_utf16(raw: str) -> str:
+    """Replace non-newline markup characters with spaces preserving UTF-16 length.
+
+    Supplementary Unicode characters (code points above ``U+FFFF``) take two UTF-16 code
+    units, so each becomes two ASCII spaces. This prevents raw LaTeX commands, citation
+    keys, labels, formulas, or file paths from leaving the machine while keeping returned
+    UTF-16 offsets aligned 1:1 with the local ``raw_text``.
+    """
+    return "".join("\n" if ch == "\n" else ("  " if ord(ch) > 0xFFFF else " ") for ch in raw)
 
 
 def utf16_len(text: str) -> int:
@@ -248,16 +383,23 @@ def parse_languagetool_json(payload: str | bytes) -> LanguageToolResponse:
     )
     incomplete = bool(warnings.get("incompleteResults", False))
     raw_reason = warnings.get("incompleteReason")
-    reason = str(raw_reason) if isinstance(raw_reason, str) and raw_reason.strip() else None
+    reason = raw_reason if isinstance(raw_reason, str) and raw_reason.strip() else None
     raw_lang = detected.get("code")
-    detected_code = str(raw_lang) if isinstance(raw_lang, str) and raw_lang.strip() else None
+    detected_code = raw_lang if isinstance(raw_lang, str) and raw_lang.strip() else None
+    raw_conf = detected.get("confidence")
+    detected_conf = (
+        float(raw_conf)
+        if isinstance(raw_conf, (int, float)) and not isinstance(raw_conf, bool)
+        else None
+    )
     raw_ver = software.get("version")
-    version = str(raw_ver) if isinstance(raw_ver, str) and raw_ver.strip() else None
+    version = raw_ver if isinstance(raw_ver, str) and raw_ver.strip() else None
     return LanguageToolResponse(
         matches=matches,
         incomplete_results=incomplete,
         incomplete_reason=reason,
         detected_language=detected_code,
+        detected_language_confidence=detected_conf,
         software_version=version,
         premium=bool(software.get("premium", False)),
     )
@@ -295,11 +437,25 @@ def _preferred_cut(text: str, start: int, end: int) -> int:
     return end
 
 
+def _clip_placeholder_spans(
+    spans: Sequence[tuple[int, int]], start: int, end: int
+) -> tuple[tuple[int, int], ...]:
+    """Clip full-document placeholder spans to ``[start, end)`` as chunk-relative intervals."""
+    clipped: list[tuple[int, int]] = []
+    for span_start, span_end in spans:
+        if span_start >= end:
+            break
+        if span_end > start:
+            clipped.append((max(span_start, start) - start, min(span_end, end) - start))
+    return tuple(clipped)
+
+
 def chunk_plain_prose(
     prose: str,
     *,
     base_offset: int = 0,
     max_utf16_units: int = DEFAULT_MAX_CHUNK_UTF16,
+    placeholder_spans: Sequence[tuple[int, int]] = (),
 ) -> list[PlainProseChunk]:
     """Split plain prose on paragraph boundaries under ``max_utf16_units`` UTF-16 units.
 
@@ -307,12 +463,17 @@ def chunk_plain_prose(
     """
     if max_utf16_units < 2:
         raise ValueError("max_utf16_units must be at least 2")
+    merged = _merge_sorted_spans(placeholder_spans) if placeholder_spans else ()
     chunks: list[PlainProseChunk] = []
     cursor = base_offset
     for piece in _split_text_piece(prose, max_utf16_units):
+        piece_end = cursor + len(piece)
         if piece.strip():
-            chunks.append(PlainProseChunk(base_offset=cursor, text=piece))
-        cursor += len(piece)
+            rel_spans = _clip_placeholder_spans(merged, cursor, piece_end) if merged else ()
+            chunks.append(
+                PlainProseChunk(base_offset=cursor, text=piece, placeholder_spans=rel_spans)
+            )
+        cursor = piece_end
     return chunks
 
 
@@ -320,7 +481,7 @@ def _segment_dict(kind: Literal["text", "markup"], raw: str, interpret_as: str) 
     """Serialize one segment into LanguageTool's ``annotation`` JSON entry format."""
     if kind == "text":
         return {"text": raw}
-    entry: dict[str, str] = {"markup": raw}
+    entry: dict[str, str] = {"markup": _scrub_markup_preserving_utf16(raw)}
     if interpret_as:
         entry["interpretAs"] = interpret_as
     return entry
@@ -386,24 +547,30 @@ def chunk_annotated_segments(
     chunks: list[AnnotatedChunk] = []
     buf_entries: list[dict[str, str]] = []
     buf_raw: list[str] = []
+    buf_text_spans: list[tuple[int, int]] = []
     buf_start = base_offset
+    buf_raw_py = 0
     buf_raw_u16 = 0
     buf_interp_u16 = 0
     buf_has_prose = False
     cursor = base_offset
 
     def _flush() -> None:
-        nonlocal buf_entries, buf_raw, buf_raw_u16, buf_interp_u16, buf_has_prose
+        nonlocal buf_entries, buf_raw, buf_text_spans, buf_raw_py
+        nonlocal buf_raw_u16, buf_interp_u16, buf_has_prose
         if buf_entries and buf_has_prose:
             chunks.append(
                 AnnotatedChunk(
                     base_offset=buf_start,
                     raw_text="".join(buf_raw),
                     annotation=tuple(buf_entries),
+                    text_spans=tuple(buf_text_spans),
                 )
             )
         buf_entries = []
         buf_raw = []
+        buf_text_spans = []
+        buf_raw_py = 0
         buf_raw_u16 = 0
         buf_interp_u16 = 0
         buf_has_prose = False
@@ -419,10 +586,17 @@ def chunk_annotated_segments(
             buf_start = cursor
         buf_entries.append(_segment_dict(kind, raw, interpret_as))
         buf_raw.append(raw)
+        raw_py = len(raw)
+        if kind == "text":
+            if buf_text_spans and buf_text_spans[-1][1] == buf_raw_py:
+                buf_text_spans[-1] = (buf_text_spans[-1][0], buf_raw_py + raw_py)
+            else:
+                buf_text_spans.append((buf_raw_py, buf_raw_py + raw_py))
+            if raw.strip():
+                buf_has_prose = True
+        buf_raw_py += raw_py
         buf_raw_u16 += raw_u16
         buf_interp_u16 += interp_u16
-        if kind == "text" and raw.strip():
-            buf_has_prose = True
-        cursor += len(raw)
+        cursor += raw_py
     _flush()
     return chunks

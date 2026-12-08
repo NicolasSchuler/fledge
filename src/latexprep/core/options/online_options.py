@@ -55,6 +55,7 @@ _MAX_EMAIL_CHARACTERS = 254
 ONLINE_PROVIDERS: tuple[str, ...] = ("crossref", "dblp", "openalex", "datacite")
 _PROVIDER_PATTERN = re.compile(r"crossref|dblp|openalex|datacite")
 _LANGUAGETOOL_DICT_PATTERN = re.compile(r"[^,\r\n\t]{1,64}")
+_LANGUAGE_VARIANT_PATTERN = re.compile(r"[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})+")
 _MAX_LANGUAGETOOL_URL_CHARACTERS = 512
 _MAX_HOST_CHARACTERS = 253
 _DNS_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
@@ -358,6 +359,11 @@ class OnlineOptions:
         languagetool_server_url: Explicit opt-in LanguageTool ``/v2/check`` URL (either a
             custom ``https://`` server or loopback ``http://127.0.0.1:<port>/v2/check`` /
             ``http://localhost:<port>/v2/check``); defaults to LanguageTool Plus.
+        languagetool_auto_detect_language: Send ``language=auto`` to the LanguageTool HTTP
+            API instead of ``prose_checks.language``.
+        languagetool_preferred_variants: Optional BCP-47 variant preferences (for example
+            ``("en-US", "de-DE")``) sent as ``preferredVariants`` when
+            ``languagetool_auto_detect_language`` is enabled.
         online_providers: Metadata providers queried by ``online_grounding`` (``crossref``,
             ``dblp``, ``openalex``, ``datacite``).
         online_replication_urls: The configured links of the replication link check.
@@ -388,6 +394,8 @@ class OnlineOptions:
     languagetool_dicts: tuple[str, ...] = ()
     languagetool_use_annotated_text: bool = True
     languagetool_server_url: str | None = None
+    languagetool_auto_detect_language: bool = False
+    languagetool_preferred_variants: tuple[str, ...] = ()
     online_providers: tuple[str, ...] = ("crossref",)
     online_replication_urls: tuple[str, ...] = ()
     online_contact_email: str | None = None
@@ -422,6 +430,20 @@ class OnlineOptions:
             max_items=16,
         )
         _validate_languagetool_server_url(self.languagetool_server_url)
+        require_unique_strings(
+            "languagetool_preferred_variants",
+            self.languagetool_preferred_variants,
+            item_format=TextFormat(
+                _LANGUAGE_VARIANT_PATTERN,
+                "a BCP-47 language variant tag (for example 'en-US' or 'de-DE')",
+            ),
+            max_items=16,
+        )
+        if self.languagetool_preferred_variants and not self.languagetool_auto_detect_language:
+            raise SettingsError(
+                "languagetool_preferred_variants requires languagetool_auto_detect_language",
+                ("languagetool_preferred_variants", "languagetool_auto_detect_language"),
+            )
         require_unique_strings(
             "online_replication_urls",
             self.online_replication_urls,
