@@ -18,6 +18,7 @@ from ..checks.manuscript.word_count import check_manuscript_word_count
 from ..checks.style.prose_lint import (
     active_local_prose_linters,
     check_prose_readability,
+    effective_local_prose_linters,
     lint_prose_with_tools,
 )
 from ..core.check_selection import suggestion_selected
@@ -132,13 +133,15 @@ def optional_tool_tasks(
     active_linters = active_local_prose_linters(mc, pc)
     if main is not None and active_linters:
         selected_main = main
+        runnable_linters = effective_local_prose_linters(mc, pc)
         requested_mb = max(
             (
                 pc.languagetool_cli_memory_mb
                 if name == "languagetool"
                 else _LOCAL_PROSE_LINTER_MEMORY_MB.get(name, DEFAULT_LEASE_MEMORY_MB)
-            )
-            for name in active_linters
+                for name in runnable_linters
+            ),
+            default=DEFAULT_LEASE_MEMORY_MB,
         )
         prose_memory_mb = _admissible_task_memory_mb(
             requested_mb,

@@ -253,6 +253,27 @@ class SourceArchiveTests(unittest.TestCase):
         package_data = pyproject["tool"]["setuptools"]["package-data"]["latexprep"]
         self.assertIn("py.typed", package_data)
 
+    def test_bundled_vale_styles_ship_in_wheel_and_sdist_and_pass_yaml_validator(self) -> None:
+        from importlib import resources
+
+        from latexprep.checks.style._vale_config import (
+            BUNDLED_VALE_STYLES,
+            validate_vale_yaml_bytes,
+        )
+
+        pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+        package_data = pyproject["tool"]["setuptools"]["package-data"]["latexprep"]
+        self.assertIn("vale_styles/*/*.yml", package_data)
+        manifest = (ROOT / "MANIFEST.in").read_text(encoding="utf-8").splitlines()
+        self.assertIn("recursive-include src/latexprep/vale_styles *.yml", manifest)
+        for style in sorted(BUNDLED_VALE_STYLES):
+            style_dir = resources.files("latexprep").joinpath("vale_styles", style)
+            ymls = [item for item in style_dir.iterdir() if item.name.endswith(".yml")]
+            self.assertGreaterEqual(len(ymls), 4)
+            for item in ymls:
+                with self.subTest(style=style, rule=item.name):
+                    validate_vale_yaml_bytes(item.read_bytes(), item.name)
+
 
 @unittest.skipUnless(WORKFLOWS.is_dir(), "the workflow files are not part of the source archive")
 class WorkflowTests(unittest.TestCase):

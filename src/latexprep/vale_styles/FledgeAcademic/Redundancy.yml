@@ -1,0 +1,16 @@
+extends: substitution
+message: "Redundant phrase: consider '%s' instead of '%s'."
+level: suggestion
+ignorecase: true
+action:
+  name: replace
+swap:
+  completely eliminate: eliminate
+  more optimal: better
+  most optimal: best
+  very unique: unique
+  past history: history
+  future plans: plans
+  basic fundamentals: fundamentals
+  end result: result
+  first and foremost: first

@@ -1,0 +1,18 @@
+extends: substitution
+message: "Consider '%s' instead of '%s' for conciseness."
+level: suggestion
+ignorecase: true
+action:
+  name: replace
+swap:
+  in order to: to
+  due to the fact that: because
+  for the purpose of: for
+  a large number of: many
+  has the ability to: can
+  have the ability to: can
+  in the event that: if
+  prior to: before
+  subsequent to: after
+  with regard to: regarding
+  in the near future: soon

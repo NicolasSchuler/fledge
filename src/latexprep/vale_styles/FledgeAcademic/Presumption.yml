@@ -1,0 +1,11 @@
+extends: existence
+message: "Consider omitting filler or presumptive phrasing '%s'."
+level: suggestion
+ignorecase: true
+tokens:
+  - it is well known that
+  - needless to say
+  - as everyone knows
+  - of course
+  - it should be noted that
+  - it is worth noting that

@@ -26,7 +26,10 @@ from ..checks.pdf.inventory import inspect_pdf_inventory, required_inspection_to
 from ..checks.pdf.job_sessions import PdfJobSessions
 from ..checks.pdf.structure_checks import required_structure_tools
 from ..checks.pdf.tools import PDF_TOOLS, pdf_tool_version_argv
-from ..checks.style.prose_lint import active_local_prose_linters
+from ..checks.style.prose_lint import (
+    effective_local_prose_linters,
+    style_supported_for_language,
+)
 from ..core.check_selection import suggestion_selected
 from ..core.errors import PreparationError, ToolUnavailableError
 from ..core.execution_records import (
@@ -261,8 +264,12 @@ def _optional_source_and_transform_tools(settings: Settings) -> set[str]:
     optional: set[str] = set()
     if suggestion_selected(settings.checks, CHKTEX_WARNING.code):
         optional.add(CHKTEX)
-    optional.update(active_local_prose_linters(settings.manuscript_checks, settings.prose_checks))
-    if settings.prose_checks.readability_enabled:
+    optional.update(
+        effective_local_prose_linters(settings.manuscript_checks, settings.prose_checks)
+    )
+    if settings.prose_checks.readability_enabled and style_supported_for_language(
+        settings.prose_checks.language
+    ):
         optional.add("style")
     if settings.bibliography_checks.validate_biber_datamodel:
         optional.add("biber")

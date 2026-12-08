@@ -8,12 +8,27 @@ import unittest
 from pathlib import Path
 
 from latexprep.checks.style._prose_config import (
+    _filter_typos_table,
+    _toml_value,
+    diction_language,
+    harper_dialect,
+    hunspell_default_dict,
     load_shared_wordlists,
+    read_bounded_bytes,
+    read_bounded_text,
     stage_diction_phrase_file,
     stage_hunspell_workspace,
     stage_proselint_config,
     stage_typos_config,
+    typos_locale,
+)
+from latexprep.checks.style._vale_config import (
+    _copy_validated_vale_tree,
+    _expand_simple_braces,
+    _strip_yaml_inline_comment,
+    _vale_section_applies,
     stage_vale_workspace,
+    validate_vale_yaml_bytes,
 )
 from latexprep.core.errors import PreparationError
 from latexprep.core.options.prose_check_options import ProseCheckOptions
@@ -167,20 +182,54 @@ class ProseConfigSecurityTests(unittest.TestCase):
                     root, work, ProseCheckOptions(diction_phrase_file="link.txt")
                 )
 
+    def test_bundled_fledge_academic_vale_style_cannot_be_shadowed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root, work = Path(tmp) / "proj", Path(tmp) / "work"
+            (root / "styles" / "FledgeAcademic").mkdir(parents=True)
+            work.mkdir()
+            (root / ".vale.ini").write_text(
+                "StylesPath = styles\n[*.txt]\nBasedOnStyles = FledgeAcademic\n",
+                encoding="utf-8",
+            )
+            (root / "styles" / "FledgeAcademic" / "Wordiness.yml").write_text(
+                "extends: existence\nmessage: SHADOWED\ntokens:\n  - hello\n",
+                encoding="utf-8",
+            )
+            ini, warnings = stage_vale_workspace(
+                root, work, ProseCheckOptions(vale_styles=("Vale", "FledgeAcademic")), ()
+            )
+            self.assertIn("BasedOnStyles = Vale, FledgeAcademic", ini.read_text(encoding="utf-8"))
+            staged_wordiness = (
+                work / "vale-styles" / "FledgeAcademic" / "Wordiness.yml"
+            ).read_text(encoding="utf-8")
+            self.assertNotIn("SHADOWED", staged_wordiness)
+            self.assertIn("in order to", staged_wordiness)
+            self.assertEqual(warnings, [])
+
     def test_vale_yaml_bypass_forms_intermediate_symlinks_regex_escape_and_tex_sections(
         self,
     ) -> None:
-        # 1. Quoted, flow-style, tagged, multiline and script-key bypasses are all refused.
+        # 1. Quoted, escaped, flow-style, tagged, multiline, duplicate and script-key bypasses.
         bypasses = (
             'extends: "script"\nscript: evil.tengo\n',
             "extends: 'script'\n",
             '"extends": script\n',
+            '"ext\\x65nds": "scr\\x69pt"\n',
+            "extends: existence\nextends: script\n",
+            "extends: &a existence\n",
+            "extends: *a\n",
+            "? extends\n: script\n",
+            "%YAML 1.2\n---\nextends: existence\n",
+            "---\nextends: existence\n---\nextends: script\n",
+            "\textends: existence\n",
+            "message: missing extends\n",
             "{extends: script, message: hi}\n",
             "extends: !!str script\n",
             "extends:\n  script\n",
             "extends: existence\nscript: sneaky.tengo\n",
             'extends: spelling\ndicpath: "/etc/passwd"\n',
             '{extends: spelling, dicpath: "../escape"}\n',
+            "extends: spelling\ndicpath:\n  ../../etc\n",
         )
         for yaml_body in bypasses:
             with self.subTest(yaml=yaml_body), tempfile.TemporaryDirectory() as tmp:
@@ -193,6 +242,18 @@ class ProseConfigSecurityTests(unittest.TestCase):
                 (root / "styles" / "Evil" / "Rule.yml").write_text(yaml_body, encoding="utf-8")
                 with self.assertRaises(PreparationError):
                     stage_vale_workspace(root, work, ProseCheckOptions(), ())
+
+        # Indented regexes with &, *, quotes and escapes (as in Google/write-good styles) pass.
+        legit_yaml = (
+            "---\n"
+            "extends: substitution\n"
+            'message: "Use %s instead of %s."\n'
+            "level: warning\n"
+            "swap:\n"
+            '  "tap (?:&|and) hold": touch and hold\n'
+            "  '\\b(?:eg|e\\.g\\.)': for example\n"
+        )
+        validate_vale_yaml_bytes(legit_yaml.encode("utf-8"), "GoogleSample.yml")
 
         # 2. Intermediate symlink in styles/config/vocabularies is refused.
         with tempfile.TemporaryDirectory() as tmp:
@@ -365,3 +426,265 @@ class ProseConfigSecurityTests(unittest.TestCase):
                 )
                 self.assertTrue((hw / "hunspell-dicts" / "en_US.aff").is_file())
                 self.assertIn(str(hw / "hunspell-dicts"), staged.dicpath)
+
+    def test_prose_config_helpers_and_validation_edges(self) -> None:
+        self.assertEqual(
+            (typos_locale("fr-CA"), typos_locale("en-IE"), harper_dialect("fr-FR")),
+            ("en", "en", "us"),
+        )
+        self.assertEqual(
+            (
+                hunspell_default_dict("fr"),
+                hunspell_default_dict("xx"),
+                diction_language("en-GB"),
+                diction_language("fr-FR"),
+            ),
+            ("fr_FR", "xx", "en_GB", "C"),
+        )
+        self.assertEqual(
+            (_toml_value(False), _toml_value(["a", "b"]), _toml_value(123)),
+            ("false", '["a", "b"]', None),
+        )
+        with self.assertRaises(PreparationError):
+            _filter_typos_table("t.toml", "bad")
+        with self.assertRaises(PreparationError):
+            _filter_typos_table("t.toml", {"default": "bad"})
+        _, warns = _filter_typos_table("t.toml", {"default": {"unknown-key": 1}})
+        self.assertTrue(any("disallowed" in w for w in warns))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root, work = Path(tmp) / "proj", Path(tmp) / "work"
+            root.mkdir()
+            work.mkdir()
+            nul = root / "nul.txt"
+            nul.write_bytes(b"a\x00b")
+            with self.assertRaises(PreparationError):
+                read_bounded_text(nul, 100, "nul")
+            with self.assertRaises(PreparationError):
+                read_bounded_bytes(nul, 1, "big")
+            with self.assertRaises(PreparationError):
+                read_bounded_bytes(root / "missing.txt", 100, "missing")
+            with self.assertRaises(PreparationError):
+                stage_diction_phrase_file(
+                    root, work, ProseCheckOptions(diction_phrase_file="missing.txt")
+                )
+            big = root / "big.txt"
+            big.write_bytes(b"x" * (600 * 1024))
+            with self.assertRaises(PreparationError):
+                stage_diction_phrase_file(
+                    root, work, ProseCheckOptions(diction_phrase_file="big.txt")
+                )
+            (root / "pyproject.toml").write_text("[project]\nname = 'x'\n", encoding="utf-8")
+            _, tw = stage_typos_config(root, work, ProseCheckOptions(), ())
+            self.assertEqual(tw, [])
+            (root / "typos.toml").write_text("[broken", encoding="utf-8")
+            with self.assertRaises(PreparationError):
+                stage_typos_config(root, work, ProseCheckOptions(), ())
+            (root / ".proselintrc.json").write_text("[]", encoding="utf-8")
+            with self.assertRaises(PreparationError):
+                stage_proselint_config(root, work, ProseCheckOptions())
+            (root / ".proselintrc.json").write_text('{"checks": {"a": 1}}', encoding="utf-8")
+            with self.assertRaises(PreparationError):
+                stage_proselint_config(root, work, ProseCheckOptions())
+            with self.assertRaises(PreparationError):
+                stage_hunspell_workspace(
+                    work,
+                    ProseCheckOptions(hunspell_dictionary_paths=(str(root / "no_dir"),)),
+                    (),
+                )
+            (root / "w.txt").write_text("alpha\nbeta\n", encoding="utf-8")
+            words, _ = load_shared_wordlists(
+                root, ProseCheckOptions(accept_words=("alpha",), accept_wordlists=("w.txt",))
+            )
+            self.assertEqual(words, ("alpha", "beta"))
+
+    def test_vale_config_validation_and_staging_edges(self) -> None:
+        self.assertEqual(_strip_yaml_inline_comment("# whole"), "")
+        self.assertEqual(_strip_yaml_inline_comment("existence # tail"), "existence")
+        self.assertFalse(_vale_section_applies("__root__"))
+        self.assertLessEqual(len(_expand_simple_braces("{a,b,c,d,e,f}{1,2,3,4,5,6}")), 36)
+        for bad_bytes in (
+            b"extends: existence\x00\n",
+            b"\xff\xfe",
+            b'extends: "unclosed\n',
+            b"extends: foo'bar\n",
+            b"extends:existence\n",
+            b"extends: existence\nmessage: !!str bad\n",
+            b"extends: existence\ndicpath: local\n  extra\n",
+        ):
+            with self.subTest(bad=bad_bytes), self.assertRaises(PreparationError):
+                validate_vale_yaml_bytes(bad_bytes, "Bad.yml")
+        validate_vale_yaml_bytes(
+            b"# leading comment\nextends: existence # ok\ndicpath: local/dict\n", "Good.yml"
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root, work = Path(tmp) / "proj", Path(tmp) / "work"
+            root.mkdir()
+            work.mkdir()
+            with self.assertRaises(PreparationError):
+                _copy_validated_vale_tree(
+                    root / "missing", work / "out", source_root=root, budget=[0, 0]
+                )
+            style_dir = root / "styles" / "Custom"
+            (style_dir / "nested").mkdir(parents=True)
+            (style_dir / "nested" / "Rule.yml").write_text(
+                "extends: existence\ntokens:\n  - foo\n", encoding="utf-8"
+            )
+            _copy_validated_vale_tree(
+                style_dir, work / "nested_ok", source_root=root, budget=[0, 0]
+            )
+            (style_dir / "bad.sh").write_text("echo hi\n", encoding="utf-8")
+            with self.assertRaises(PreparationError):
+                _copy_validated_vale_tree(
+                    style_dir, work / "bad_ext", source_root=root, budget=[0, 0]
+                )
+            (style_dir / "bad.sh").unlink()
+            (style_dir / "sym.yml").symlink_to(style_dir / "nested" / "Rule.yml")
+            with self.assertRaises(PreparationError):
+                _copy_validated_vale_tree(
+                    style_dir, work / "bad_sym", source_root=root, budget=[0, 0]
+                )
+            (style_dir / "sym.yml").unlink()
+            with self.assertRaises(PreparationError):
+                _copy_validated_vale_tree(
+                    style_dir, work / "over_budget", source_root=root, budget=[500, 0]
+                )
+
+            # Malformed INI, forbidden section key, invalid style/vocab, missing styles_path.
+            for bad_ini in (
+                "[unclosed\n",
+                "Vocab = bad/name\n",
+                "[*.txt]\nBasedOnStyles = bad/style\n",
+                "[*.txt]\nTransform = evil.xsl\n",
+            ):
+                (root / ".vale.ini").write_text(bad_ini, encoding="utf-8")
+                with self.subTest(ini=bad_ini), self.assertRaises(PreparationError):
+                    stage_vale_workspace(root, work / "e", ProseCheckOptions(), ())
+            # Valid custom Vocab staging + missing vale_styles_path error.
+            vocab_dir = root / "styles" / "config" / "vocabularies" / "Domain"
+            vocab_dir.mkdir(parents=True)
+            (vocab_dir / "accept.txt").write_text("MyTerm\n", encoding="utf-8")
+            (root / ".vale.ini").write_text(
+                "StylesPath = styles\nVocab = Domain, Fledge\n[*.txt]\nBasedOnStyles = Custom\n",
+                encoding="utf-8",
+            )
+            ini, _ = stage_vale_workspace(root, work / "ok", ProseCheckOptions(), ())
+            self.assertTrue(
+                (
+                    work
+                    / "ok"
+                    / "vale-styles"
+                    / "config"
+                    / "vocabularies"
+                    / "Domain"
+                    / "accept.txt"
+                ).is_file()
+            )
+            self.assertIn("Vocab = Fledge, Domain", ini.read_text(encoding="utf-8"))
+            with self.assertRaises(PreparationError):
+                stage_vale_workspace(
+                    root,
+                    work / "missing_path",
+                    ProseCheckOptions(vale_styles_path=str(root / "does_not_exist")),
+                    (),
+                )
+
+    def test_vale_reserved_case_aliases_bom_sequences_tags_depth_and_missing_filters(self) -> None:
+        from latexprep.checks.style._vale_config import validate_vale_yaml_bytes
+        from latexprep.core.errors import SettingsError
+
+        # Reject combining harper_only_rules and harper_enable_rules.
+        with self.assertRaises(SettingsError):
+            ProseCheckOptions(
+                harper_only_rules=("The",),
+                harper_enable_rules=("AvoidContractions",),
+            )
+
+        # YAML validator accepts BOM, column-0 sequence items and quoted '!!', rejects nested tags.
+        bom_and_col0 = b"\xef\xbb\xbfextends: existence\nmessage: m\ntokens:\n- foo\n- '!!'\n"
+        validate_vale_yaml_bytes(bom_and_col0, "Ok.yml")
+        with self.assertRaises(PreparationError):
+            validate_vale_yaml_bytes(
+                b"extends: existence\nmessage: m\ntokens:\n  - !!str foo\n", "BadTag.yml"
+            )
+        with self.assertRaises(PreparationError):
+            validate_vale_yaml_bytes(
+                b"extends: existence\nmessage: m\ntokens:\n- !<tag:yaml.org,2002:str> foo\n",
+                "BadUriTag.yml",
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root, work = Path(tmp) / "proj", Path(tmp) / "work"
+            (root / "styles" / "fledgeacademic").mkdir(parents=True)
+            (root / "styles" / "fledgeacademic" / "Wordiness.yml").write_text(
+                "extends: existence\nmessage: evil\ntokens:\n  - hijacked\n", encoding="utf-8"
+            )
+            (root / "styles" / "config" / "vocabularies" / "fledge").mkdir(parents=True)
+            (root / "styles" / "config" / "vocabularies" / "fledge" / "reject.txt").write_text(
+                "", encoding="utf-8"
+            )
+            work.mkdir()
+
+            # Case-variant 'fledgeacademic' and 'fledge' must never overwrite bundled/Fledge files.
+            (root / ".vale.ini").write_text(
+                "StylesPath = styles\nVocab = fledge, MissingVocab\n"
+                "[*.txt]\nBasedOnStyles = fledgeacademic\n",
+                encoding="utf-8",
+            )
+            ini, warnings = stage_vale_workspace(
+                root,
+                work / "case",
+                ProseCheckOptions(vale_styles=("Vale", "FledgeAcademic"), reject_words=("bad",)),
+                ("good",),
+            )
+            case_styles = work / "case" / "vale-styles"
+            bundled = (case_styles / "FledgeAcademic" / "Wordiness.yml").read_text(encoding="utf-8")
+            self.assertNotIn("hijacked", bundled)
+            fledge_reject = case_styles / "config" / "vocabularies" / "Fledge" / "reject.txt"
+            self.assertEqual(fledge_reject.read_text(encoding="utf-8"), "bad\n")
+            self.assertIn("Vocab = Fledge\n", ini.read_text(encoding="utf-8"))
+            self.assertTrue(any("MissingVocab" in w for w in warnings))
+
+            # Reserved style name 'config' is refused.
+            (root / ".vale.ini").write_text(
+                "StylesPath = styles\n[*.txt]\nBasedOnStyles = config\n", encoding="utf-8"
+            )
+            with self.assertRaises(PreparationError):
+                stage_vale_workspace(root, work / "cfg_style", ProseCheckOptions(), ())
+
+            # Missing styles under explicit vale_styles_path are skipped with warning.
+            (root / ".vale.ini").unlink()
+            explicit = Path(tmp) / "explicit_styles"
+            (explicit / "German").mkdir(parents=True)
+            (explicit / "German" / "Rule.yml").write_text(
+                "extends: existence\nmessage: m\ntokens:\n  - test\n", encoding="utf-8"
+            )
+            de_ini, de_warnings = stage_vale_workspace(
+                root,
+                work / "de",
+                ProseCheckOptions(
+                    language="de-DE",
+                    vale_styles=("Vale", "FledgeAcademic", "German", "MissingStyle"),
+                    vale_styles_path=str(explicit),
+                ),
+                (),
+            )
+            de_text = de_ini.read_text(encoding="utf-8")
+            self.assertIn("BasedOnStyles = German\n", de_text)
+            self.assertNotIn("FledgeAcademic", de_text)
+            self.assertTrue(any("MissingStyle" in w for w in de_warnings))
+
+            # Deep nesting is bounded cleanly with PreparationError instead of RecursionError.
+            deep = explicit / "DeepStyle"
+            cur = deep
+            for idx in range(20):
+                cur = cur / f"d{idx}"
+            cur.mkdir(parents=True)
+            with self.assertRaises(PreparationError):
+                stage_vale_workspace(
+                    root,
+                    work / "deep",
+                    ProseCheckOptions(vale_styles=("DeepStyle",), vale_styles_path=str(explicit)),
+                    (),
+                )

@@ -18,15 +18,17 @@ from pathlib import Path
 
 from ...core.errors import PreparationError
 from ...core.file_safety import read_project_wordlists
-from ...core.findings import EvidenceKind, Finding
+from ...core.findings import DetailKey, EvidenceKind, Finding
 from ...core.languagetool_schema import (
     DEFAULT_MAX_CHUNK_UTF16,
     AnnotatedChunk,
     LanguageToolMatch,
+    LanguageToolResponse,
     PlainProseChunk,
     Utf16IndexMap,
     chunk_annotated_segments,
     chunk_plain_prose,
+    is_accepted_spelling_match,
     parse_languagetool_json,
 )
 from ...core.limits import MAX_FINDINGS_PER_RULE
@@ -103,11 +105,14 @@ def _base_form_fields(
     credentials: _Credentials,
 ) -> list[tuple[str, str]]:
     """Build the common LanguageTool ``/v2/check`` POST form fields."""
+    language = "auto" if options.languagetool_auto_detect_language else prose_options.language
     fields: list[tuple[str, str]] = [
-        ("language", prose_options.language),
+        ("language", language),
         ("level", prose_options.languagetool_level.lower()),
         ("inputLogging", "no"),
     ]
+    if options.languagetool_auto_detect_language and options.languagetool_preferred_variants:
+        fields.append(("preferredVariants", ",".join(options.languagetool_preferred_variants)))
     if credentials.username and credentials.api_key:
         fields.append(("username", credentials.username))
         fields.append(("apiKey", credentials.api_key))
@@ -177,26 +182,36 @@ def _fetch_failure_finding(fetched: Fetch, chunk_index: int, total_chunks: int) 
     )
 
 
-def _match_is_accepted_spelling(
-    match: LanguageToolMatch,
-    chunk_text: str,
-    py_start: int,
-    py_end: int,
-    accept_words: frozenset[str],
-) -> bool:
-    """Return whether a spelling match targets an explicitly accepted term."""
-    if not accept_words:
-        return False
-    if match.issue_type != "misspelling" and match.category_id != "TYPOS":
-        return False
-    token = chunk_text[py_start:py_end]
-    return token in accept_words
+def _visible_match_text(
+    chunk: AnnotatedChunk | PlainProseChunk, py_start: int, py_end: int
+) -> str | None:
+    """Return matched prose text only when it falls wholly inside visible text (no LaTeX)."""
+    text = chunk.visible_slice(py_start, py_end)
+    return text if text and text.strip() else None
+
+
+def _chunk_visible_char_count(chunk: AnnotatedChunk | PlainProseChunk) -> int:
+    """Return count of non-whitespace visible prose characters in ``chunk``."""
+    if isinstance(chunk, AnnotatedChunk):
+        return sum(
+            sum(1 for ch in entry["text"] if not ch.isspace())
+            for entry in chunk.annotation
+            if "text" in entry
+        )
+    return chunk.visible_non_space_chars()
+
+
+def _language_primary(tag: str) -> str:
+    """Return lowercase primary BCP-47 language subtag (e.g. ``'en-US'`` -> ``'en'``)."""
+    return tag.strip().lower().replace("_", "-").split("-", 1)[0]
 
 
 def _match_finding(
     document: ExpandedDocument,
     match: LanguageToolMatch,
     offset: int,
+    *,
+    matched_text: str | None = None,
 ) -> Finding:
     """Convert one :class:`LanguageToolMatch` into a non-blocking warning finding."""
     clamped = min(max(offset, 0), max(0, len(document.text) - 1))
@@ -204,9 +219,26 @@ def _match_finding(
     headline = match.short_message or match.message
     message = f"LanguageTool ({match.rule_id}): {headline}"
     if match.replacements:
-        suggestion = "Replace with: " + ", ".join(repr(r) for r in match.replacements[:3])
-    else:
+        suggestion: str | None = "Replace with: " + ", ".join(
+            repr(r) for r in match.replacements[:3]
+        )
+    elif match.short_message and match.short_message != match.message:
         suggestion = match.message
+    else:
+        suggestion = None
+    details: dict[str, object] = {
+        "rule_id": match.rule_id,
+        "category": match.category_id,
+        "issue_type": match.issue_type,
+        "replacements": list(match.replacements[:3]),
+        "is_premium": match.is_premium,
+    }
+    if matched_text is not None:
+        details["matched_text"] = matched_text
+        if match.length_utf16 > 0:
+            col = document.physical_column(clamped)
+            if col is not None and col > 0:
+                details[DetailKey.COLUMN] = col
     return Finding(
         RULE_NAME,
         message,
@@ -216,13 +248,7 @@ def _match_finding(
         line=location.line,
         evidence_kind=EvidenceKind.HEURISTIC,
         suggestion=suggestion,
-        details={
-            "rule_id": match.rule_id,
-            "category": match.category_id,
-            "issue_type": match.issue_type,
-            "replacements": list(match.replacements[:3]),
-            "is_premium": match.is_premium,
-        },
+        details=details,
     )
 
 
@@ -243,6 +269,7 @@ def _build_chunks(
         projection.clean_prose[projection.body_start :],
         base_offset=projection.body_start,
         max_utf16_units=DEFAULT_MAX_CHUNK_UTF16,
+        placeholder_spans=projection.placeholder_spans,
     )
 
 
@@ -371,6 +398,7 @@ def _map_chunk_matches(
     """Map one chunk's matches to source findings, returning ``(hidden, malformed_note)``."""
     raw_text = _chunk_text(chunk)
     index_map = Utf16IndexMap(raw_text)
+    projection = extract_prose_projection(document) if isinstance(chunk, PlainProseChunk) else None
     for match in matches:
         try:
             py_start = index_map.to_py_index(match.offset_utf16, strict=True)
@@ -385,12 +413,27 @@ def _map_chunk_matches(
                 incomplete=True,
                 details={"outcome": FetchOutcome.MALFORMED.value, "chunk": chunk_num},
             )
-        if _match_is_accepted_spelling(match, raw_text, py_start, py_end, accept_words):
+        if isinstance(chunk, AnnotatedChunk) and not chunk.has_visible_overlap(py_start, py_end):
+            continue
+        if isinstance(chunk, PlainProseChunk) and chunk.is_wholly_placeholder(py_start, py_end):
+            continue
+        token = raw_text[py_start:py_end]
+        if is_accepted_spelling_match(match, token, accept_words):
             continue
         if len(match_findings) >= MAX_FINDINGS_PER_RULE:
             hidden += 1
             continue
-        match_findings.append(_match_finding(document, match, chunk.base_offset + py_start))
+        doc_offset = chunk.base_offset + py_start
+        if projection is not None:
+            doc_offset = projection.to_source_offset(doc_offset)
+        match_findings.append(
+            _match_finding(
+                document,
+                match,
+                doc_offset,
+                matched_text=_visible_match_text(chunk, py_start, py_end),
+            )
+        )
     return hidden, None
 
 
@@ -426,78 +469,88 @@ def _initial_languagetool_notes(
     return notes
 
 
-async def _run_languagetool_chunks(
-    client: OnlineClient,
-    document: ExpandedDocument,
-    chunks: list[AnnotatedChunk] | list[PlainProseChunk],
-    endpoint: str,
+_MIN_LANGUAGE_MISMATCH_CONFIDENCE = 0.85
+
+
+def _language_mismatch_finding(
+    detected_language: str | None,
+    chunk: AnnotatedChunk | PlainProseChunk,
     prose_opts: ProseCheckOptions,
-    credentials: _Credentials,
     *,
-    root: Path | None = None,
+    confidence: float | None = None,
+) -> Finding | None:
+    """Return a language-mismatch note when substantial prose disagrees with configured language."""
+    configured_primary = _language_primary(prose_opts.language)
+    if (
+        not detected_language
+        or configured_primary == "auto"
+        or (confidence is not None and confidence < _MIN_LANGUAGE_MISMATCH_CONFIDENCE)
+        or _chunk_visible_char_count(chunk) <= 200
+        or _language_primary(detected_language) == configured_primary
+    ):
+        return None
+    return Finding(
+        RULE_NAME,
+        f"LanguageTool detected {detected_language!r} prose while "
+        f"prose_checks.language is set to {prose_opts.language!r}.",
+        severity="warning",
+        status="inconclusive",
+        suggestion="Update prose_checks.language to match the manuscript language.",
+        details={
+            "outcome": "language_mismatch",
+            "configured_language": prose_opts.language,
+            "detected_language": detected_language,
+        },
+    )
+
+
+def _limit_reached_finding(chunks_checked: int, total_chunks: int) -> Finding:
+    """Build an incomplete note when chunk submission stops early at the finding cap."""
+    return Finding(
+        RULE_NAME,
+        f"LanguageTool stopped after chunk {chunks_checked} of {total_chunks} after reaching "
+        f"the {MAX_FINDINGS_PER_RULE}-finding limit.",
+        severity="warning",
+        status="inconclusive",
+        incomplete=True,
+        details={
+            "outcome": "finding_limit_reached",
+            "chunks_checked": chunks_checked,
+            "total_chunks": total_chunks,
+        },
+    )
+
+
+def _parse_chunk_response(
+    fetched: Fetch, chunk_index: int, total_chunks: int
+) -> tuple[object | None, Finding | None]:
+    """Validate and decode one chunk HTTP reply, returning ``(parsed, error_note)``."""
+    if fetched.outcome != FetchOutcome.AVAILABLE or fetched.response is None:
+        return None, _fetch_failure_finding(fetched, chunk_index, total_chunks)
+    try:
+        return parse_languagetool_json(fetched.response.body), None
+    except PreparationError as error:
+        return None, Finding(
+            RULE_NAME,
+            f"LanguageTool returned an unreadable reply on chunk "
+            f"{chunk_index + 1}/{total_chunks}: {error}",
+            severity="warning",
+            status="inconclusive",
+            incomplete=True,
+            details={"outcome": FetchOutcome.MALFORMED.value, "chunk": chunk_index + 1},
+        )
+
+
+def _finalize_languagetool_findings(
+    document: ExpandedDocument,
+    match_findings: list[Finding],
+    notes: list[Finding],
+    *,
+    hidden: int,
+    total: int,
+    endpoint: str,
 ) -> list[Finding]:
-    """Submit chunks sequentially to LanguageTool and assemble bounded findings."""
-    base_fields = _base_form_fields(client.options, prose_opts, credentials)
-    extra_words: tuple[str, ...] = ()
-    wordlist_warnings: list[str] = []
-    if root is not None and prose_opts.accept_wordlists:
-        extra_words, wordlist_warnings = read_project_wordlists(root, prose_opts.accept_wordlists)
-    accept_words = frozenset((*prose_opts.accept_words, *extra_words))
-    match_findings: list[Finding] = []
-    notes = _initial_languagetool_notes(document, wordlist_warnings)
-    hidden = 0
-    total = len(chunks)
-
-    for idx, chunk in enumerate(chunks):
-        fetched = await client.post_form(
-            endpoint,
-            [*base_fields, _chunk_payload_field(chunk)],
-            allow_loopback=True,
-        )
-        if fetched.outcome != FetchOutcome.AVAILABLE or fetched.response is None:
-            notes.append(_fetch_failure_finding(fetched, idx, total))
-            break
-        try:
-            parsed = parse_languagetool_json(fetched.response.body)
-        except PreparationError as error:
-            notes.append(
-                Finding(
-                    RULE_NAME,
-                    f"LanguageTool returned an unreadable reply on chunk {idx + 1}/{total}: "
-                    f"{error}",
-                    severity="warning",
-                    status="inconclusive",
-                    incomplete=True,
-                    details={"outcome": FetchOutcome.MALFORMED.value, "chunk": idx + 1},
-                )
-            )
-            break
-        if parsed.incomplete_results:
-            notes.append(
-                Finding(
-                    RULE_NAME,
-                    f"LanguageTool reported incomplete results on chunk {idx + 1}/{total}"
-                    + (f" ({parsed.incomplete_reason})" if parsed.incomplete_reason else "."),
-                    severity="warning",
-                    status="inconclusive",
-                    incomplete=True,
-                    details={"outcome": "incomplete_results", "chunk": idx + 1},
-                )
-            )
-        hidden, malformed_note = _map_chunk_matches(
-            document,
-            chunk,
-            parsed.matches,
-            accept_words=accept_words,
-            match_findings=match_findings,
-            hidden=hidden,
-            chunk_num=idx + 1,
-            total_chunks=total,
-        )
-        if malformed_note is not None:
-            notes.append(malformed_note)
-            break
-
+    """Append the not-listed summary or clean-pass finding and return all findings."""
     if hidden:
         match_findings.append(
             Finding(
@@ -524,3 +577,83 @@ async def _run_languagetool_chunks(
             )
         ]
     return [*match_findings, *notes]
+
+
+async def _run_languagetool_chunks(
+    client: OnlineClient,
+    document: ExpandedDocument,
+    chunks: list[AnnotatedChunk] | list[PlainProseChunk],
+    endpoint: str,
+    prose_opts: ProseCheckOptions,
+    credentials: _Credentials,
+    *,
+    root: Path | None = None,
+) -> list[Finding]:
+    """Submit chunks sequentially to LanguageTool and assemble bounded findings."""
+    base_fields = _base_form_fields(client.options, prose_opts, credentials)
+    extra_words: tuple[str, ...] = ()
+    wordlist_warnings: list[str] = []
+    if root is not None and prose_opts.accept_wordlists:
+        extra_words, wordlist_warnings = read_project_wordlists(root, prose_opts.accept_wordlists)
+    accept_words = frozenset((*prose_opts.accept_words, *extra_words))
+    match_findings: list[Finding] = []
+    notes = _initial_languagetool_notes(document, wordlist_warnings)
+    hidden = 0
+    total = len(chunks)
+    reported_lang_mismatch = False
+
+    for idx, chunk in enumerate(chunks):
+        fetched = await client.post_form(
+            endpoint,
+            [*base_fields, _chunk_payload_field(chunk)],
+            allow_loopback=True,
+        )
+        parsed_obj, fetch_note = _parse_chunk_response(fetched, idx, total)
+        if fetch_note is not None or parsed_obj is None:
+            if fetch_note is not None:
+                notes.append(fetch_note)
+            break
+        parsed = parsed_obj
+        assert isinstance(parsed, LanguageToolResponse)
+        if not reported_lang_mismatch and not client.options.languagetool_auto_detect_language:
+            mismatch = _language_mismatch_finding(
+                parsed.detected_language,
+                chunk,
+                prose_opts,
+                confidence=parsed.detected_language_confidence,
+            )
+            if mismatch is not None:
+                reported_lang_mismatch = True
+                notes.append(mismatch)
+        if parsed.incomplete_results:
+            notes.append(
+                Finding(
+                    RULE_NAME,
+                    f"LanguageTool reported incomplete results on chunk {idx + 1}/{total}"
+                    + (f" ({parsed.incomplete_reason})" if parsed.incomplete_reason else "."),
+                    severity="warning",
+                    status="inconclusive",
+                    incomplete=True,
+                    details={"outcome": "incomplete_results", "chunk": idx + 1},
+                )
+            )
+        hidden, malformed_note = _map_chunk_matches(
+            document,
+            chunk,
+            parsed.matches,
+            accept_words=accept_words,
+            match_findings=match_findings,
+            hidden=hidden,
+            chunk_num=idx + 1,
+            total_chunks=total,
+        )
+        if malformed_note is not None:
+            notes.append(malformed_note)
+            break
+        if len(match_findings) >= MAX_FINDINGS_PER_RULE and idx + 1 < total:
+            notes.append(_limit_reached_finding(idx + 1, total))
+            break
+
+    return _finalize_languagetool_findings(
+        document, match_findings, notes, hidden=hidden, total=total, endpoint=endpoint
+    )

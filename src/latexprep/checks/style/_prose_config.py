@@ -8,11 +8,8 @@ never handed raw to an external tool and symlinks or out-of-root paths are refus
 
 from __future__ import annotations
 
-import configparser
-import fnmatch
 import json
 import os
-import re
 import tomllib
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -22,18 +19,11 @@ from ...core.errors import PreparationError
 from ...core.file_safety import FileTooLargeError, read_project_wordlists, read_regular_file
 from ...core.options.prose_check_options import ProseCheckOptions
 
-_MAX_CONFIG_BYTES = 64 * 1024
+MAX_CONFIG_BYTES = 64 * 1024
 _MAX_WORDLIST_BYTES = 256 * 1024
 _MAX_TOTAL_WORDS = 20_000
-_MAX_VALE_FILES = 500
-_MAX_VALE_TOTAL_BYTES = 4 * 1024 * 1024
 _MAX_HUNSPELL_FILE_BYTES = 16 * 1024 * 1024
 _MAX_HUNSPELL_TOTAL_BYTES = 32 * 1024 * 1024
-_ALLOWED_VALE_EXTENSIONS = frozenset({".yml", ".yaml", ".txt", ".dic", ".aff"})
-# Harmless package metadata and OS finder files inside `vale sync` style folders.
-_VALE_IGNORED_METADATA_FILES = frozenset(
-    {".ds_store", "meta.json", "readme.md", "license", "license.md", "license.txt"}
-)
 _ALLOWED_TYPOS_DEFAULT_KEYS = frozenset(
     {
         "locale",
@@ -56,30 +46,6 @@ _HARPER_DIALECTS = {
     "en-in": "in",
     "en": "us",
 }
-_VALE_FORBIDDEN_SECTIONS = frozenset({"formats", "asciidoctor", "sphinx"})
-_VALE_FORBIDDEN_KEYS = frozenset({"transform", "grammars"})
-_VALE_SAFE_EXTENDS = frozenset(
-    {
-        "existence",
-        "substitution",
-        "occurrence",
-        "repetition",
-        "consistency",
-        "conditional",
-        "capitalization",
-        "metric",
-        "spelling",
-        "sequence",
-        "raw",
-    }
-)
-_VALE_EXTENDS_RE = re.compile(r"""(?i)(?:^|[\s,{])["']?extends["']?\s*:\s*([^\r\n,}#]+)""")
-_VALE_SCRIPT_KEY_RE = re.compile(r"""(?i)(?:^|[\s,{])["']?script["']?\s*:""")
-_VALE_YAML_TAG_RE = re.compile(r"(?:^|[\s,:{[])!![A-Za-z0-9_./:-]+")
-_VALE_DICPATH_RE = re.compile(r"""(?i)(?:^|[\s,{])["']?dicpath["']?\s*:\s*([^\r\n,}#]+)""")
-_VALE_BRACE_GROUP_RE = re.compile(r"\{([^{}]+)\}")
-_VALE_STYLE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
-_VALE_RULE_LEVELS = frozenset({"NO", "YES", "suggestion", "warning", "error"})
 _SYSTEM_HUNSPELL_DIRS = (
     Path("/Library/Spelling"),
     Path("/usr/share/hunspell"),
@@ -139,7 +105,7 @@ def style_language(language: str) -> str:
     return primary if primary in {"de", "en", "nl"} else "en"
 
 
-def _read_bounded_bytes(
+def read_bounded_bytes(
     path: Path, max_bytes: int, label: str, *, root: Path | None = None
 ) -> bytes:
     """Read a verified regular non-symlink file within ``max_bytes`` without pre-allocating."""
@@ -151,9 +117,9 @@ def _read_bounded_bytes(
         raise PreparationError(f"{label} could not be read safely: {error}") from error
 
 
-def _read_bounded_text(path: Path, max_bytes: int, label: str, *, root: Path | None = None) -> str:
+def read_bounded_text(path: Path, max_bytes: int, label: str, *, root: Path | None = None) -> str:
     """Read UTF-8 text from a verified regular non-symlink file within ``max_bytes``."""
-    data = _read_bounded_bytes(path, max_bytes, label, root=root)
+    data = read_bounded_bytes(path, max_bytes, label, root=root)
     if b"\0" in data:
         raise PreparationError(f"{label} contains NUL bytes")
     try:
@@ -252,9 +218,7 @@ def _load_project_typos_defaults(root: Path) -> tuple[dict[str, object], list[st
         candidate = root_resolved / name
         if not candidate.exists():
             continue
-        text = _read_bounded_text(
-            candidate, _MAX_CONFIG_BYTES, f"project {name}", root=root_resolved
-        )
+        text = read_bounded_text(candidate, MAX_CONFIG_BYTES, f"project {name}", root=root_resolved)
         try:
             parsed = tomllib.loads(text)
         except (tomllib.TOMLDecodeError, RecursionError) as error:
@@ -300,6 +264,8 @@ def stage_typos_config(
     extend_ids = _extract_string_map(defaults.pop("extend-identifiers", None))
     for word in accept_words:
         extend_words.setdefault(word, word)
+    for wrong, right in options.typos_corrections:
+        extend_words[wrong] = right
 
     lines = ["[default]"]
     lines.extend(
@@ -327,416 +293,6 @@ def stage_harper_workspace(work: Path, accept_words: Sequence[str]) -> tuple[Pat
     return user_dict, file_dicts_dir
 
 
-# --- Vale (.vale.ini + offline styles + v3 vocabularies) -------------------------------
-
-
-def _vale_accept_pattern(word: str) -> str:
-    """Escape regex metacharacters; allow sentence-initial caps for plain lowercase terms."""
-    if word.isalpha() and word.islower() and len(word) >= 2:
-        return f"[{word[0].upper()}{word[0]}]{re.escape(word[1:])}"
-    return re.escape(word)
-
-
-def _vale_reject_pattern(word: str) -> str:
-    """Escape regex metacharacters so rejected words match literally in Vale vocabularies."""
-    return re.escape(word)
-
-
-def _check_vale_yaml_extends(active_text: str, filename: str) -> None:
-    """Ensure every ``extends`` directive names a safe built-in Vale extension point."""
-    for match in _VALE_EXTENDS_RE.finditer(active_text):
-        raw_val = match.group(1).strip()
-        if any(ch in raw_val for ch in ("\\", "!", "&", "*")):
-            raise PreparationError(
-                f"Vale rule {filename!r} uses an unsupported 'extends' expression"
-            )
-        cleaned = raw_val.strip("\"'").strip().lower()
-        if cleaned == "script" or cleaned not in _VALE_SAFE_EXTENDS:
-            raise PreparationError(
-                f"Vale rule {filename!r} uses unsupported 'extends: {cleaned or raw_val}', "
-                "which Fledge refuses for safety"
-            )
-
-
-def _check_vale_yaml_dicpaths(active_text: str, filename: str) -> None:
-    """Ensure every ``dicpath`` directive stays strictly relative inside ``StylesPath``."""
-    for match in _VALE_DICPATH_RE.finditer(active_text):
-        raw_val = match.group(1).strip()
-        if any(ch in raw_val for ch in ("\\", "!", "&", "*")):
-            raise PreparationError(
-                f"Vale rule {filename!r} sets unsafe dicpath {raw_val!r} escaping StylesPath"
-            )
-        dicpath = raw_val.strip("\"'").strip()
-        p = Path(dicpath)
-        if not dicpath or p.is_absolute() or ".." in p.parts:
-            raise PreparationError(
-                f"Vale rule {filename!r} sets unsafe dicpath {dicpath!r} escaping StylesPath"
-            )
-
-
-def _validate_vale_yaml_bytes(raw: bytes, filename: str) -> None:
-    """Refuse Tengo ``script`` rules, YAML tags, unknown ``extends`` and escaping ``dicpath``."""
-    if b"\0" in raw:
-        raise PreparationError(f"Vale rule file {filename!r} contains NUL bytes")
-    try:
-        text = raw.decode("utf-8")
-    except UnicodeDecodeError as error:
-        raise PreparationError(
-            f"Vale rule file {filename!r} is not valid UTF-8: {error}"
-        ) from error
-    active_text = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
-    if _VALE_YAML_TAG_RE.search(active_text):
-        raise PreparationError(
-            f"Vale rule {filename!r} uses explicit YAML tags, which Fledge refuses for safety"
-        )
-    if _VALE_SCRIPT_KEY_RE.search(active_text):
-        raise PreparationError(
-            f"Vale rule {filename!r} defines a 'script' directive, which Fledge refuses for safety"
-        )
-    _check_vale_yaml_extends(active_text, filename)
-    _check_vale_yaml_dicpaths(active_text, filename)
-
-
-def _copy_validated_vale_tree(
-    source_dir: Path,
-    dest_dir: Path,
-    *,
-    source_root: Path,
-    budget: list[int],
-) -> None:
-    """Copy a bounded, symlink-free Vale style or vocab directory writing exact validated bytes."""
-    if source_dir.is_symlink() or not source_dir.is_dir():
-        raise PreparationError(
-            f"Vale directory {source_dir.name!r} must be a non-symlink directory"
-        )
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    for entry in sorted(source_dir.iterdir()):
-        if entry.is_symlink():
-            raise PreparationError(f"Vale styles must not contain symbolic links ({entry.name!r})")
-        target = dest_dir / entry.name
-        if entry.is_dir():
-            _copy_validated_vale_tree(entry, target, source_root=source_root, budget=budget)
-            continue
-        if not entry.is_file() or entry.name.lower() in _VALE_IGNORED_METADATA_FILES:
-            continue
-        if entry.suffix.lower() not in _ALLOWED_VALE_EXTENSIONS:
-            raise PreparationError(
-                f"Unsupported file type {entry.name!r} inside Vale styles directory"
-            )
-        remaining = _MAX_VALE_TOTAL_BYTES - budget[1]
-        if budget[0] + 1 > _MAX_VALE_FILES or remaining < 0:
-            raise PreparationError("Vale styles directory exceeds file count or byte limits")
-        raw = _read_bounded_bytes(entry, remaining, f"Vale file {entry.name!r}", root=source_root)
-        budget[0] += 1
-        budget[1] += len(raw)
-        if entry.suffix.lower() in {".yml", ".yaml"}:
-            _validate_vale_yaml_bytes(raw, entry.name)
-        target.write_bytes(raw)
-
-
-@dataclass(frozen=True, slots=True)
-class _ProjectValeIni:
-    """Validated fields extracted from a project ``.vale.ini``."""
-
-    styles_path: Path | None = None
-    styles: tuple[str, ...] = ()
-    vocabs: tuple[str, ...] = ()
-    overrides: tuple[tuple[str, str], ...] = ()
-    min_level: str | None = None
-    warnings: tuple[str, ...] = ()
-
-
-def _resolve_vale_styles_path(
-    root: Path, ini_name: str, raw_styles_path: str | None
-) -> Path | None:
-    """Validate and resolve a project ``StylesPath`` strictly inside ``root``."""
-    if not raw_styles_path:
-        return None
-    rel = Path(raw_styles_path)
-    if rel.is_absolute() or ".." in rel.parts:
-        raise PreparationError(
-            f"Project {ini_name} StylesPath {raw_styles_path!r} escapes project root"
-        )
-    candidate = root / rel
-    if candidate.is_symlink() or not candidate.resolve().is_relative_to(root.resolve()):
-        raise PreparationError(
-            f"Project {ini_name} StylesPath {raw_styles_path!r} must stay inside root"
-        )
-    return candidate if candidate.is_dir() else None
-
-
-def _parse_vale_style_list(value: str, ini_name: str) -> list[str]:
-    """Validate and split a comma-separated Vale ``BasedOnStyles`` list."""
-    styles: list[str] = []
-    for style in (item.strip() for item in value.split(",") if item.strip()):
-        if not _VALE_STYLE_NAME_RE.fullmatch(style):
-            raise PreparationError(f"Invalid style name {style!r} in {ini_name}")
-        if style not in styles:
-            styles.append(style)
-    return styles
-
-
-def _expand_simple_braces(pattern: str) -> list[str]:
-    """Expand one level of ``{a,b}`` glob alternation used in ``.vale.ini`` section headers."""
-    match = _VALE_BRACE_GROUP_RE.search(pattern)
-    if match is None:
-        return [pattern]
-    prefix = pattern[: match.start()]
-    suffix = pattern[match.end() :]
-    out: list[str] = []
-    for option in match.group(1).split(","):
-        out.extend(_expand_simple_braces(f"{prefix}{option.strip()}{suffix}"))
-        if len(out) >= 32:
-            break
-    return out
-
-
-def _vale_section_applies(section: str) -> bool:
-    """Return whether a ``.vale.ini`` section glob applies to ``.txt`` or ``.tex`` prose."""
-    if section in {"*", "*.txt", "*.tex"}:
-        return True
-    if section == "__root__":
-        return False
-    for expanded in _expand_simple_braces(section):
-        if fnmatch.fnmatchcase("prose.txt", expanded) or fnmatch.fnmatchcase("main.tex", expanded):
-            return True
-    return False
-
-
-def _extract_vale_section_rules(
-    parser: configparser.RawConfigParser, ini_name: str
-) -> tuple[list[str], dict[str, str], list[str]]:
-    """Extract safe styles and rule overrides from sections matching ``.txt`` or ``.tex``."""
-    styles: list[str] = []
-    overrides: dict[str, str] = {}
-    ignored_sections: list[str] = []
-    for section in parser.sections():
-        if section == "__root__":
-            continue
-        if not _vale_section_applies(section):
-            ignored_sections.append(section)
-            continue
-        for key, value in parser[section].items():
-            low = key.lower()
-            if low in _VALE_FORBIDDEN_KEYS:
-                raise PreparationError(f"Project {ini_name} defines forbidden {key!r}")
-            if low == "lang" and not value.strip().lower().startswith("en"):
-                raise PreparationError(
-                    f"Project {ini_name} sets unsupported non-English Lang {value!r}"
-                )
-            if low == "basedonstyles":
-                styles = _merge_unique(styles, _parse_vale_style_list(value, ini_name))
-            elif "." in key and value.strip() in _VALE_RULE_LEVELS:
-                overrides[key.strip()] = value.strip()
-    warnings = (
-        [
-            f"Ignored non-LaTeX/text sections in {ini_name}: "
-            + ", ".join(f"[{s}]" for s in ignored_sections[:5])
-            + "."
-        ]
-        if ignored_sections
-        else []
-    )
-    return styles, overrides, warnings
-
-
-def _parse_project_vale_ini(root: Path) -> _ProjectValeIni:
-    """Validate and parse project ``.vale.ini`` / ``_vale.ini`` if present."""
-    root_resolved = root.resolve()
-    ini_path = next(
-        (
-            root_resolved / name
-            for name in (".vale.ini", "_vale.ini")
-            if (root_resolved / name).exists()
-        ),
-        None,
-    )
-    if ini_path is None:
-        return _ProjectValeIni()
-    text = _read_bounded_text(
-        ini_path, _MAX_CONFIG_BYTES, f"project {ini_path.name}", root=root_resolved
-    )
-    parser = configparser.RawConfigParser(interpolation=None, strict=False)
-    parser.optionxform = str  # type: ignore[assignment]
-    try:
-        parser.read_string("[__root__]\n" + text)
-    except configparser.Error as error:
-        raise PreparationError(f"Could not parse project {ini_path.name}: {error}") from error
-
-    for section in parser.sections():
-        if section.lower() in _VALE_FORBIDDEN_SECTIONS:
-            raise PreparationError(f"Project {ini_path.name} defines forbidden [{section}] section")
-    root_sec = parser["__root__"]
-    warnings: list[str] = []
-    for key in root_sec:
-        if key.lower() in _VALE_FORBIDDEN_KEYS:
-            raise PreparationError(f"Project {ini_path.name} defines forbidden {key!r} directive")
-        if key.lower() == "packages":
-            warnings.append(f"Ignored Packages directive in {ini_path.name} (offline mode).")
-
-    styles_path = _resolve_vale_styles_path(
-        root_resolved, ini_path.name, _ini_get_ci(root_sec, "StylesPath")
-    )
-    raw_vocab = _ini_get_ci(root_sec, "Vocab") or ""
-    vocabs = [v.strip() for v in raw_vocab.split(",") if v.strip()]
-    for vocab in vocabs:
-        if not _VALE_STYLE_NAME_RE.fullmatch(vocab):
-            raise PreparationError(f"Invalid Vocab name {vocab!r} in {ini_path.name}")
-    styles, overrides, section_warnings = _extract_vale_section_rules(parser, ini_path.name)
-    warnings.extend(section_warnings)
-    return _ProjectValeIni(
-        styles_path=styles_path,
-        styles=tuple(styles),
-        vocabs=tuple(vocabs),
-        overrides=tuple(overrides.items()),
-        min_level=_ini_get_ci(root_sec, "MinAlertLevel"),
-        warnings=tuple(warnings),
-    )
-
-
-def _ini_get_ci(section: configparser.SectionProxy, target: str) -> str | None:
-    """Case-insensitive lookup inside a case-preserving configparser section."""
-    low = target.lower()
-    for key, value in section.items():
-        if key.lower() == low:
-            return value.strip()
-    return None
-
-
-def _require_unlinked_subdir(root: Path, *parts: str) -> Path | None:
-    """Step through ``parts`` below ``root`` rejecting any symbolic link or root escape."""
-    current = root
-    for part in parts:
-        current = current / part
-        if current.is_symlink():
-            raise PreparationError(
-                f"Vale styles directory must not contain symbolic links ({part!r})"
-            )
-        if not current.exists():
-            return None
-        if not current.is_dir() or not current.resolve().is_relative_to(root):
-            raise PreparationError(f"Vale directory {part!r} escapes configured StylesPath")
-    return current
-
-
-def _stage_vale_styles_from(
-    source_root: Path,
-    dest_styles_dir: Path,
-    style_names: Sequence[str],
-    vocab_names: Sequence[str],
-    *,
-    budget: list[int],
-) -> None:
-    """Stage requested style folders and v3 vocabularies from ``source_root``."""
-    resolved_root = source_root.resolve()
-    for style in style_names:
-        if style == "Vale":
-            continue
-        style_src = _require_unlinked_subdir(resolved_root, style)
-        if style_src is not None:
-            _copy_validated_vale_tree(
-                style_src, dest_styles_dir / style, source_root=resolved_root, budget=budget
-            )
-    vocabs_root = _require_unlinked_subdir(resolved_root, "config", "vocabularies")
-    if vocabs_root is not None:
-        for vocab in vocab_names:
-            if vocab == "Fledge":
-                continue
-            vocab_src = _require_unlinked_subdir(resolved_root, "config", "vocabularies", vocab)
-            if vocab_src is not None:
-                _copy_validated_vale_tree(
-                    vocab_src,
-                    dest_styles_dir / "config" / "vocabularies" / vocab,
-                    source_root=resolved_root,
-                    budget=budget,
-                )
-
-
-def _merge_unique(base: Sequence[str], extras: Sequence[str]) -> list[str]:
-    """Return ``base`` followed by unseen items from ``extras`` preserving order."""
-    return list(dict.fromkeys((*base, *extras)))
-
-
-def stage_vale_workspace(
-    root: Path,
-    work: Path,
-    options: ProseCheckOptions,
-    accept_words: Sequence[str],
-) -> tuple[Path, list[str]]:
-    """Create a validated offline ``work/.vale.ini`` and ``work/vale-styles/`` workspace."""
-    styles_dir = work / "vale-styles"
-    fledge_vocab = styles_dir / "config" / "vocabularies" / "Fledge"
-    fledge_vocab.mkdir(parents=True, exist_ok=True)
-    accept_lines = [_vale_accept_pattern(word) for word in accept_words if word]
-    (fledge_vocab / "accept.txt").write_text(
-        ("\n".join(accept_lines) + "\n") if accept_lines else "", encoding="utf-8"
-    )
-    reject_lines = [_vale_reject_pattern(word) for word in options.reject_words if word]
-    (fledge_vocab / "reject.txt").write_text(
-        ("\n".join(reject_lines) + "\n") if reject_lines else "", encoding="utf-8"
-    )
-
-    proj = _parse_project_vale_ini(root) if options.use_project_configs else _ProjectValeIni()
-    styles = _merge_unique(options.vale_styles, proj.styles)
-    vocabs = _merge_unique(("Fledge",), proj.vocabs)
-    overrides = {**dict(proj.overrides), **dict(options.vale_rule_levels)}
-    min_level = (
-        proj.min_level
-        if proj.min_level in {"suggestion", "warning", "error"}
-        and options.vale_min_alert_level == "suggestion"
-        else options.vale_min_alert_level
-    )
-    budget = [0, 0]
-    warnings = list(proj.warnings)
-    if proj.styles_path is not None:
-        _stage_vale_styles_from(proj.styles_path, styles_dir, styles, vocabs, budget=budget)
-    if options.vale_styles_path:
-        user_styles_root = Path(options.vale_styles_path).expanduser().resolve()
-        if not user_styles_root.is_dir():
-            raise PreparationError(
-                f"Configured vale_styles_path does not exist: {options.vale_styles_path}"
-            )
-        _stage_vale_styles_from(user_styles_root, styles_dir, styles, vocabs, budget=budget)
-        effective_styles = styles
-    else:
-        default_user_styles = Path.home() / ".local" / "share" / "vale" / "styles"
-        if default_user_styles.is_dir() and not default_user_styles.is_symlink():
-            # Only fill styles/vocabs not already staged from the project so user-local
-            # defaults never clobber project-vendored styles.
-            missing_styles = [s for s in styles if s != "Vale" and not (styles_dir / s).is_dir()]
-            missing_vocabs = [
-                v
-                for v in vocabs
-                if v != "Fledge" and not (styles_dir / "config" / "vocabularies" / v).is_dir()
-            ]
-            if missing_styles or missing_vocabs:
-                _stage_vale_styles_from(
-                    default_user_styles, styles_dir, missing_styles, missing_vocabs, budget=budget
-                )
-        effective_styles = [s for s in styles if s == "Vale" or (styles_dir / s).is_dir()] or [
-            "Vale"
-        ]
-        omitted = [s for s in styles if s != "Vale" and s not in effective_styles]
-        if omitted:
-            warnings.append(
-                f"Skipped missing Vale style(s): {', '.join(omitted)} "
-                "(set prose_checks.vale_styles_path or install them in ~/.local/share/vale/styles)"
-            )
-
-    ini_lines = [
-        "StylesPath = vale-styles",
-        f"MinAlertLevel = {min_level}",
-        f"Vocab = {', '.join(vocabs)}",
-        "",
-        "[*.txt]",
-        f"BasedOnStyles = {', '.join(effective_styles)}",
-        *(f"{key} = {overrides[key]}" for key in sorted(overrides)),
-    ]
-    vale_ini = work / ".vale.ini"
-    vale_ini.write_text("\n".join(ini_lines) + "\n", encoding="utf-8")
-    return vale_ini, warnings
-
-
 # --- proselint -------------------------------------------------------------------------
 
 
@@ -754,7 +310,7 @@ def _load_project_proselint_config(root: Path) -> tuple[dict[str, bool], int | N
     if candidate is None:
         return {}, None
     name = candidate.name
-    text = _read_bounded_text(candidate, _MAX_CONFIG_BYTES, f"project {name}", root=root_resolved)
+    text = read_bounded_text(candidate, MAX_CONFIG_BYTES, f"project {name}", root=root_resolved)
     try:
         parsed = json.loads(text)
     except (json.JSONDecodeError, RecursionError) as error:
@@ -780,12 +336,8 @@ def _load_project_proselint_config(root: Path) -> tuple[dict[str, bool], int | N
     return checks, raw_max
 
 
-def stage_proselint_config(
-    root: Path,
-    work: Path,
-    options: ProseCheckOptions,
-) -> tuple[Path, list[str]]:
-    """Build a safe ``work/proselint-config.json`` with explicit positive ``max_errors``."""
+def resolve_proselint_checks(root: Path, options: ProseCheckOptions) -> tuple[dict[str, bool], int]:
+    """Return the effective merged proselint ``(checks, max_errors)`` for staging & filtering."""
     checks, proj_max = (
         _load_project_proselint_config(root) if options.use_project_configs else ({}, None)
     )
@@ -796,9 +348,20 @@ def stage_proselint_config(
     )
     for disabled in options.proselint_disabled_checks:
         checks[disabled] = False
+    for enabled in options.proselint_enabled_checks:
+        checks[enabled] = True
+    return checks, max(1, max_errors)
 
+
+def stage_proselint_config(
+    root: Path,
+    work: Path,
+    options: ProseCheckOptions,
+) -> tuple[Path, list[str]]:
+    """Build a safe ``work/proselint-config.json`` with explicit positive ``max_errors``."""
+    checks, max_errors = resolve_proselint_checks(root, options)
     # Always emit a positive max_errors so proselint v0.16+ never defaults it to 0.
-    payload = {"max_errors": max(1, max_errors), "checks": checks}
+    payload = {"max_errors": max_errors, "checks": checks}
     cfg_path = work / "proselint-config.json"
     cfg_path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return cfg_path, []
@@ -852,7 +415,7 @@ def _stage_hunspell_files_from(
                     raise PreparationError(
                         "Configured Hunspell dictionaries exceed the aggregate size limit"
                     )
-                raw = _read_bounded_bytes(
+                raw = read_bounded_bytes(
                     entry, remaining, f"Hunspell dictionary file {name!r}", root=src_dir
                 )
                 total_copied += len(raw)
@@ -915,9 +478,7 @@ def stage_diction_phrase_file(root: Path, work: Path, options: ProseCheckOptions
         max_bytes=_MAX_WORDLIST_BYTES,
         label="diction_phrase_file",
     )
-    text = _read_bounded_text(
-        source, _MAX_WORDLIST_BYTES, "diction_phrase_file", root=root_resolved
-    )
+    text = read_bounded_text(source, _MAX_WORDLIST_BYTES, "diction_phrase_file", root=root_resolved)
     dest = work / "diction-phrases.txt"
     dest.write_text(text, encoding="utf-8")
     return dest

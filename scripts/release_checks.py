@@ -314,6 +314,20 @@ def check_installed(expected_version: str) -> int:
     if not source or shipped != source:
         print(f"latexprep/presets/*.toml in the wheel {shipped} differ from the source {source}")
         return 1
+    vale_source = sorted(
+        path.name for path in (ROOT / "src/latexprep/vale_styles/FledgeAcademic").glob("*.yml")
+    )
+    vale_shipped = sorted(
+        entry.name
+        for entry in (resources.files("latexprep") / "vale_styles" / "FledgeAcademic").iterdir()
+        if entry.name.endswith(".yml")
+    )
+    if not vale_source or vale_shipped != vale_source:
+        print(
+            f"latexprep/vale_styles/FledgeAcademic/*.yml in the wheel {vale_shipped} "
+            f"differ from the source {vale_source}"
+        )
+        return 1
     missing = [
         name for name in PACKAGED_RESOURCES if not (resources.files("latexprep") / name).is_file()
     ]

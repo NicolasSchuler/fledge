@@ -1,0 +1,8 @@
+extends: existence
+message: "Do not hyphenate '-ly' adverb compound '%s' (write with a space)."
+level: suggestion
+ignorecase: true
+tokens:
+  - '\b[a-z]{3,}ly-[a-z]{3,}\b'
+exceptions:
+  - '(?i)^(?:ally|anomaly|apply|assembly|belly|butterfly|costly|daily|early|family|fly|friendly|holy|hourly|italy|jelly|july|likely|monopoly|monthly|multiply|only|orderly|poly|rally|reply|scholarly|sicily|supply|tally|timely|unlikely|weekly|yearly)-'

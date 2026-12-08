@@ -11,8 +11,9 @@ from pathlib import Path
 from urllib.parse import parse_qs
 
 from latexprep.checks.online.checks import OnlineProseContext, check_online_references
-from latexprep.checks.online.http_session import ExchangeRequest
+from latexprep.checks.online.http_session import ExchangeRequest, OnlineClient
 from latexprep.checks.online.http_wire import Response
+from latexprep.checks.online.languagetool import check_online_languagetool
 from latexprep.checks.online.public_url import (
     parse_languagetool_url,
     parse_public_url,
@@ -144,11 +145,94 @@ class LanguageToolOnlineTests(unittest.TestCase):
         self.assertEqual(lt_findings[0].path, "main.tex")
         self.assertEqual(lt_findings[0].line, 4)
         self.assertEqual(lt_findings[0].details["replacements"], ["the"])
+        self.assertEqual(lt_findings[0].details["matched_text"], "teh")
 
         # Credentials must never leak into any finding or redacted report output.
         serialized = json.dumps(redact_data([asdict(f) for f in findings]))
         self.assertNotIn("alice@example.edu", serialized)
         self.assertNotIn("super-secret-api-key", serialized)
+
+    def test_languagetool_language_mismatch_and_early_stop_on_finding_cap(self) -> None:
+        long_para = " ".join(["Word"] * 60) + ".\n\n"
+        tex = "\\documentclass{article}\n\\begin{document}\n" + long_para * 2 + "\\end{document}\n"
+        calls = 0
+
+        async def cap_transport(_req: ExchangeRequest) -> Response:
+            nonlocal calls
+            calls += 1
+            matches = [
+                {
+                    "offset": i * 5,
+                    "length": 4,
+                    "message": f"Issue {i}",
+                    "rule": {"id": f"RULE_{i}", "issueType": "style", "category": {"id": "STYLE"}},
+                }
+                for i in range(55)
+            ]
+            reply = {
+                "language": {"detectedLanguage": {"code": "de-DE"}},
+                "matches": matches,
+            }
+            return Response(200, (), json.dumps(reply).encode("utf-8"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = _make_project(tmp, tex)
+            from unittest.mock import patch
+
+            with patch("latexprep.checks.online.languagetool.DEFAULT_MAX_CHUNK_UTF16", 350):
+                findings = asyncio.run(
+                    check_online_references(
+                        root,
+                        "main.tex",
+                        options=OnlineOptions(
+                            online=True,
+                            online_languagetool=True,
+                            languagetool_server_url="http://127.0.0.1:8081/v2/check",
+                        ),
+                        transport=cap_transport,
+                        prose_context=OnlineProseContext(
+                            options=ProseCheckOptions(language="en-US"),
+                            env={},
+                        ),
+                    )
+                )
+        # Stopped after chunk 1 without sending chunk 2; emitted mismatch & limit notes.
+        self.assertEqual(calls, 1)
+        lt = [f for f in findings if f.rule == "online.languagetool"]
+        outcomes = {f.details.get("outcome") for f in lt}
+        self.assertIn("language_mismatch", outcomes)
+        self.assertIn("finding_limit_reached", outcomes)
+        self.assertTrue(
+            any(f.incomplete and f.details.get("outcome") == "finding_limit_reached" for f in lt)
+        )
+
+    def test_languagetool_auto_detect_language_and_preferred_variants(self) -> None:
+        tex = "\\documentclass{article}\n\\begin{document}\nHello world.\n\\end{document}\n"
+        captured_fields: list[dict[str, list[str]]] = []
+
+        async def capture(request: ExchangeRequest) -> Response:
+            captured_fields.append(parse_qs(request.body.decode("utf-8")))
+            return Response(200, (), b'{"matches": []}')
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = _make_project(tmp, tex)
+            asyncio.run(
+                check_online_references(
+                    root,
+                    "main.tex",
+                    options=OnlineOptions(
+                        online=True,
+                        online_languagetool=True,
+                        languagetool_server_url="http://127.0.0.1:8081/v2/check",
+                        languagetool_auto_detect_language=True,
+                        languagetool_preferred_variants=("en-US", "de-DE"),
+                    ),
+                    transport=capture,
+                    prose_context=OnlineProseContext(env={}),
+                )
+            )
+        self.assertEqual(captured_fields[0]["language"], ["auto"])
+        self.assertEqual(captured_fields[0]["preferredVariants"], ["en-US,de-DE"])
 
     def test_explicit_loopback_server_url_works_without_credentials(self) -> None:
         tex = "\\documentclass{article}\n\\begin{document}\nHello world.\n\\end{document}\n"
@@ -489,3 +573,254 @@ class LanguageToolOnlineTests(unittest.TestCase):
                     OnlineOptions(languagetool_server_url=bad_url)
                 with self.assertRaises(NetworkFailure):
                     parse_languagetool_url(bad_url)
+
+    def test_languagetool_form_fields_errors_and_empty_body_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = _make_project(
+                tmp,
+                "\\documentclass{article}\n\\begin{document}\n"
+                "We test short text here.\n\\end{document}\n",
+            )
+            env = {
+                "FLEDGE_LANGUAGETOOL_USERNAME": "alice@example.edu",
+                "FLEDGE_LANGUAGETOOL_API_KEY": "secret-key",
+            }
+            # 1. Incomplete credentials (only username set).
+            res = asyncio.run(
+                check_online_references(
+                    root,
+                    "main.tex",
+                    options=OnlineOptions(online=True, online_languagetool=True),
+                    resolver=_public_resolver,
+                    transport=lambda _r: asyncio.sleep(0, result=Response(200, (), b"{}")),
+                    prose_context=OnlineProseContext(
+                        env={"FLEDGE_LANGUAGETOOL_USERNAME": "only-user"}
+                    ),
+                )
+            )
+            lt = [f for f in res if f.rule == "online.languagetool"]
+            self.assertEqual(lt[0].details["outcome"], "credentials_incomplete")
+
+            # 2. All optional POST form fields + plain-prose mode + short_message + incomplete.
+            captured_fields: list[dict[str, list[str]]] = []
+
+            async def full_transport(req: ExchangeRequest) -> Response:
+                fields = parse_qs(req.body.decode("utf-8"))
+                captured_fields.append(fields)
+                reply = {
+                    "matches": [
+                        {
+                            "offset": 3,
+                            "length": 4,
+                            "message": "Full detailed explanation",
+                            "shortMessage": "Short hint",
+                            "rule": {"id": "STYLE_X", "issueType": "style"},
+                        }
+                    ],
+                    "warnings": {"incompleteResults": True, "incompleteReason": "timeout"},
+                }
+                return Response(200, (), json.dumps(reply).encode("utf-8"))
+
+            full_prose = ProseCheckOptions(
+                language="en-US",
+                accept_wordlists=("missing_list.txt",),
+                languagetool_mother_tongue="de",
+                languagetool_disabled_rules=("R1",),
+                languagetool_enabled_rules=("R2",),
+                languagetool_disabled_categories=("C1",),
+                languagetool_enabled_categories=("C2",),
+            )
+            res2 = asyncio.run(
+                check_online_references(
+                    root,
+                    "main.tex",
+                    options=OnlineOptions(
+                        online=True,
+                        online_languagetool=True,
+                        languagetool_use_annotated_text=False,
+                        languagetool_dicts=("d1",),
+                    ),
+                    resolver=_public_resolver,
+                    transport=full_transport,
+                    prose_context=OnlineProseContext(options=full_prose, env=env),
+                )
+            )
+            self.assertEqual(captured_fields[0]["motherTongue"], ["de"])
+            self.assertEqual(captured_fields[0]["disabledRules"], ["R1"])
+            self.assertEqual(captured_fields[0]["enabledRules"], ["R2"])
+            self.assertEqual(captured_fields[0]["disabledCategories"], ["C1"])
+            self.assertEqual(captured_fields[0]["enabledCategories"], ["C2"])
+            self.assertEqual(captured_fields[0]["dicts"], ["d1"])
+            lt2 = [f for f in res2 if f.rule == "online.languagetool"]
+            self.assertTrue(any(f.suggestion == "Full detailed explanation" for f in lt2))
+            self.assertTrue(any(f.details.get("outcome") == "incomplete_results" for f in lt2))
+            self.assertTrue(any(f.details.get("outcome") == "wordlist_warning" for f in lt2))
+
+            # 2b. enabledOnly=true works with enabled rules/categories.
+            eo_prose = ProseCheckOptions(
+                languagetool_enabled_rules=("R2",),
+                languagetool_enabled_only=True,
+            )
+            asyncio.run(
+                check_online_references(
+                    root,
+                    "main.tex",
+                    options=OnlineOptions(online=True, online_languagetool=True),
+                    resolver=_public_resolver,
+                    transport=full_transport,
+                    prose_context=OnlineProseContext(options=eo_prose, env=env),
+                )
+            )
+            self.assertEqual(captured_fields[-1]["enabledOnly"], ["true"])
+
+            # 3. HTTP 413 and malformed JSON responses.
+            for resp, expected_outcome in (
+                (Response(413, (), b"too big"), "payload_too_large"),
+                (Response(200, (), b"{not-json"), FetchOutcome.MALFORMED.value),
+            ):
+
+                async def fixed_transport(_req: ExchangeRequest, r: Response = resp) -> Response:
+                    return r
+
+                res_err = asyncio.run(
+                    check_online_references(
+                        root,
+                        "main.tex",
+                        options=OnlineOptions(online=True, online_languagetool=True),
+                        resolver=_public_resolver,
+                        transport=fixed_transport,
+                        prose_context=OnlineProseContext(env=env),
+                    )
+                )
+                lt_err = [f for f in res_err if f.rule == "online.languagetool"]
+                self.assertEqual(lt_err[0].details["outcome"], expected_outcome)
+
+            # 4. Direct check_online_languagetool with document=None, empty body & uncertainty.
+            client = OnlineClient(
+                OnlineOptions(online=True, online_languagetool=True),
+                resolver=_public_resolver,
+                transport=full_transport,
+            )
+            none_res = asyncio.run(check_online_languagetool(client, None, env=env))
+            self.assertEqual(none_res[0].details["outcome"], "input_unavailable")
+
+            empty_dir = Path(tmp) / "empty"
+            empty_dir.mkdir()
+            empty_root = _make_project(
+                str(empty_dir),
+                "\\documentclass{article}\n\\begin{document}\n\\end{document}\n",
+            )
+            empty_doc = reuse_or_analyse(empty_root, "main.tex", None).expanded
+            empty_res = asyncio.run(check_online_languagetool(client, empty_doc, env=env))
+            self.assertEqual(empty_res[0].status, "skipped")
+
+            unc_dir = Path(tmp) / "unc"
+            unc_dir.mkdir()
+            unc_root = _make_project(
+                str(unc_dir),
+                "\\documentclass{article}\n\\begin{document}\n\\input{gone}\n\\end{document}\n",
+            )
+            unc_doc = reuse_or_analyse(unc_root, "main.tex", None).expanded
+            unc_res = asyncio.run(check_online_languagetool(client, unc_doc, env=env))
+            self.assertEqual(unc_res[0].details["outcome"], "input_coverage_incomplete")
+
+    def test_languagetool_skips_synthetic_matches_nested_dead_and_padding_confidence(self) -> None:
+        from latexprep.checks.online.languagetool import _chunk_visible_char_count
+        from latexprep.core.languagetool_schema import PlainProseChunk
+
+        env = {
+            "FLEDGE_LANGUAGETOOL_USERNAME": "alice@example.edu",
+            "FLEDGE_LANGUAGETOOL_API_KEY": "secret-key",
+        }
+        # 1. Nested \iffalse inside live \else never leaks into annotated or plain payloads,
+        # and wholly synthetic matches inside $x$ are dropped without consuming the finding cap.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = _make_project(
+                tmp,
+                "\\documentclass{article}\n\\begin{document}\n"
+                "\\iffalse OUTER \\else See $x$ for teh \\iffalse INNER_SECRET \\fi end.\\fi\n"
+                "\\end{document}\n",
+            )
+            for annotated in (True, False):
+                captured: list[str] = []
+
+                async def synth_transport(
+                    req: ExchangeRequest,
+                    *,
+                    is_annotated: bool = annotated,
+                    sink: list[str] = captured,
+                ) -> Response:
+                    fields = parse_qs(req.body.decode("utf-8"))
+                    payload = fields["data"][0] if is_annotated else fields["text"][0]
+                    sink.append(payload)
+                    if is_annotated:
+                        doc = reuse_or_analyse(root, "main.tex", None).expanded
+                        assert doc is not None
+                        raw = doc.text[doc.body_start :]
+                        x_pos = raw.index("$x$")
+                        teh_pos = raw.index("teh")
+                        matches = [
+                            {
+                                "offset": x_pos,
+                                "length": 3,
+                                "message": "Synthetic math match",
+                                "rule": {"id": "SYNTH_MATH"},
+                            },
+                            {
+                                "offset": teh_pos,
+                                "length": 3,
+                                "message": "Real typo",
+                                "rule": {"id": "REAL_TYPO"},
+                            },
+                        ]
+                    else:
+                        x_pos = payload.index("X")
+                        teh_pos = payload.index("teh")
+                        matches = [
+                            {
+                                "offset": x_pos,
+                                "length": 1,
+                                "message": "Synthetic plain math",
+                                "rule": {"id": "SYNTH_PLAIN"},
+                            },
+                            {
+                                "offset": teh_pos,
+                                "length": 3,
+                                "message": "Real typo",
+                                "rule": {"id": "REAL_TYPO"},
+                            },
+                        ]
+                    reply = {
+                        "matches": matches,
+                        "language": {
+                            "detectedLanguage": {"code": "de-DE", "confidence": 0.4},
+                        },
+                    }
+                    return Response(200, (), json.dumps(reply).encode("utf-8"))
+
+                findings = asyncio.run(
+                    check_online_references(
+                        root,
+                        "main.tex",
+                        options=OnlineOptions(
+                            online=True,
+                            online_languagetool=True,
+                            languagetool_use_annotated_text=annotated,
+                        ),
+                        resolver=_public_resolver,
+                        transport=synth_transport,
+                        prose_context=OnlineProseContext(env=env),
+                    )
+                )
+                self.assertNotIn("OUTER", captured[0])
+                self.assertNotIn("INNER_SECRET", captured[0])
+                lt = [f for f in findings if f.rule == "online.languagetool"]
+                self.assertEqual([f.details.get("rule_id") for f in lt], ["REAL_TYPO"])
+
+        # 2. _chunk_visible_char_count ignores blanking spaces and placeholder spans.
+        padded = PlainProseChunk(
+            base_offset=0,
+            text="Hi" + " " * 250 + "X" * 30 + "no",
+            placeholder_spans=((252, 282),),
+        )
+        self.assertEqual(_chunk_visible_char_count(padded), 4)

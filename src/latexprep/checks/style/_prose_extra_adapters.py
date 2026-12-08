@@ -11,7 +11,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ...core.errors import PreparationError, ToolUnavailableError
-from ...core.languagetool_schema import Utf16IndexMap, parse_languagetool_json
+from ...core.languagetool_schema import (
+    Utf16IndexMap,
+    is_accepted_spelling_match,
+    parse_languagetool_json,
+)
 from ...core.options.prose_check_options import ProseCheckOptions
 from ...runtime.command_runner import CommandRunner, RunOptions
 from ...runtime.jvm_launcher import (
@@ -34,6 +38,7 @@ from ._prose_config import (
     stage_proselint_config,
     style_language,
 )
+from ._prose_postprocess import filter_proselint_disabled_hits
 
 _VERSION_PAIR_RE = re.compile(r"(\d+)\.(\d+)")
 # Matches GNU diction/style 1.11 ("file:line: msg") and 1.14 ("file:line.col-end.col: msg").
@@ -61,10 +66,19 @@ _STYLE_FLOAT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("fog", re.compile(r"Fog Index:\s*(-?\d+(?:\.\d+)?)")),
     ("lix", re.compile(r"Lix:\s*(-?\d+(?:\.\d+)?)")),
     ("smog", re.compile(r"SMOG-Grading:\s*(-?\d+(?:\.\d+)?)")),
+    (
+        "avg_sentence_words",
+        re.compile(r"sentences,\s*average length\s*(\d+(?:\.\d+)?)\s*words"),
+    ),
+    (
+        "nominalizations_pct",
+        re.compile(r"nominalizations\s+(\d+(?:\.\d+)?)%?\s*\(\d+\)"),
+    ),
 )
 _STYLE_INT_PATTERNS: tuple[tuple[str, tuple[re.Pattern[str], ...]], ...] = (
     ("words", (re.compile(r"\b(\d+)\s+words\b"),)),
     ("sentences", (re.compile(r"\b(\d+)\s+sentences\b"),)),
+    ("paragraphs", (re.compile(r"\b(\d+)\s+paragraphs?\b"),)),
     (
         "passive_pct",
         (
@@ -76,8 +90,8 @@ _STYLE_INT_PATTERNS: tuple[tuple[str, tuple[re.Pattern[str], ...]], ...] = (
     (
         "nominalizations",
         (
-            # GNU style 1.11/1.14 actual printf: "nominalizations 3% (2)".
-            re.compile(r"nominalizations\s+\d+(?:\.\d+)?%\s*\((\d+)\)"),
+            # GNU style 1.11 prints "nominalizations 8(2)" (no %); 1.14 / tests may include %.
+            re.compile(r"nominalizations\s+\d+(?:\.\d+)?%?\s*\((\d+)\)"),
             re.compile(r"\b(\d+)\s+nominalizations?\b"),
         ),
     ),
@@ -116,27 +130,35 @@ async def _proselint_is_modern(work: Path, runner: CommandRunner) -> bool:
     return (int(match.group(1)), int(match.group(2))) >= (0, 16)
 
 
-def _proselint_hit_from_legacy(item: dict[str, object], starts: list[int]) -> ProseHit:
+def _slice_prose(prose: str, offset: int, length: int) -> str | None:
+    """Return ``prose[offset:offset + length]`` when positive and in bounds, else ``None``."""
+    if length <= 0 or offset + length > len(prose):
+        return None
+    return prose[offset : offset + length] or None
+
+
+def _proselint_hit_from_legacy(item: dict[str, object], starts: list[int], prose: str) -> ProseHit:
     """Convert one proselint v0.13/v0.14 error object into a :class:`ProseHit`."""
     line = safe_int(item.get("line"), 1, field_name="line", tool="proselint")
     col = safe_int(item.get("column"), 1, field_name="column", tool="proselint")
+    offset = offset_for_line_col(starts, line, col)
+    length = max(0, safe_int(item.get("extent"), 0, field_name="extent", tool="proselint"))
+    matched = _slice_prose(prose, offset, length)
     check = str(item.get("check") or "proselint")
     msg = str(item.get("message") or "Proselint note")
     repl = item.get("replacements")
-    sugg = (
-        f"Consider replacing with {repl!r}."
-        if isinstance(repl, str) and repl
-        else ("Review the proselint editorial suggestion.")
-    )
+    sugg = f"Consider replacing with {repl!r}." if isinstance(repl, str) and repl else None
     return ProseHit(
-        offset=offset_for_line_col(starts, line, col),
+        offset=offset,
         message=f"{check}: {msg}",
         suggestion=sugg,
         rule_id=check,
+        length=length,
+        matched_text=matched,
     )
 
 
-def _proselint_hit_from_modern(item: dict[str, object], starts: list[int]) -> ProseHit:
+def _proselint_hit_from_modern(item: dict[str, object], starts: list[int], prose: str) -> ProseHit:
     """Convert one proselint v0.16+ diagnostic object into a :class:`ProseHit`."""
     pos = item.get("pos")
     if isinstance(pos, list) and len(pos) >= 2:
@@ -144,21 +166,41 @@ def _proselint_hit_from_modern(item: dict[str, object], starts: list[int]) -> Pr
         col = safe_int(pos[1], 1, field_name="pos[1]", tool="proselint")
     else:
         line, col = 1, 1
+    offset = offset_for_line_col(starts, line, col)
+    span = item.get("span")
+    length = 0
+    if isinstance(span, list) and len(span) >= 2:
+        s0 = safe_int(span[0], 0, field_name="span[0]", tool="proselint")
+        s1 = safe_int(span[1], 0, field_name="span[1]", tool="proselint")
+        length = max(0, s1 - s0)
+    matched = _slice_prose(prose, offset, length)
     check = str(item.get("check_path") or item.get("check") or "proselint")
     msg = str(item.get("message") or "Proselint note")
     repl = item.get("replacements")
     if isinstance(repl, list) and repl:
-        sugg = "Consider replacing with: " + ", ".join(repr(str(r)) for r in repl[:3])
+        sugg: str | None = "Consider replacing with: " + ", ".join(repr(str(r)) for r in repl[:3])
     elif isinstance(repl, str) and repl:
         sugg = f"Consider replacing with {repl!r}."
     else:
-        sugg = "Review the proselint editorial suggestion."
+        sugg = None
     return ProseHit(
-        offset=offset_for_line_col(starts, line, col),
+        offset=offset,
         message=f"{check}: {msg}",
         suggestion=sugg,
         rule_id=check,
+        length=length,
+        matched_text=matched,
     )
+
+
+def _python_line_starts(text: str) -> list[int]:
+    """Return 0-based line starts matching Python ``str.splitlines()`` (including U+2028/U+2029)."""
+    starts = [0]
+    offset = 0
+    for segment in text.splitlines(keepends=True):
+        offset += len(segment)
+        starts.append(offset)
+    return starts
 
 
 def parse_proselint_json(output: str, prose: str) -> list[ProseHit]:
@@ -172,7 +214,7 @@ def parse_proselint_json(output: str, prose: str) -> list[ProseHit]:
         raise PreparationError(f"Could not parse proselint JSON output: {error}") from error
     if not isinstance(payload, dict):
         raise PreparationError("proselint JSON output is not an object")
-    starts = line_starts(prose)
+    starts = _python_line_starts(prose)
     hits: list[ProseHit] = []
     if isinstance(payload.get("result"), dict):
         for entry in payload["result"].values():
@@ -184,7 +226,7 @@ def parse_proselint_json(output: str, prose: str) -> list[ProseHit]:
             diagnostics = entry.get("diagnostics")
             if isinstance(diagnostics, list):
                 hits.extend(
-                    _proselint_hit_from_modern(item, starts)
+                    _proselint_hit_from_modern(item, starts, prose)
                     for item in diagnostics
                     if isinstance(item, dict)
                 )
@@ -192,7 +234,7 @@ def parse_proselint_json(output: str, prose: str) -> list[ProseHit]:
     data = payload.get("data")
     if isinstance(data, dict) and isinstance(data.get("errors"), list):
         hits.extend(
-            _proselint_hit_from_legacy(item, starts)
+            _proselint_hit_from_legacy(item, starts, prose)
             for item in data["errors"]
             if isinstance(item, dict)
         )
@@ -213,6 +255,9 @@ async def run_proselint(
     prose_file = work / "prose.txt"
     prose_file.write_text(prose, encoding="utf-8")
     config_path, warnings = stage_proselint_config(root, work, options)
+    staged_checks = json.loads(config_path.read_text(encoding="utf-8")).get("checks", {})
+    effective_disabled = tuple(k for k, v in staged_checks.items() if v is False)
+    effective_enabled = tuple(k for k, v in staged_checks.items() if v is True)
     modern = await _proselint_is_modern(work, runner)
     if modern:
         argv = [
@@ -237,26 +282,49 @@ async def run_proselint(
         first_err = next((line.strip() for line in result.stderr.splitlines() if line.strip()), "")
         detail = f": {first_err[:200]}" if first_err else ""
         raise PreparationError(f"proselint exited with status 1 and no JSON output{detail}")
-    return AdapterResult(hits=parse_proselint_json(result.stdout, prose), warnings=warnings)
+    hits = filter_proselint_disabled_hits(
+        parse_proselint_json(result.stdout, prose),
+        effective_disabled,
+        enabled_checks=effective_enabled,
+    )
+    return AdapterResult(hits=hits, warnings=warnings)
 
 
 # --- GNU diction & style (ASCII-safe normalization, 1.11 + 1.14 parsers) ---------------
 
 
-def normalize_ascii_for_gnu(prose: str) -> str:
-    """Fold UTF-8 prose to ASCII and guard leading ``#`` while preserving 1:1 line numbers."""
+def _normalize_ascii_for_gnu_with_map(prose: str) -> tuple[str, list[list[int]]]:
+    """Fold UTF-8 prose to ASCII and return per-line normalized-col -> source-col maps."""
     out_lines: list[str] = []
+    line_maps: list[list[int]] = []
     for line in prose.split("\n"):
-        folded = unicodedata.normalize("NFKD", line.translate(_ASCII_TRANSLATION))
-        ascii_line = "".join(
-            ch if 32 <= ord(ch) < 127 or ch == "\t" else ("" if unicodedata.combining(ch) else " ")
-            for ch in folded
-        )
+        pieces: list[str] = []
+        col_map: list[int] = []
+        for orig_idx, raw_ch in enumerate(line):
+            folded = unicodedata.normalize("NFKD", raw_ch.translate(_ASCII_TRANSLATION))
+            ascii_piece = "".join(
+                ch
+                if 32 <= ord(ch) < 127 or ch == "\t"
+                else ("" if unicodedata.combining(ch) else " ")
+                for ch in folded
+            )
+            if ascii_piece:
+                pieces.append(ascii_piece)
+                col_map.extend([orig_idx] * len(ascii_piece))
+        ascii_line = "".join(pieces)
         # GNU diction/style sentence.c interprets '#' at column 0 as a cpp #line directive.
         if ascii_line.startswith("#"):
             ascii_line = " " + ascii_line
+            col_map.insert(0, 0)
         out_lines.append(ascii_line)
-    return "\n".join(out_lines)
+        line_maps.append(col_map)
+    return "\n".join(out_lines), line_maps
+
+
+def normalize_ascii_for_gnu(prose: str) -> str:
+    """Fold UTF-8 prose to ASCII and guard leading ``#`` while preserving 1:1 line numbers."""
+    norm, _ = _normalize_ascii_for_gnu_with_map(prose)
+    return norm
 
 
 def _group_gnu_records(output: str) -> list[tuple[int, int, str]]:
@@ -283,35 +351,64 @@ def _group_gnu_records(output: str) -> list[tuple[int, int, str]]:
     return records
 
 
+def _map_norm_pos_to_prose(
+    norm_pos: int,
+    norm_starts: list[int],
+    prose_starts: list[int],
+    line_maps: Sequence[Sequence[int]],
+    *,
+    inclusive_end: bool = False,
+) -> int:
+    """Map a normalized-text character index back to its originating offset in ``prose``."""
+    line_idx = max(0, min(bisect.bisect_right(norm_starts, norm_pos) - 1, len(line_maps) - 1))
+    col_0 = max(0, norm_pos - norm_starts[line_idx])
+    col_map = line_maps[line_idx]
+    if not col_map:
+        return offset_for_line_col(prose_starts, line_idx + 1, 1)
+    if col_0 < len(col_map):
+        orig_col_0 = col_map[col_0] + (1 if inclusive_end else 0)
+    else:
+        orig_col_0 = col_map[-1] + 1
+    return offset_for_line_col(prose_starts, line_idx + 1, orig_col_0 + 1)
+
+
 def _find_diction_phrase_offset(
     norm_prose: str,
     norm_starts: list[int],
     prose_starts: list[int],
+    line_maps: Sequence[Sequence[int]],
     start_line: int,
     start_col: int,
     phrase: str,
     search_from: int,
-) -> tuple[int, int]:
+) -> tuple[int, int, int]:
     """Locate a flagged ``diction`` phrase in ``norm_prose`` and map back to ``prose``."""
     base_norm = offset_for_line_col(norm_starts, start_line, start_col)
     window_start = max(base_norm, search_from)
     tokens = phrase.split()
     if not tokens:
-        return offset_for_line_col(prose_starts, start_line, start_col), window_start
+        orig = _map_norm_pos_to_prose(base_norm, norm_starts, prose_starts, line_maps)
+        return orig, 0, window_start
     pattern = re.compile(r"\s+".join(re.escape(tok) for tok in tokens), re.IGNORECASE)
     found = pattern.search(norm_prose, window_start, window_start + 1500)
     if found is None:
-        return offset_for_line_col(prose_starts, start_line, start_col), window_start
-    norm_pos = found.start()
-    line_idx = bisect.bisect_right(norm_starts, norm_pos) - 1
-    col_0 = norm_pos - norm_starts[line_idx]
-    return offset_for_line_col(prose_starts, line_idx + 1, col_0 + 1), found.end()
+        orig = _map_norm_pos_to_prose(base_norm, norm_starts, prose_starts, line_maps)
+        return orig, 0, window_start
+    orig_start = _map_norm_pos_to_prose(found.start(), norm_starts, prose_starts, line_maps)
+    orig_end = _map_norm_pos_to_prose(
+        max(found.start(), found.end() - 1),
+        norm_starts,
+        prose_starts,
+        line_maps,
+        inclusive_end=True,
+    )
+    return orig_start, max(0, orig_end - orig_start), found.end()
 
 
 def parse_diction_output(output: str, prose: str) -> list[ProseHit]:
     """Parse GNU ``diction -s`` output (versions 1.11 and 1.14) into phrase-located hits."""
     prose_starts = line_starts(prose)
-    norm_prose = normalize_ascii_for_gnu(prose)
+    norm_prose, line_maps = _normalize_ascii_for_gnu_with_map(prose)
     norm_starts = line_starts(norm_prose)
     hits: list[ProseHit] = []
     for line_num, col_num, sentence in _group_gnu_records(output):
@@ -330,10 +427,19 @@ def parse_diction_output(output: str, prose: str) -> list[ProseHit]:
                 phrase = content
                 msg = f"Flagged phrase {content!r}"
                 sugg = f"Consider rewording {content!r}."
-            offset, cursor = _find_diction_phrase_offset(
-                norm_prose, norm_starts, prose_starts, line_num, col_num, phrase, cursor
+            offset, orig_len, cursor = _find_diction_phrase_offset(
+                norm_prose, norm_starts, prose_starts, line_maps, line_num, col_num, phrase, cursor
             )
-            hits.append(ProseHit(offset=offset, message=msg, suggestion=sugg, rule_id="diction"))
+            hits.append(
+                ProseHit(
+                    offset=offset,
+                    message=msg,
+                    suggestion=sugg,
+                    rule_id="diction",
+                    length=orig_len,
+                    matched_text=phrase or None,
+                )
+            )
     return hits
 
 
@@ -355,6 +461,8 @@ async def run_diction(
         argv.append("-b")
     if options.diction_ignore_double_words:
         argv.append("-d")
+    if options.diction_no_default_file:
+        argv.append("-n")
     if phrase_file is not None:
         argv.extend(["-f", str(phrase_file)])
     argv.append(str(ascii_file))
@@ -462,7 +570,13 @@ async def run_gnu_style(
     hits: list[ProseHit] = []
     alert_specs = _style_alert_specs(options)
 
-    if options.style_report_metrics or not alert_specs:
+    need_summary = (
+        options.style_report_metrics
+        or options.style_max_passive_pct is not None
+        or options.style_max_avg_sentence_words is not None
+        or not alert_specs
+    )
+    if need_summary:
         summary_res = await runner.run(["style", "-L", lang, str(ascii_file)], work, work)
         check_result_ok("style", summary_res, frozenset({0}))
         metrics = parse_style_metrics(summary_res.stdout)
@@ -481,25 +595,55 @@ async def run_gnu_style(
 # --- Offline LanguageTool CLI (shared JSON parser & JVM launcher) ----------------------
 
 
-def build_languagetool_cli_args(prose_file: Path, options: ProseCheckOptions) -> list[str]:
-    """Build LanguageTool CLI flags within its hard 14-token argument limit."""
-    args: list[str] = ["--json", "-c", "utf-8", "-l", options.language]
-    if options.languagetool_mother_tongue:
-        args.extend(["-m", options.languagetool_mother_tongue])
-    if options.languagetool_level != "default":
-        # LanguageTool CLI requires UPPERCASE level names (unlike lowercase in the HTTP API).
-        args.extend(["--level", options.languagetool_level.upper()])
+def build_languagetool_cli_args(
+    prose_file: Path,
+    options: ProseCheckOptions,
+    *,
+    include_encoding: bool = True,
+) -> list[str]:
+    """Build LanguageTool CLI flags within its hard 14-token argument limit.
+
+    Direct JVM invocations already pass ``-Dfile.encoding=UTF-8`` so callers may set
+    ``include_encoding=False`` to save two slots of the 14-argument ceiling.
+    """
+    args: list[str] = [
+        "--json",
+        *(["-c", "utf-8"] if include_encoding else []),
+        "-l",
+        options.language,
+    ]
     disabled_rules = list(options.languagetool_disabled_rules)
     if not options.languagetool_enabled_only and "WHITESPACE_RULE" not in disabled_rules:
         disabled_rules.append("WHITESPACE_RULE")
-    if disabled_rules:
-        args.extend(["-d", ",".join(disabled_rules)])
-    if options.languagetool_enabled_rules:
-        args.extend(["-e", ",".join(options.languagetool_enabled_rules)])
-    if options.languagetool_disabled_categories:
-        args.extend(["--disablecategories", ",".join(options.languagetool_disabled_categories)])
-    if options.languagetool_enabled_categories:
-        args.extend(["--enablecategories", ",".join(options.languagetool_enabled_categories)])
+    optional_pairs: tuple[tuple[str, str | None], ...] = (
+        ("-m", options.languagetool_mother_tongue),
+        (
+            "--level",
+            options.languagetool_level.upper() if options.languagetool_level != "default" else None,
+        ),
+        ("-d", ",".join(disabled_rules) if disabled_rules else None),
+        (
+            "-e",
+            ",".join(options.languagetool_enabled_rules)
+            if options.languagetool_enabled_rules
+            else None,
+        ),
+        (
+            "--disablecategories",
+            ",".join(options.languagetool_disabled_categories)
+            if options.languagetool_disabled_categories
+            else None,
+        ),
+        (
+            "--enablecategories",
+            ",".join(options.languagetool_enabled_categories)
+            if options.languagetool_enabled_categories
+            else None,
+        ),
+    )
+    for flag, value in optional_pairs:
+        if value:
+            args.extend([flag, value])
     if options.languagetool_enabled_only:
         args.append("-eo")
     args.append(str(prose_file))
@@ -544,18 +688,18 @@ async def run_languagetool_cli(
     work = work.resolve()
     prose_file = work / "prose.txt"
     prose_file.write_text(prose, encoding="utf-8")
-    lt_args = build_languagetool_cli_args(prose_file, options)
-
-    jvm_tmp = work / "jvm-tmp"
-    jvm_home = work / "jvm-home"
-    jvm_tmp.mkdir(parents=True, exist_ok=True)
-    jvm_home.mkdir(parents=True, exist_ok=True)
-
     spec = None
     try:
         spec = resolve_jvm_jar_tool("languagetool", "languagetool-commandline.jar")
     except ToolUnavailableError:
         spec = None
+
+    lt_args = build_languagetool_cli_args(prose_file, options, include_encoding=spec is None)
+
+    jvm_tmp = work / "jvm-tmp"
+    jvm_home = work / "jvm-home"
+    jvm_tmp.mkdir(parents=True, exist_ok=True)
+    jvm_home.mkdir(parents=True, exist_ok=True)
 
     effective_memory_mb = _effective_languagetool_memory_mb(
         runner, options.languagetool_cli_memory_mb
@@ -586,18 +730,16 @@ async def run_languagetool_cli(
     for match in parsed.matches:
         py_start = index_map.to_py_index(match.offset_utf16, strict=True)
         py_end = index_map.to_py_index(match.offset_utf16 + match.length_utf16, strict=True)
-        if (
-            accept_set
-            and (match.issue_type == "misspelling" or match.category_id == "TYPOS")
-            and prose[py_start:py_end] in accept_set
-        ):
+        token = prose[py_start:py_end]
+        if is_accepted_spelling_match(match, token, accept_set):
             continue
         headline = match.short_message or match.message
-        sugg = (
-            "Replace with: " + ", ".join(repr(r) for r in match.replacements[:3])
-            if match.replacements
-            else match.message
-        )
+        if match.replacements:
+            sugg: str | None = "Replace with: " + ", ".join(repr(r) for r in match.replacements[:3])
+        elif match.short_message and match.short_message != match.message:
+            sugg = match.message
+        else:
+            sugg = None
         hits.append(
             ProseHit(
                 offset=py_start,
@@ -609,6 +751,8 @@ async def run_languagetool_cli(
                     "issue_type": match.issue_type,
                     "replacements": list(match.replacements[:3]),
                 },
+                length=max(0, py_end - py_start),
+                matched_text=token if token.strip() else None,
             )
         )
     warnings: list[str] = []

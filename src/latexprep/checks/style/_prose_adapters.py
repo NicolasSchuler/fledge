@@ -16,8 +16,8 @@ from ._prose_config import (
     stage_harper_workspace,
     stage_hunspell_workspace,
     stage_typos_config,
-    stage_vale_workspace,
 )
+from ._vale_config import stage_vale_workspace
 
 _HARPER_LINE_RE = re.compile(r"^[^:]+:(\d+):(\d+):\s*(.+)$")
 _HARPER_UNKNOWN_RULE_RE = re.compile(r"Warning:\s+Cannot\s+\w+\s+unknown\s+rule.*")
@@ -34,16 +34,20 @@ class ProseHit:
     Attributes:
         offset: 0-based character offset in ``ExpandedDocument.text``.
         message: Human-readable diagnostic message.
-        suggestion: Actionable fix suggestion.
+        suggestion: Actionable fix suggestion, or ``None`` when no concrete replacement exists.
         rule_id: Tool-specific rule or check identifier when available.
         details: Optional extra metadata merged into ``Finding.details``.
+        length: Character length of the matched span in ``clean_prose`` (``0`` if line-only).
+        matched_text: Exact matched word or phrase in ``clean_prose`` when available.
     """
 
     offset: int
     message: str
-    suggestion: str
+    suggestion: str | None = None
     rule_id: str | None = None
     details: dict[str, object] | None = None
+    length: int = 0
+    matched_text: str | None = None
 
 
 @dataclass(slots=True)
@@ -124,7 +128,8 @@ def check_result_ok(tool: str, result: CommandResult, allowed_exit_codes: frozen
 def parse_typos_json(output: str, prose: str) -> list[ProseHit]:
     """Parse ``typos --format json`` NDJSON lines into :class:`ProseHit` entries."""
     starts = line_starts(prose)
-    prose_lines = prose.splitlines()
+    # typos splits lines on '\n' only (not U+2028/U+2029), so avoid str.splitlines().
+    prose_lines = [line.rstrip("\r") for line in prose.split("\n")]
     hits: list[ProseHit] = []
     for raw_line in output.splitlines():
         stripped = raw_line.strip()
@@ -144,7 +149,7 @@ def parse_typos_json(output: str, prose: str) -> list[ProseHit]:
         corr_list = [str(c) for c in corrections] if isinstance(corrections, list) else []
         corr_text = ", ".join(corr_list)
         msg = f"Possible typo {typo!r}" + (f" -> {corr_text}" if corr_text else "")
-        sugg = f"Replace {typo!r} with {corr_text}." if corr_text else "Review spelling."
+        sugg = f"Replace {typo!r} with {corr_text}." if corr_text else None
         hits.append(
             ProseHit(
                 offset=offset_for_line_col(starts, line, col),
@@ -152,6 +157,8 @@ def parse_typos_json(output: str, prose: str) -> list[ProseHit]:
                 suggestion=sugg,
                 rule_id="typo",
                 details={"typo": typo, "corrections": corr_list[:5]},
+                length=len(typo),
+                matched_text=typo or None,
             )
         )
     return hits
@@ -202,7 +209,7 @@ def parse_harper_output(output: str, prose: str) -> list[ProseHit]:
     if not stripped:
         return []
     if stripped.startswith("["):
-        return _parse_harper_json(stripped, starts)
+        return _parse_harper_json(stripped, starts, prose)
     hits: list[ProseHit] = []
     for raw_line in output.splitlines():
         match = _HARPER_LINE_RE.match(raw_line.strip())
@@ -211,7 +218,7 @@ def parse_harper_output(output: str, prose: str) -> list[ProseHit]:
                 ProseHit(
                     offset=offset_for_line_col(starts, int(match.group(1)), int(match.group(2))),
                     message=match.group(3).strip(),
-                    suggestion="Review the Harper grammar/spelling suggestion.",
+                    suggestion=None,
                     rule_id="harper",
                 )
             )
@@ -220,7 +227,24 @@ def parse_harper_output(output: str, prose: str) -> list[ProseHit]:
     return hits
 
 
-def _parse_harper_json(stripped: str, starts: list[int]) -> list[ProseHit]:
+def _harper_span_length(item: dict[str, object], matched_text: str | None) -> int:
+    """Extract matched span length from Harper's ``span`` dict or ``matched_text``."""
+    span = item.get("span")
+    if isinstance(span, dict):
+        raw_start = span.get("char_start")
+        raw_end = span.get("char_end")
+        if (
+            isinstance(raw_start, int)
+            and not isinstance(raw_start, bool)
+            and isinstance(raw_end, int)
+            and not isinstance(raw_end, bool)
+            and raw_end >= raw_start
+        ):
+            return raw_end - raw_start
+    return len(matched_text) if matched_text else 0
+
+
+def _parse_harper_json(stripped: str, starts: list[int], prose: str) -> list[ProseHit]:
     """Parse ``harper-cli lint --format json`` array output."""
     try:
         data = json.loads(stripped)
@@ -238,27 +262,71 @@ def _parse_harper_json(stripped: str, starts: list[int]) -> list[ProseHit]:
         for item in lints:
             if not isinstance(item, dict):
                 continue
-            line = safe_int(item.get("line"), 1, field_name="line", tool="harper-cli")
-            col = safe_int(item.get("column"), 1, field_name="column", tool="harper-cli")
-            rule = str(item.get("rule") or "harper")
-            msg = str(item.get("message") or "Prose lint note")
-            suggestions = item.get("suggestions")
-            sugg_list = [str(s) for s in suggestions[:3]] if isinstance(suggestions, list) else []
-            sugg = (
-                "; ".join(sugg_list)
-                if sugg_list
-                else "Review the Harper grammar/spelling suggestion."
-            )
-            hits.append(
-                ProseHit(
-                    offset=offset_for_line_col(starts, line, col),
-                    message=f"{rule}: {msg}",
-                    suggestion=sugg,
-                    rule_id=rule,
-                    details={"suggestions": sugg_list} if sugg_list else None,
-                )
-            )
+            hits.append(_harper_hit_from_item(item, starts, prose))
     return hits
+
+
+def _harper_hit_from_item(item: dict[str, object], starts: list[int], prose: str) -> ProseHit:
+    """Convert one Harper JSON lint dict into a normalized :class:`ProseHit`."""
+    line = safe_int(item.get("line"), 1, field_name="line", tool="harper-cli")
+    col = safe_int(item.get("column"), 1, field_name="column", tool="harper-cli")
+    offset = offset_for_line_col(starts, line, col)
+    rule = str(item.get("rule") or "harper")
+    msg = str(item.get("message") or "Prose lint note")
+    kind = str(item.get("kind") or "")
+    raw_matched = item.get("matched_text")
+    matched = raw_matched if isinstance(raw_matched, str) and raw_matched else None
+    length = _harper_span_length(item, matched)
+    if matched is None and length > 0 and offset + length <= len(prose):
+        matched = prose[offset : offset + length] or None
+    suggestions = item.get("suggestions")
+    sugg_list = [str(s) for s in suggestions[:3]] if isinstance(suggestions, list) else []
+    sugg = "; ".join(sugg_list) if sugg_list else None
+    details: dict[str, object] = {}
+    if sugg_list:
+        details["suggestions"] = sugg_list
+    if kind:
+        details["harper_kind"] = kind
+    return ProseHit(
+        offset=offset,
+        message=f"{rule}: {msg}",
+        suggestion=sugg,
+        rule_id=rule,
+        details=details or None,
+        length=length,
+        matched_text=matched,
+    )
+
+
+def _harper_base_argv(dialect: str, user_dict: Path, file_dicts: Path) -> list[str]:
+    """Build the common ``harper-cli lint`` prefix."""
+    return [
+        "harper-cli",
+        "lint",
+        "--format",
+        "json",
+        "--quiet",
+        "--no-parallel",
+        "-d",
+        dialect,
+        "-u",
+        str(user_dict),
+        "-f",
+        str(file_dicts),
+    ]
+
+
+def _merge_harper_hits(primary: Sequence[ProseHit], extra: Sequence[ProseHit]) -> list[ProseHit]:
+    """Merge primary and opt-in Harper passes without duplicating identical rule spans."""
+    merged = list(primary)
+    seen = {(h.offset, h.length, h.rule_id, h.suggestion) for h in merged}
+    for hit in extra:
+        key = (hit.offset, hit.length, hit.rule_id, hit.suggestion)
+        if key not in seen:
+            seen.add(key)
+            merged.append(hit)
+    merged.sort(key=lambda h: (h.offset, h.rule_id or ""))
+    return merged
 
 
 async def run_harper(
@@ -280,20 +348,8 @@ async def run_harper(
     for blanking_rule in ("Spaces", "NoFrenchSpaces"):
         if blanking_rule not in options.harper_only_rules and blanking_rule not in ignore_rules:
             ignore_rules.append(blanking_rule)
-    argv = [
-        "harper-cli",
-        "lint",
-        "--format",
-        "json",
-        "--quiet",
-        "--no-parallel",
-        "-d",
-        harper_dialect(options.language),
-        "-u",
-        str(user_dict),
-        "-f",
-        str(file_dicts),
-    ]
+    base_argv = _harper_base_argv(harper_dialect(options.language), user_dict, file_dicts)
+    argv = [*base_argv]
     for rule in ignore_rules:
         argv.extend(["--ignore", rule])
     for rule in options.harper_only_rules:
@@ -301,13 +357,86 @@ async def run_harper(
     argv.append(str(prose_file))
     result = await runner.run(argv, work, work, options=RunOptions(provide_isolated_home=True))
     check_result_ok("harper-cli", result, frozenset({0, 1}))
+    hits = parse_harper_output(result.stdout, prose)
     warnings = [
         match.group(0).strip() for match in _HARPER_UNKNOWN_RULE_RE.finditer(result.stderr or "")
     ]
-    return AdapterResult(hits=parse_harper_output(result.stdout, prose), warnings=warnings)
+    incomplete = False
+    if options.harper_enable_rules and not options.harper_only_rules:
+        extra_argv = [*base_argv]
+        for rule in options.harper_enable_rules:
+            extra_argv.extend(["--only", rule])
+        extra_argv.append(str(prose_file))
+        extra_res = await runner.run(
+            extra_argv, work, work, options=RunOptions(provide_isolated_home=True)
+        )
+        try:
+            check_result_ok("harper-cli", extra_res, frozenset({0, 1}))
+            hits = _merge_harper_hits(hits, parse_harper_output(extra_res.stdout, prose))
+        except PreparationError as error:
+            incomplete = True
+            warnings.append(f"Opt-in Harper rules pass failed: {error}")
+        for match in _HARPER_UNKNOWN_RULE_RE.finditer(extra_res.stderr or ""):
+            note = match.group(0).strip()
+            if note not in warnings:
+                warnings.append(note)
+    return AdapterResult(hits=hits, warnings=warnings, incomplete=incomplete)
 
 
 # --- Vale ------------------------------------------------------------------------------
+
+
+def _vale_suggestion_text(item: dict[str, object]) -> str | None:
+    """Extract concrete replacement suggestions from Vale JSON without leaking action verbs."""
+    raw_suggestions = item.get("Suggestions")
+    if isinstance(raw_suggestions, list):
+        cleaned = [s for s in raw_suggestions[:3] if isinstance(s, str) and s.strip()]
+        if cleaned:
+            return "Suggested replacement: " + ", ".join(cleaned)
+    action = item.get("Action") if isinstance(item.get("Action"), dict) else {}
+    action_name = str(action.get("Name") or "").lower()
+    params = action.get("Params") if isinstance(action.get("Params"), list) else []
+    if action_name == "replace" and params:
+        cleaned = [str(p) for p in params[:3] if str(p).strip()]
+        if cleaned:
+            return "Suggested replacement: " + ", ".join(cleaned)
+    return None
+
+
+def _vale_hit_from_item(item: dict[str, object], starts: list[int]) -> ProseHit:
+    """Convert one Vale JSON alert object into a normalized :class:`ProseHit`."""
+    line = safe_int(item.get("Line"), 1, field_name="Line", tool="vale")
+    span = item.get("Span")
+    col = (
+        safe_int(span[0], 1, field_name="Span[0]", tool="vale")
+        if isinstance(span, list) and span
+        else 1
+    )
+    end_col = (
+        safe_int(span[1], col, field_name="Span[1]", tool="vale")
+        if isinstance(span, list) and len(span) >= 2
+        else col - 1
+    )
+    match_str = str(item.get("Match") or "")
+    length = max(0, end_col - col + 1) if end_col >= col else len(match_str)
+    msg = str(item.get("Message") or "Prose lint note")
+    check = str(item.get("Check") or "vale")
+    severity = str(item.get("Severity") or "")
+    link = str(item.get("Link") or "")
+    details: dict[str, object] = {}
+    if severity:
+        details["vale_severity"] = severity
+    if link:
+        details["link"] = link
+    return ProseHit(
+        offset=offset_for_line_col(starts, line, col),
+        message=f"{check}: {msg}",
+        suggestion=_vale_suggestion_text(item),
+        rule_id=check,
+        details=details or None,
+        length=length,
+        matched_text=match_str or None,
+    )
 
 
 def parse_vale_json(output: str, prose: str) -> list[ProseHit]:
@@ -326,41 +455,7 @@ def parse_vale_json(output: str, prose: str) -> list[ProseHit]:
     for entries in data.values():
         if not isinstance(entries, list):
             continue
-        for item in entries:
-            if not isinstance(item, dict):
-                continue
-            line = safe_int(item.get("Line"), 1, field_name="Line", tool="vale")
-            span = item.get("Span")
-            col = (
-                safe_int(span[0], 1, field_name="Span[0]", tool="vale")
-                if isinstance(span, list) and span
-                else 1
-            )
-            msg = str(item.get("Message") or "Prose lint note")
-            check = str(item.get("Check") or "vale")
-            severity = str(item.get("Severity") or "")
-            link = str(item.get("Link") or "")
-            action = item.get("Action") if isinstance(item.get("Action"), dict) else {}
-            params = action.get("Params") if isinstance(action.get("Params"), list) else []
-            sugg = (
-                "Suggested replacement: " + ", ".join(str(p) for p in params[:3])
-                if params
-                else "Review the Vale prose suggestion."
-            )
-            details: dict[str, object] = {}
-            if severity:
-                details["vale_severity"] = severity
-            if link:
-                details["link"] = link
-            hits.append(
-                ProseHit(
-                    offset=offset_for_line_col(starts, line, col),
-                    message=f"{check}: {msg}",
-                    suggestion=sugg,
-                    rule_id=check,
-                    details=details or None,
-                )
-            )
+        hits.extend(_vale_hit_from_item(item, starts) for item in entries if isinstance(item, dict))
     return hits
 
 
@@ -467,6 +562,9 @@ def parse_hunspell_output(
     output: str,
     prose: str,
     segments: Sequence[_HunspellSegment],
+    *,
+    accept_words: frozenset[str] = frozenset(),
+    reject_words: frozenset[str] = frozenset(),
 ) -> list[ProseHit]:
     """Parse terse ``hunspell -a`` stdout into exact :class:`ProseHit` entries."""
     starts = line_starts(prose)
@@ -483,12 +581,14 @@ def parse_hunspell_output(
         seg = segments[seg_idx]
         if (match := _HUNSPELL_AMPER_RE.match(raw_line)) is not None:
             orig, raw_off, rest = match.group(1), int(match.group(2)), match.group(3)
+            if _hunspell_word_accepted(orig, accept_words, reject_words):
+                continue
             suggestions = [s.strip() for s in rest.split(",") if s.strip()][:5]
             col_0 = seg.col_offset + _resolve_hunspell_col(seg.text, raw_off, orig)
             sugg = (
                 "Replace with: " + ", ".join(repr(s) for s in suggestions[:3])
                 if suggestions
-                else "Review spelling."
+                else None
             )
             hits.append(
                 ProseHit(
@@ -498,10 +598,14 @@ def parse_hunspell_output(
                     suggestion=sugg,
                     rule_id="hunspell.spelling",
                     details={"word": orig, "suggestions": suggestions},
+                    length=len(orig),
+                    matched_text=orig,
                 )
             )
         elif (match := _HUNSPELL_HASH_RE.match(raw_line)) is not None:
             orig, raw_off = match.group(1), int(match.group(2))
+            if _hunspell_word_accepted(orig, accept_words, reject_words):
+                continue
             col_0 = seg.col_offset + _resolve_hunspell_col(seg.text, raw_off, orig)
             hits.append(
                 ProseHit(
@@ -510,9 +614,26 @@ def parse_hunspell_output(
                     suggestion="Check spelling or add the term to prose_checks.accept_words.",
                     rule_id="hunspell.spelling",
                     details={"word": orig, "suggestions": []},
+                    length=len(orig),
+                    matched_text=orig,
                 )
             )
     return hits
+
+
+def _hunspell_word_accepted(
+    word: str,
+    accept_words: frozenset[str],
+    reject_words: frozenset[str] = frozenset(),
+) -> bool:
+    """Return whether ``word`` matches ``accept_words`` (with exact ``reject_words`` winning)."""
+    if not accept_words or not word or word in reject_words:
+        return False
+    if word in accept_words:
+        return True
+    return (
+        len(word) >= 2 and word[0].isupper() and word[1:].islower() and word.lower() in accept_words
+    )
 
 
 async def run_hunspell(
@@ -537,12 +658,14 @@ async def run_hunspell(
         "-p",
         str(staged.personal_dic),
     ]
+    if options.hunspell_warn_rare_words:
+        argv.append("-r")
     extra_env = (("DICPATH", staged.dicpath),) if staged.dicpath else ()
     result = await runner.run(
         argv,
         work,
         work,
-        options=RunOptions(stdin_text=stdin_text, extra_env=extra_env, provide_isolated_home=False),
+        options=RunOptions(stdin_text=stdin_text, extra_env=extra_env, provide_isolated_home=True),
     )
     if result.returncode != 0 and "Can't open affix or dictionary" in (result.stderr or ""):
         dicts = ", ".join(staged.dictionaries)
@@ -552,4 +675,12 @@ async def run_hunspell(
             "prose_checks.hunspell_dictionary_paths."
         )
     check_result_ok("hunspell", result, frozenset({0}))
-    return AdapterResult(hits=parse_hunspell_output(result.stdout, prose, segments))
+    return AdapterResult(
+        hits=parse_hunspell_output(
+            result.stdout,
+            prose,
+            segments,
+            accept_words=frozenset(accept_words),
+            reject_words=frozenset(options.reject_words),
+        )
+    )

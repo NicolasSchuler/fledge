@@ -67,7 +67,7 @@ namespaces = false
 [tool.setuptools.package-data]
 # Example presets, the loaded-options TeX hook and the HTML report stylesheet are read
 # through importlib.resources; tests fail if they do not ship.
-latexprep = ["presets/*.toml", "loaded_options_hook.tex", "report.css", "py.typed"]
+latexprep = ["presets/*.toml", "vale_styles/*/*.yml", "loaded_options_hook.tex", "report.css", "py.typed"]
 
 [tool.pytest.ini_options]
 # The tests are unittest.TestCase classes; pytest collects exactly the same tests as
