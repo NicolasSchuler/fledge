@@ -51,6 +51,28 @@ ALL_MATH_ENVIRONMENTS = frozenset(
         ),
     }
 )
+# Environments whose body is drawing or pseudo-code commands: TikZ, pgfplots, picture
+# and algorithms. Their commands draw or typeset steps; a caption, label or reference
+# inside is still read.
+DRAWING_ENVIRONMENTS = frozenset(
+    {
+        "tikzpicture",
+        "pgfpicture",
+        "scope",
+        "axis",
+        "semilogxaxis",
+        "semilogyaxis",
+        "loglogaxis",
+        "polaraxis",
+        "groupplot",
+        "picture",
+        "forest",
+        "circuitikz",
+        "algorithm",
+        "algorithm*",
+        "algorithmic",
+    }
+)
 # Regular-expression alternation of the math environment names.
 MATH_ENVIRONMENT_PATTERN = "|".join(map(re.escape, MATH_ENVIRONMENTS))
 # An unescaped ``$``, or any of ``\(``, ``\)``, ``\[`` and ``\]``: the delimiters that open

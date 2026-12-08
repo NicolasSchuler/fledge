@@ -50,6 +50,8 @@ ARGUMENT_CONDITIONALS = frozenset(
         "ifclassloaded",
     }
 )
+# Non-conditional LaTeX commands whose names happen to start with "if" (e.g. math \iff).
+_NON_CONDITIONAL_IF_COMMANDS = frozenset({"iff"})
 
 # The longest replacement text read for one definition; a longer one is not read, so the
 # name stays unexpanded and the reading stays bounded however definitions nest.
@@ -333,6 +335,7 @@ def opens_conditional(command: Command) -> bool:
         not command.named
         and command.name.startswith("if")
         and command.name not in ARGUMENT_CONDITIONALS
+        and command.name not in _NON_CONDITIONAL_IF_COMMANDS
     )
 
 

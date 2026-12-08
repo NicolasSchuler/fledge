@@ -272,6 +272,10 @@ class ExpandedDocument:
     _uses: dict[str, frozenset[DocumentPart]] = field(
         default_factory=dict, repr=False, compare=False
     )
+    # Cached prose projections keyed by (include_clean, include_segments).
+    _projections: dict[tuple[bool, bool], object] = field(
+        default_factory=dict, repr=False, compare=False
+    )
 
     @property
     def has_body_opener(self) -> bool:
@@ -461,6 +465,22 @@ class ExpandedDocument:
             return None
         segment = self.segments[index]
         return segment.path, segment.source_start + offset - segment.start
+
+    def physical_column(self, offset: int) -> int | None:
+        r"""Return the 1-based physical column in the originating source file for ``offset``.
+
+        Computes the column from the physical source file's line start rather than the
+        spliced expanded text so inline ``\input`` inclusions never skew columns.
+        """
+        located = self.source_offset(offset)
+        if located is None:
+            return None
+        path, src_offset = located
+        source = self.graph.sources.get(path)
+        if source is None or src_offset < 0 or src_offset > len(source.text):
+            return None
+        line_start = source.text.rfind("\n", 0, src_offset)
+        return src_offset - line_start
 
     def located(self, offset: int, **details: object) -> dict[str, object]:
         """Build report details for an offset: its path and line followed by ``details``."""

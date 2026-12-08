@@ -29,6 +29,7 @@ from pathlib import Path
 
 from .bibtex_syntax import ParsedBibFiles
 from .expanded_document import ExpandedDocument, expand_document
+from .prose_projection import ProseProjection, extract_prose_projection
 from .source_graph import SourceGraph
 from .source_resolution import InstalledInputs
 
@@ -65,6 +66,8 @@ class AnalysedSource:
         "_expansion_lock",
         "_graph",
         "_graph_lock",
+        "_prose_lock",
+        "_prose_projection",
         "bib_files",
         "installed",
         "main",
@@ -80,8 +83,10 @@ class AnalysedSource:
         self.bib_files = ParsedBibFiles()
         self._graph: SourceGraph | None = None
         self._expanded: ExpandedDocument | None = None
+        self._prose_projection: ProseProjection | None = None
         self._graph_lock = threading.Lock()
         self._expansion_lock = threading.Lock()
+        self._prose_lock = threading.Lock()
 
     @property
     def graph(self) -> SourceGraph:
@@ -119,6 +124,18 @@ class AnalysedSource:
                         time.monotonic() - started,
                     )
         return document
+
+    @property
+    def prose_projection(self) -> ProseProjection:
+        """Aligned prose projections of :attr:`expanded`, computed once per analysis."""
+        projection = self._prose_projection
+        if projection is None:
+            document = self.expanded
+            with self._prose_lock:
+                projection = self._prose_projection
+                if projection is None:
+                    projection = self._prose_projection = extract_prose_projection(document)
+        return projection
 
     def covers(
         self, root: Path, main: str | None, *, installed: InstalledInputs | None = None

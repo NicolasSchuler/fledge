@@ -37,7 +37,10 @@ from .tex_lexer import (
 # Active manuscript text is matched case-sensitively: lowercase "todo" or "xxx" can be
 # ordinary words of the manuscript, unlike the capitalised markers.
 _EDIT_MARKER = marker_pattern(
-    MarkerCategory.EDIT_MARKER, MarkerCategory.UNCERTAINTY_MARK, ignore_case=False
+    MarkerCategory.EDIT_MARKER,
+    MarkerCategory.TO_BE_DETERMINED,
+    MarkerCategory.UNCERTAINTY_MARK,
+    ignore_case=False,
 )
 # Ordinary formatting such as \textcolor is not an editing marker.
 _EDIT_COMMANDS = frozenset(

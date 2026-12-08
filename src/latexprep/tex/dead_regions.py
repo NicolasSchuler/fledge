@@ -85,6 +85,7 @@ def _match_iffalse_block(
     opener = commands[index]
     depth = 0
     else_end: int | None = None
+    else_pos: int | None = None
     for pos in range(index + 1, len(commands)):
         cmd = commands[pos]
         if cmd.named:
@@ -96,16 +97,18 @@ def _match_iffalse_block(
                 depth -= 1
                 continue
             fi_start, fi_end = cmd.start, cmd.name_end
-            if else_end is not None:
+            if else_end is not None and else_pos is not None:
                 # \iffalse DEAD \else LIVE \fi: only DEAD is dead; strip opener..\else and \fi.
+                # Resume scanning inside the live \else branch so nested \iffalse blocks are found.
                 return (
                     (opener.start, else_end),
                     ((opener.start, else_end), (fi_start, fi_end)),
-                    pos + 1,
+                    else_pos + 1,
                 )
             return ((opener.start, fi_end), ((opener.start, fi_end),), pos + 1)
         elif cmd.name == "else" and depth == 0 and else_end is None:
             else_end = cmd.name_end
+            else_pos = pos
     return None
 
 
@@ -252,3 +255,15 @@ def dead_region_removal_spans(text: str, regions: Sequence[DeadRegion]) -> list[
         else:
             disjoint.append((start, end))
     return disjoint
+
+
+def dead_spans_for_expanded(text: str, commands: Sequence[Command]) -> list[tuple[int, int]]:
+    r"""Return disjoint dead ``(start, end)`` spans for an already-expanded document.
+
+    Comments and verbatim environments (including ``comment``) are already masked in
+    :attr:`ExpandedDocument.text`; reusing ``commands`` finds ``\iffalse...\fi`` dead
+    branches (preserving any live ``\else`` branch) without re-lexing the text.
+    """
+    definitions = definition_spans(text, commands)
+    regions = _iffalse_regions(text, commands, definitions, frozenset())
+    return [(region.start, region.end) for region in regions]

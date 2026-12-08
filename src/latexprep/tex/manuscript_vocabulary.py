@@ -23,6 +23,9 @@ from .literal_text import (
     TEXT_WRAPPERS,
 )
 from .tex_commands import (
+    DRAWING_ENVIRONMENTS as DRAWING_ENVIRONMENTS,
+)
+from .tex_commands import (
     MULTICITE_COMMANDS,
     OBSOLETE_ENVIRONMENTS,
     PRINTED_CITATION_COMMANDS,
@@ -322,28 +325,6 @@ LIST_ENVIRONMENTS = frozenset(
 # (``manuscript_float_checks``).
 SUBFIGURE_COMMANDS = frozenset({"subfloat", "subcaptionbox", "subfigure", "subtable"})
 SUBFIGURE_ENVIRONMENTS = frozenset({"subfigure", "subtable"})
-# Environments whose body is drawing or pseudo-code commands: TikZ, pgfplots, picture
-# and algorithms. Their commands draw or typeset steps; a caption, label or reference
-# inside is still read.
-DRAWING_ENVIRONMENTS = frozenset(
-    {
-        "tikzpicture",
-        "pgfpicture",
-        "scope",
-        "axis",
-        "semilogxaxis",
-        "semilogyaxis",
-        "loglogaxis",
-        "polaraxis",
-        "groupplot",
-        "picture",
-        "forest",
-        "circuitikz",
-        "algorithm",
-        "algorithm*",
-        "algorithmic",
-    }
-)
 # Every command these policies interpret; anything else in the document body is
 # an unexpanded construct that may hide or generate what a policy looks for.
 INTERPRETED_COMMANDS = (
