@@ -35,9 +35,9 @@ installs. Documentation: https://nicolasschuler.github.io/fledge/
 more than one `.tex` file with `\documentclass`; Fledge never guesses the root.
 
 For a known destination, add one or more presets to any of these commands:
-`fledge check PAPER --main main.tex --preset arxiv` (also `anonymous-review`,
-`camera-ready`; repeatable to compose presets, such as
-`fledge check PAPER --main main.tex --preset arxiv --preset camera-ready`). A preset
+`fledge check PAPER --main main.tex --preset arxiv` (also `academic-prose`,
+`anonymous-review`, `camera-ready`; repeatable to compose presets, such as
+`fledge check PAPER --main main.tex --preset arxiv --preset academic-prose`). A preset
 only switches on generic checks; it is not a venue policy. `fledge init PAPER --preset arxiv`
 writes it to `PAPER/fledge.toml` for editing (`fledge init --list` describes them);
 ask before writing files into the user's project. Add `--suggest` on `inspect`,
@@ -135,9 +135,10 @@ Never invent publisher limits; only configure constraints the user supplied.
 Online reference checks are off by default and need both an individual switch in
 `[online_checks]` and `--online`; ask before enabling network access. In
 particular, `NET010` (`online_checks.online_languagetool`) uploads extracted
-manuscript body prose to LanguageTool Plus or a configured server, so always
-confirm with the user first and pass `--config FILE` explicitly if enabled in a
-project `fledge.toml`.
+manuscript body prose (with dead regions blanked and raw LaTeX markup scrubbed
+to whitespace) to LanguageTool Plus or a configured server, so always confirm
+with the user first and pass `--config FILE` explicitly if enabled in a project
+`fledge.toml`.
 
 ## Safety rules
 
