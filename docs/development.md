@@ -306,6 +306,11 @@ FLEDGE_UPDATE_GOLDEN=1 python -m pytest tests/cli/test_golden_outputs.py
 git diff tests/golden
 ```
 
+The [commands page](commands.md) includes every help golden, so regenerating them
+updates that page too. A new command needs its own section there, under the label
+`(command-NAME)=`; `test_the_commands_page_shows_the_help_of_every_command_once`
+fails until it has one.
+
 The help goldens follow the installed Click and Rich versions. When a dependency
 update changes them, first decide whether the new output is right before
 regenerating: Click 8.5.1 began to give arguments a help record, which put a bare
