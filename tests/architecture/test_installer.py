@@ -268,6 +268,37 @@ class InstallerTests(unittest.TestCase):
         self.assertFalse(self.launcher.exists())
         self.assertTrue(all(command[1:2] == ["-c"] for command in self.commands()))
 
+    def closing_commands(self, stdout):
+        """Return the commands that the installer's closing lines suggest, as their words.
+
+        Asserts the line that introduces them, and that a ``~/.zshrc`` line is introduced
+        too when one is suggested. Paths are resolved, so that the working directory's
+        spelling does not matter.
+
+        Args:
+            stdout: The standard output of an installation.
+
+        Returns:
+            Each suggested command line, split into words.
+        """
+        lines = stdout.splitlines()
+        start = lines.index("Fledge installed. Check that TeX and the PDF tools work:") + 1
+        commands = []
+        for line in lines[start:]:
+            if line == "To type just fledge, add this line to ~/.zshrc and open a new terminal:":
+                continue
+            words = shlex.split(line)
+            if words[0] == "export":
+                directory, _, rest = words[1].removeprefix("PATH=").partition(":")
+                words[1] = f"PATH={os.path.realpath(directory)}:{rest}"
+            elif words[0] != "fledge":
+                words[0] = os.path.realpath(words[0])
+            commands.append(words)
+        self.assertEqual(
+            "~/.zshrc" in stdout, any(words[0] == "export" for words in commands), stdout
+        )
+        return commands
+
     def test_help_and_invalid_options(self):
         for args in (
             ("--help",),
@@ -292,6 +323,9 @@ class InstallerTests(unittest.TestCase):
             result = self.run_installer("--yes")
             self.assertEqual(result.returncode, 1)
             self.assertIn("macOS only", result.stderr)
+            self.assertIn(
+                "https://nicolasschuler.github.io/fledge/installation.html", result.stderr
+            )
             self.assert_no_install()
         self.env.update(MOCK_PLATFORM="Darwin", MOCK_UID="0")
         result = self.run_installer("--yes")
@@ -397,7 +431,13 @@ class InstallerTests(unittest.TestCase):
         launcher = self.root / "bin dir/fledge"
         self.assertTrue(launcher.is_file())
         self.assertTrue(os.access(launcher, os.X_OK))
-        self.assertIn("Fledge installed. Run from any directory", result.stdout)
+        self.assertEqual(
+            self.closing_commands(result.stdout),
+            [
+                [os.path.realpath(launcher), "doctor"],
+                ["export", f"PATH={os.path.realpath(self.root / 'bin dir')}:$PATH"],
+            ],
+        )
         pip = next(command for command in self.commands() if command[1:3] == ["-m", "pip"])
         self.assertEqual(Path(pip[-1]), self.source.resolve())
         run = subprocess.run(
@@ -414,6 +454,14 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(
             self.launcher_path(launcher)[0], os.path.realpath(self.tools), "selected tools first"
         )
+
+    def test_an_install_whose_launcher_directory_is_on_path_suggests_the_short_command(self):
+        self.complete_tools()
+        self.env["PATH"] = f"{self.home / '.local/bin'}:{self.env['PATH']}"
+        result = self.run_installer("--yes")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.closing_commands(result.stdout), [["fledge", "doctor"]])
+        self.assertNotIn("zshrc", result.stdout)
 
     def test_new_install_preserves_legacy_environment_and_launcher(self):
         self.complete_tools()
