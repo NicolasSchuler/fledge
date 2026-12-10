@@ -92,6 +92,21 @@ def print_tool_versions(tools: Mapping[str, object], console: Console) -> None:
     console.print(table)
 
 
+def _shell_path(path: Path) -> str:
+    """Quote a path for the shell, writing the home folder as ``~`` as the tool list does.
+
+    Other folders, such as the temporary one that the tool list shows as ``<tmp>``, stay as
+    given, so the command can still be run.
+    """
+    try:
+        inside_home = path.relative_to(Path.home())
+    except (ValueError, RuntimeError):  # outside the home folder, or no home folder
+        return shlex.quote(str(path))
+    if inside_home == Path():
+        return "~"
+    return f"~/{shlex.quote(inside_home.as_posix())}"
+
+
 def next_step_after_doctor(project: Path | None) -> str:
     """Suggest how to check a paper once the setup passed: ``fledge inspect`` on it.
 
@@ -100,11 +115,11 @@ def next_step_after_doctor(project: Path | None) -> str:
             otherwise explains the placeholder PATH.
 
     Returns:
-        The step, with a given INPUT shell-quoted.
+        The step, with a given INPUT shell-quoted and a home folder in it written as ``~``.
     """
     if project is None:
         return "fledge inspect PATH, where PATH is your paper's folder or ZIP"
-    return f"fledge inspect {shlex.quote(str(project))}"
+    return f"fledge inspect {_shell_path(project)}"
 
 
 @click.command(

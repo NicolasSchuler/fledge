@@ -75,7 +75,9 @@ class ToolVersionTests(unittest.TestCase):
                     result = CliRunner().invoke(cli, words, terminal_width=200)
                     self.assertEqual(result.exit_code, 0, result.output)
                     self.assertNotIn(str(Path.home()), result.stdout)
-                    # Only the closing next step repeats the INPUT as it was typed.
+                    # The closing next step repeats the INPUT so that it can be run; it
+                    # writes a home folder as ~, like the tool list, but keeps this
+                    # temporary folder, which the tool list would show as <tmp>.
                     self.assertNotIn(folder, result.stdout.partition("\nNext: ")[0])
                     self.assertIn("ChkTeX ~/private/chktexrc", result.stdout)
 

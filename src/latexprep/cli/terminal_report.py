@@ -505,11 +505,18 @@ def _print_artifacts_and_hints(
 def print_next_step(next_step: str, console: Console) -> None:
     """Print what to do after a run that passed as the ``Next:`` line that ends its report.
 
+    The line is left for the terminal to wrap, so a command copied from a narrow window
+    stays one command.
+
     Args:
-        next_step: The step, such as the next command; it is sanitized for the terminal.
+        next_step: The step, such as the next command; it is sanitized for the terminal and
+            kept on one line.
         console: The console to print on.
     """
-    _detail(console, "Next", next_step, indent=0)
+    line = Text()
+    line.append("Next: ", style="cyan")
+    line.append(one_line(next_step))
+    console.print(line, soft_wrap=True)
 
 
 def brief_status(report: RedactedReport) -> str | None:

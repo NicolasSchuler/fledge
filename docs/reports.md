@@ -56,11 +56,16 @@ and the preset, or says that the defaults applied. Each finding then shows its
 code and title, `[SEVERITY / status]`, where it is, what was observed and the
 next step. Passed results and scope notes are counted but listed only with
 `--show-passed`. The example above omits the terminal's decorative borders and
-file summary. The verdict is the last line, except after a run that passed,
-where a `Next:` line follows it: `inspect` suggests `fledge check` and `check`
-suggests `fledge prepare`, with the same input and the same `--main`, `--config`,
-`--isolated` and `--preset` options, and `prepare` suggests uploading the ZIP it
-wrote.
+file summary.
+
+The verdict is the last line, except after a passing `inspect`, `check` or
+`prepare` run (not a dry run), where a `Next:` line follows it. `inspect`
+suggests `fledge check` and `check` suggests `fledge prepare`, with the same
+input and the options that decided the result: `--main`, `--config`,
+`--isolated`, `--preset`, settings given as options such as `--engine` or
+`--missing-optional-tools`, `--reference-pdf`, `--select`, `--ignore`, and
+`--online` or `--offline`. Report options and `--suggest` are not repeated.
+`prepare` suggests uploading the ZIP it wrote, named as in the Artifacts list.
 
 A blocked report starts with what to fix. One mistake often produces several
 findings: a missing figure stops the build, so the build fails, leaves no PDF,

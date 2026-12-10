@@ -495,15 +495,53 @@ def _shown_settings_file(report: Report) -> str | None:
 
 
 # The command that follows a passing run in a paper's workflow: inspect, check, prepare.
+# Each accepts every option of the one before it that _decisive_options repeats.
 _FOLLOWING_COMMANDS = {JobCommand.INSPECT: "check", JobCommand.CHECK: "prepare"}
+
+
+def _decisive_options(options: CommandOptions) -> list[str]:
+    """Repeat the options that decided whether a run passed, as command-line words.
+
+    These are the document, the settings file, the presets, every setting given as an
+    option (such as ``--engine`` or ``--missing-optional-tools``), the reference PDF, the
+    check selection and the network choice. Report and output options are left out, and
+    so is ``--suggest``, which never changes the verdict.
+
+    Args:
+        options: The checked options of the command.
+
+    Returns:
+        The words, not yet quoted for the shell.
+    """
+    words = []
+    if options.main is not None:
+        words += ["--main", options.main]
+    if options.config is not None:
+        words += ["--config", str(options.config)]
+    if options.isolated:
+        words.append("--isolated")
+    presets = (options.preset,) if isinstance(options.preset, str) else options.preset or ()
+    for preset in presets:
+        words += ["--preset", preset]
+    # --main already leads the words, so it is left out of the other settings.
+    words += replace(options, main=None).setting_options()
+    if options.reference_pdf is not None:
+        words += ["--reference-pdf", str(options.reference_pdf)]
+    for selector in options.select_checks:
+        words += ["--select", selector]
+    for selector in options.ignore_checks:
+        words += ["--ignore", selector]
+    if options.online is not None:
+        words.append("--online" if options.online else "--offline")
+    return words
 
 
 def _next_step(options: CommandOptions, report: RedactedReport) -> str | None:
     """Suggest what to do after a run that passed: the next command, or the upload.
 
     ``inspect`` leads to ``check`` and ``check`` to ``prepare``, with the same INPUT and
-    the options that choose its document and settings (``--main``, ``--config``,
-    ``--isolated`` and ``--preset``); ``prepare`` leads to uploading the ZIP it wrote.
+    the options that decided the run (see :func:`_decisive_options`); ``prepare`` leads
+    to uploading the ZIP it wrote, named as the Artifacts list of the report names it.
 
     Args:
         options: The checked options of the command.
@@ -517,7 +555,7 @@ def _next_step(options: CommandOptions, report: RedactedReport) -> str | None:
         return None
     if options.command is JobCommand.PREPARE:
         archives = [
-            shlex.quote(working_directory_path(path))
+            shlex.quote(path)
             for name, path in report.artifacts.items()
             if name == "archive" or name.endswith(".archive")
         ]
@@ -529,16 +567,7 @@ def _next_step(options: CommandOptions, report: RedactedReport) -> str | None:
     following = _FOLLOWING_COMMANDS.get(options.command)
     if following is None:
         return None
-    words = ["fledge", following, str(options.source)]
-    if options.main is not None:
-        words += ["--main", options.main]
-    if options.config is not None:
-        words += ["--config", str(options.config)]
-    if options.isolated:
-        words.append("--isolated")
-    presets = (options.preset,) if isinstance(options.preset, str) else options.preset or ()
-    for preset in presets:
-        words += ["--preset", preset]
+    words = ["fledge", following, str(options.source), *_decisive_options(options)]
     if following == "prepare":
         words += ["--output", submission_folder(options.source)]
     return shlex.join(words)
