@@ -12,7 +12,7 @@ from collections.abc import Collection, Sequence
 from ..core.documentation_links import CONFIGURATION_GUIDE
 from ..core.execution_records import OTHER_OPT_IN_AREA, NotCheckedArea
 from ..core.rules.rules import RULES
-from ..core.settings import toml_table
+from ..core.settings import setting_key
 from .check_policy import opt_in_activation
 
 # Opt-in areas named individually when they are not configured; every other
@@ -51,7 +51,7 @@ def not_checked_areas(configured_codes: Collection[str]) -> list[NotCheckedArea]
         """Name the settings that activate ``codes``, each once, as ``table.name`` or ``name``."""
         return tuple(
             dict.fromkeys(
-                name if group is None else f"{toml_table(group)}.{name}"
+                setting_key(group, name)
                 for code in codes
                 for group, fields in activation[code]
                 for name in fields

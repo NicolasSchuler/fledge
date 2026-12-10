@@ -15,7 +15,7 @@ from rich.table import Table
 from rich.text import Text
 
 from ..core.rules.rule_definition import Rule
-from ..core.settings import Settings
+from ..core.settings import Settings, setting_key
 from ..workflow import (
     ALWAYS,
     DEFAULT,
@@ -107,11 +107,11 @@ _TUNING_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
 
 
 def _print_tuning_settings(rule: Rule, console: Console) -> None:
-    """Print tuning settings, grouped cleanly by tool when a rule has many prose knobs."""
+    """Print tuning settings as a settings file spells them, grouped by tool when many."""
     if not rule.tuning_settings:
         return
     if len(rule.tuning_settings) <= 6:
-        rendered = ", ".join(f"{group}.{field}" for group, field in rule.tuning_settings)
+        rendered = ", ".join(setting_key(group, field) for group, field in rule.tuning_settings)
         console.print(Text(f"Tuning: {rendered}"))
         return
     grouped: dict[str, list[str]] = {}
@@ -120,7 +120,7 @@ def _print_tuning_settings(rule: Rule, console: Console) -> None:
             (name for name, prefixes in _TUNING_GROUPS if field.startswith(prefixes)),
             "Shared",
         )
-        grouped.setdefault(label, []).append(f"{group}.{field}")
+        grouped.setdefault(label, []).append(setting_key(group, field))
     console.print(Text("Tuning:"))
     for label, fields in grouped.items():
         console.print(Text(f"  {label}: {', '.join(fields)}"))

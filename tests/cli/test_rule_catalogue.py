@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import io
+import itertools
 import json
 import tempfile
 import unittest
@@ -11,6 +13,7 @@ from unittest.mock import patch
 
 import click
 from click.testing import CliRunner
+from rich.console import Console
 
 from latexprep.build.build_result import BuildResult
 from latexprep.build.formatting import format_project
@@ -23,10 +26,12 @@ from latexprep.checks.pdf.inventory import configured_policy_rules
 from latexprep.checks.submission.readiness_checks import check_submission_readiness
 from latexprep.cli import USAGE_EXIT_CODE, cli
 from latexprep.cli.cli_completion import complete_check_codes, complete_check_selectors
+from latexprep.cli.rule_catalogue_view import print_rule_explanation
 from latexprep.core.errors import PreparationError
 from latexprep.core.options.pdf_artwork_options import configured_artwork_rules
 from latexprep.core.options.pdf_check_options import configured_pdf_check_rules
 from latexprep.core.resource_budget import ResourceBudget
+from latexprep.core.rules.rule_definition import Rule
 from latexprep.core.rules.rules import RULES, get_rule
 from latexprep.core.settings import Settings
 from latexprep.runtime.command_runner import CommandResult
@@ -451,6 +456,61 @@ class RuleExplanationTests(unittest.TestCase):
             " ".join(result.stdout.split()),
         )
 
+    def test_tuning_names_settings_as_a_settings_file_spells_them(self) -> None:
+        # The .bbl options sit in [submission_checks], the author-record options in
+        # [structure_checks], and the page, import and line-format options at the top level.
+        for code, expected in (
+            (
+                "TEX009",
+                "Tuning: submission_checks.venue_runs_bibliography_tools, "
+                "submission_checks.require_bbl",
+            ),
+            ("MAN201", "Tuning: structure_checks.author_command"),
+            ("PDF101", "Tuning: page_size_tolerance_pt"),
+            ("PKG303", "Tuning: max_import_bytes, max_bytes"),
+            ("FMT001", "Tuning: wrap_length, tab_size"),
+        ):
+            with self.subTest(code=code):
+                result = CliRunner().invoke(cli, ["rule", code], terminal_width=200)
+                self.assertEqual(result.exit_code, 0, result.output)
+                self.assertIn(expected, " ".join(result.stdout.split()))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "fledge.toml"
+            path.write_text(
+                "[submission_checks]\nvenue_runs_bibliography_tools = false\n", encoding="utf-8"
+            )
+            self.assertFalse(load_settings(path, {}).bbl_checks.venue_runs_bibliography_tools)
+
+    def test_every_printed_tuning_setting_loads_from_a_settings_file(self) -> None:
+        defaults = Settings()
+        layout = defaults.to_dict()
+        printed: dict[str, list[str]] = {}
+        for rule in RULES:
+            explanation = _explanation_text(rule, defaults)
+            keys = _tuning_keys(explanation)
+            with self.subTest(code=rule.code):
+                self.assertNotIn("None.", explanation)
+                self.assertEqual(len(keys), len(rule.tuning_settings), explanation)
+            for key in keys:
+                printed.setdefault(key, []).append(rule.code)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "fledge.toml"
+            for key, codes in printed.items():
+                with self.subTest(key=key, codes=codes):
+                    table, _, name = key.rpartition(".")
+                    values = layout.get(table) if table else layout
+                    if not isinstance(values, dict):
+                        self.fail(f"{key} names no settings table")
+                    self.assertIn(name, values, f"{key} is not a setting")
+                    # TOML has no spelling for an unset value, so being a field must suffice.
+                    if values[name] is None:
+                        continue
+                    header = f"[{table}]\n" if table else ""
+                    path.write_text(
+                        f"{header}{name} = {_toml_value(values[name])}\n", encoding="utf-8"
+                    )
+                    self.assertEqual(load_settings(path, {}).to_dict(), layout)
+
     def test_suggestions_are_marked_and_say_how_to_select_them(self) -> None:
         listed = {
             rule["code"]: rule
@@ -557,6 +617,45 @@ class CompletionTests(unittest.TestCase):
 
     def test_commands_complete_in_workflow_order(self) -> None:
         self.assertEqual(self.completions("")[:3], ["inspect", "check", "prepare"])
+
+
+def _explanation_text(rule: Rule, defaults: Settings) -> str:
+    """Return the plain text that ``fledge rule CODE`` prints for ``rule``, without wrapping."""
+    console = Console(file=io.StringIO(), width=10_000, record=True)
+    print_rule_explanation(rule, console, defaults=defaults)
+    return console.export_text()
+
+
+def _tuning_keys(explanation: str) -> list[str]:
+    """Return the setting names of the Tuning line, or of the per-tool lines below it."""
+    lines = explanation.splitlines()
+    for index, line in enumerate(lines):
+        if not line.startswith("Tuning:"):
+            continue
+        if inline := line.removeprefix("Tuning:").strip():
+            return inline.split(", ")
+        keys: list[str] = []
+        for tool_line in itertools.takewhile(
+            lambda text: text.startswith("  "), lines[index + 1 :]
+        ):
+            keys.extend(tool_line.split(": ", 1)[1].split(", "))
+        return keys
+    return []
+
+
+def _toml_value(value: object) -> str:
+    """Write a default setting value as a TOML inline value."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int | float):
+        return repr(value)
+    if isinstance(value, str):
+        return json.dumps(value)
+    if isinstance(value, list | tuple):
+        return f"[{', '.join(_toml_value(item) for item in value)}]"
+    if isinstance(value, dict):
+        return f"{{{', '.join(f'{name} = {_toml_value(item)}' for name, item in value.items())}}}"
+    raise TypeError(f"no TOML spelling for {value!r}")
 
 
 if __name__ == "__main__":

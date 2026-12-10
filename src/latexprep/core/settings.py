@@ -446,3 +446,16 @@ SETTING_NAMES: frozenset[str] = frozenset(
 def toml_table(group: str) -> str:
     """Name the TOML table in which a settings file writes the option group ``group``."""
     return SHARED_TABLES.get(group, group)
+
+
+def setting_key(group: str | None, name: str) -> str:
+    """Name a setting as a settings file spells it: ``table.name``, or ``name`` at the top level.
+
+    Args:
+        group: The option group that holds the setting, or ``None`` for a top-level setting.
+        name: The field name.
+
+    Returns:
+        The dotted key, with the group replaced by the TOML table that holds it.
+    """
+    return name if group is None else f"{toml_table(group)}.{name}"
