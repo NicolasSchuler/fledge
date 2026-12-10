@@ -42,3 +42,7 @@ htmlcov/
 *.run.xml
 *.synctex.gz
 *.toc
+
+# The editor extension: installed packages and the built extension file
+node_modules/
+*.vsix

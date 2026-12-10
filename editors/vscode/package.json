@@ -1,0 +1,96 @@
+{
+  "name": "fledge-vscode",
+  "displayName": "Fledge",
+  "description": "Shows the findings of Fledge beside your LaTeX sources when you open or save a file.",
+  "version": "0.1.0",
+  "publisher": "NicolasSchuler",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/NicolasSchuler/fledge.git",
+    "directory": "editors/vscode"
+  },
+  "homepage": "https://nicolasschuler.github.io/fledge/editor-integration.html",
+  "bugs": {
+    "url": "https://github.com/NicolasSchuler/fledge/issues"
+  },
+  "engines": {
+    "vscode": "^1.91.0"
+  },
+  "categories": [
+    "Linters"
+  ],
+  "keywords": [
+    "latex",
+    "bibtex",
+    "fledge"
+  ],
+  "main": "./extension.js",
+  "extensionKind": [
+    "workspace"
+  ],
+  "activationEvents": [
+    "onLanguage:latex",
+    "onLanguage:tex",
+    "onLanguage:bibtex"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "Fledge reads the settings file of the paper and runs the tools it names, so it checks only folders you trust."
+    },
+    "virtualWorkspaces": {
+      "supported": false,
+      "description": "Fledge checks files on disk."
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "fledge.restartServer",
+        "title": "Restart Language Server",
+        "category": "Fledge"
+      }
+    ],
+    "configuration": {
+      "title": "Fledge",
+      "properties": {
+        "fledge.server.command": {
+          "type": "string",
+          "default": "fledge",
+          "scope": "machine",
+          "markdownDescription": "The command that starts Fledge. Set the full path, such as `~/.local/bin/fledge` written out, when the editor does not find `fledge`. Only user settings can set this."
+        },
+        "fledge.server.args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "lsp"
+          ],
+          "scope": "machine",
+          "markdownDescription": "The arguments of the command that starts Fledge. Only user settings can set this."
+        },
+        "fledge.presets": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "window",
+          "markdownDescription": "Presets to apply to every check, as `--preset` does on the command line, for example `academic-prose`."
+        },
+        "fledge.suggest": {
+          "type": "boolean",
+          "default": false,
+          "scope": "window",
+          "markdownDescription": "Also show the optional suggestions, as `--suggest` does on the command line."
+        }
+      }
+    }
+  },
+  "dependencies": {
+    "vscode-languageclient": "^12.0.0"
+  }
+}

@@ -12,3 +12,5 @@ recursive-include tests/golden *.txt *.json *.html
 recursive-include scripts *.py
 prune docs/_build
 recursive-include skills *.md
+# The editor extension, file by file: a local build leaves node_modules beside them.
+include editors/vscode/.vscodeignore editors/vscode/LICENSE editors/vscode/README.md editors/vscode/extension.js editors/vscode/package-lock.json editors/vscode/package.json
