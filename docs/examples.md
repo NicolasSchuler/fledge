@@ -1,4 +1,4 @@
-# Offline example
+# Try Fledge on a sample paper
 
 Use this small fixture to try the CLI without your own manuscript, including
 from a wheel installation. After [installing](installation.md), run these commands
@@ -64,4 +64,4 @@ The source distribution includes a nested fixture too. From its root directory:
 fledge inspect examples/nested-paper --main main.tex --isolated --offline
 ```
 
-For your own manuscript, follow the [quick start](quickstart.md).
+Next: [your first submission](quickstart.md), on your own paper.

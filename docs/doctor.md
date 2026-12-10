@@ -1,4 +1,4 @@
-# Diagnose the local setup
+# Check your setup
 
 Run `fledge doctor` before checking a paper to find missing tools and failures in
 restricted execution. It compiles a tiny built-in document and exercises PDF
@@ -79,3 +79,6 @@ invalid request, `70` an internal error, and `130` cancelled. The doctor never
 ends with `3`, which means that a paper needs a fix, because it does not examine
 one. `--quiet` suppresses progress and retains the final report. `--json` prints
 the JSON report.
+
+Next: [try Fledge on a sample paper](examples.md), or go straight to
+[your first submission](quickstart.md).

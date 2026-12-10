@@ -1,3 +1,7 @@
+---
+nosearch: true
+---
+
 # Bounded local parallelization benchmark
 
 On two generated documents, the parallel configuration reduced median preparation

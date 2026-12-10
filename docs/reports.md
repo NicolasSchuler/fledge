@@ -1,4 +1,4 @@
-# Reports and exit codes
+# Read the report
 
 Every command ends with a report. Read three things in order: the **outcome**
 (did it pass?), the **scope** (what was examined) and then the findings, errors
@@ -213,7 +213,7 @@ from the JSON report. An internal error still writes the report, as an
 
 `prepare` writes `report.json` with a successful output; `--json-report FILE` (also
 spelled `--report`) saves the same JSON for any run, including a blocked one. This excerpt is from the
-blocked run in the [quick start](quickstart.md#4-read-the-result), with most
+blocked run in [your first submission](quickstart.md#4-read-the-result), with most
 findings, settings and tool details removed:
 
 ```json
@@ -378,7 +378,7 @@ the current directory elsewhere. Files inside a ZIP input keep their paths.
 HTML and CI output also show a finding repeated in several stages once, but have
 no Not checked line. Reports redact known credential patterns but do not sanitize
 your sources, so read a report before sharing it. The
-[workflow reference](workflow-reference.md#report-formats) describes every format
+[technical reference](workflow-reference.md#report-formats) describes every format
 and the redaction rules, and
 [preparation options](preparation-options.md#preservation-and-explicit-exceptions)
 describes accepted exceptions and suppressions.
@@ -475,3 +475,5 @@ The HTML embeds its images and needs no server or external resources. JSON
 contains descriptors in `execution.pdf_previews`, not image bytes. Re-rendering
 JSON alone cannot recover previews. Page images contain manuscript content and
 are not credential-redacted; inspect the report before sharing it.
+
+Next: [configure Fledge](configuration.md).

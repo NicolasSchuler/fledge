@@ -1,4 +1,4 @@
-# Preparation operations and review controls
+# Change the submitted copy
 
 Every transformation applies to the separate copy, never to your project.
 `prepare --dry-run` previews source changes after building the baseline, without
@@ -359,3 +359,5 @@ in a preparation output, or in a new or empty `--preview-output` folder for `che
 `pdf check`. Preview export and bundle publication succeed or roll back together.
 [Report formats](workflow-reference.md#report-formats) describes the HTML, CI and
 diagnostic outputs.
+
+Next: [copy text into a submission form](submission-text.md).

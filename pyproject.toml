@@ -7,7 +7,7 @@ build-backend = "setuptools.build_meta"
 name = "fledge-latex"
 # The version is defined once, as latexprep.__version__; setuptools reads it without importing.
 dynamic = ["version"]
-description = "Fledge prepares verified LaTeX submission bundles without changing the original project"
+description = "Turn your LaTeX project into a submission ZIP that is proven to rebuild the same PDF."
 readme = "README.md"
 license = "MIT"
 # The bundled Vale style adapts rules from other MIT-licensed projects; NOTICE names them.

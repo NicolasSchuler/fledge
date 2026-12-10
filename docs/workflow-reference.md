@@ -1,6 +1,6 @@
-# Workflow reference
+# Technical reference
 
-This page holds the detail behind [what prepare does](workflow.md): how package
+This page holds the detail behind [how Fledge works](workflow.md): how package
 contents are chosen, the settings tables, report formats, redaction, resource
 limits and the exact source syntax the scanner supports.
 
@@ -192,8 +192,7 @@ seconds and the temporary-data ceiling is 2 GiB. Configure `memory_mb`,
 `source_date_epoch` in TOML. Cancellation stops new work and drains running
 tools before the workspace is removed. Each input PDF is frozen once per job, and
 workers get separate writable directories with read-only access to the frozen
-inputs. The [execution design](parallelization-plan.md) and
-[benchmark](parallelization-benchmark.md) give the background.
+inputs.
 
 ## Biber on macOS
 

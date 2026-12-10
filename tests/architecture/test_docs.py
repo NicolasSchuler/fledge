@@ -7,12 +7,14 @@ import dataclasses
 import importlib.util
 import re
 import shlex
+import tomllib
 import unittest
 from collections.abc import Iterable
 from typing import Any
 
 import click
 
+from latexprep import __version__
 from latexprep.cli import cli
 from latexprep.core.options.submission_options import DELIVERABLE_KINDS, SubmissionOptions
 from latexprep.core.options.workflow_options import (
@@ -62,7 +64,18 @@ FROZEN_PUBLISHED_PATHS = (
     "checks.html",
     "_static/report.schema.json",
 )
-FROZEN_README_IMAGES = ("docs/_static/logo.png",)
+FROZEN_README_IMAGES = (
+    "docs/_static/logo.png",
+    "docs/_static/logo-256.png",
+    "docs/_static/hero-inspect.svg",
+)
+# Where the tagline, the description in pyproject.toml, appears word for word.
+TAGLINE_FILES = ("README.md", "docs/index.md", "tests/golden/help/fledge.txt")
+# An install line that names a release tag, or a release tag in backticks.
+RELEASE_PIN = re.compile(r"(?:fledge\.git@|--branch\s+)(v\d+\.\d+\.\d+)\b|`(v\d+\.\d+\.\d+)`")
+# Mentions of an older release that are meant to stay, as (file, tag): none at present.
+# Add one only for a sentence about that release itself, never for an install line.
+HISTORICAL_TAG_MENTIONS: frozenset[tuple[str, str]] = frozenset()
 # Stands for an f-string part that is known only at run time; it ends any address.
 RUN_TIME_PART = "\x00"
 
@@ -107,11 +120,9 @@ def _defined_tests() -> tuple[set[str], dict[str, set[str]]]:
 
 
 class DocumentationTests(unittest.TestCase):
-    """Documentation links, the check catalogue, the agent skill, quoted test names and examples."""
+    """Links, tagline, release pins, check catalogue, agent skill, quoted test names, examples."""
 
     def test_documentation_links_match_the_documentation_url_of_the_project(self) -> None:
-        import tomllib
-
         from latexprep.core.documentation_links import (
             CONFIGURATION_GUIDE,
             DOCUMENTATION_URL,
@@ -146,8 +157,7 @@ class DocumentationTests(unittest.TestCase):
         _static/report.schema.json. Every raw.githubusercontent.com image in README.md must
         exist at its path in the repository. These images must never move, because the README
         of each tag and the PyPI page keep loading them from the same path:
-        docs/_static/logo.png, and docs/_static/logo-256.png and docs/_static/hero-inspect.svg
-        once the README shows them.
+        docs/_static/logo.png, docs/_static/logo-256.png and docs/_static/hero-inspect.svg.
         """
         collected = _published_documentation_urls()
         self.assertIn(
@@ -165,6 +175,40 @@ class DocumentationTests(unittest.TestCase):
         for path in sorted({*README_IMAGE.findall(readme), *FROZEN_README_IMAGES}):
             with self.subTest(image=path):
                 self.assertTrue((ROOT / path).is_file(), f"the README image {path} is missing")
+
+    def test_the_tagline_is_the_project_description(self) -> None:
+        """Check that the README, the landing page and ``fledge --help`` share one tagline."""
+        with (ROOT / "pyproject.toml").open("rb") as stream:
+            tagline = tomllib.load(stream)["project"]["description"]
+        for name in TAGLINE_FILES:
+            with self.subTest(file=name):
+                self.assertIn(tagline, (ROOT / name).read_text(encoding="utf-8"))
+
+    def test_install_lines_and_tag_mentions_name_the_current_release(self) -> None:
+        """Check that every pinned release in the README, the docs and the skill is current.
+
+        A pin is ``fledge.git@vX.Y.Z``, ``--branch vX.Y.Z`` or ``vX.Y.Z`` in backticks, and it
+        must name ``v`` followed by ``__version__``. That is the one version definition, which
+        the release commit raises together with these pins (docs/development.md, "Each
+        release"), so between releases it names the newest tag. The newest git tag itself is
+        not used: the source archive, which runs this test too, has no git history.
+        """
+        names = [
+            "README.md",
+            "skills/fledge/SKILL.md",
+            *(f"docs/{path.name}" for path in sorted((ROOT / "docs").glob("*.md"))),
+        ]
+        pins = [
+            (name, match.group(1) or match.group(2))
+            for name in names
+            for match in RELEASE_PIN.finditer((ROOT / name).read_text(encoding="utf-8"))
+        ]
+        self.assertTrue(pins, "no pinned release found; the pattern no longer matches")
+        for name, tag in pins:
+            if (name, tag) in HISTORICAL_TAG_MENTIONS:
+                continue
+            with self.subTest(file=name, tag=tag):
+                self.assertEqual(tag, f"v{__version__}", f"{name} names the release {tag}")
 
     def test_check_catalogue_table_matches_registered_rules(self) -> None:
         generator = _generator()

@@ -1,4 +1,4 @@
-# What prepare does and its limits
+# How Fledge works
 
 `fledge prepare` turns your project into a submission ZIP that is proven to
 rebuild the same PDF. It works on a separate copy and never edits your files.
@@ -156,5 +156,5 @@ from a fresh extraction and matches your original PDF within the stated
 comparison. It does not mean the paper meets a venue's rules unless you
 configured those rules, and it does not judge the content. The
 [limitations](limitations.md) page lists what Fledge cannot establish, and the
-[workflow reference](workflow-reference.md) covers package selection, report
+[technical reference](workflow-reference.md) covers package selection, report
 formats, redaction and resource limits in detail.

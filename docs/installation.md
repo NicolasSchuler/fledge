@@ -1,4 +1,4 @@
-# Installation
+# Install Fledge
 
 Fledge is a Python 3.11+ command-line tool. Building a paper (`check` and
 `prepare`) also needs TeX and Poppler; see [Tools](#tools).
@@ -267,3 +267,5 @@ Fledge was previously named `latex-prep`. Existing setups keep working:
   `fledge`. Remove such an installation with `python -m pip uninstall fledge`
   before installing `fledge-latex` into the same environment. The `fledge`
   package on PyPI is an unrelated project.
+
+Next: [check your setup](doctor.md) with `fledge doctor`.

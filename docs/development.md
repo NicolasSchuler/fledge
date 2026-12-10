@@ -1,4 +1,4 @@
-# Development and documentation
+# Contribute to Fledge
 
 Read the [hosted documentation](https://nicolasschuler.github.io/fledge/) without
 installing Fledge or its documentation tools.
@@ -351,7 +351,7 @@ runs on pushes to `main`, pull requests, manual dispatch and weekly. Every run:
 - lints `install.sh` with ShellCheck;
 - builds the source archive and wheel, installs the wheel into a fresh
   environment, runs `fledge --version` from another directory, inspects the
-  [offline example](examples.md) with that installation, and runs
+  [sample paper](examples.md) with that installation, and runs
   `tests/architecture/test_docs.py` and `tests/architecture/test_packaging.py` from the extracted source
   archive, so a file missing from either distribution fails the pull request;
 - runs the unit tests on macOS and Ubuntu with Python 3.11 to 3.15 using floating
@@ -427,8 +427,8 @@ To run Fledge on a paper repository rather than on Fledge itself, see
 
 ## Release to PyPI
 
-Fledge's distribution is named `fledge-latex`; it is not on PyPI yet, and the
-user documentation installs release tags from GitHub until it is. The PyPI
+Fledge's distribution is named `fledge-latex`. Until its first upload to PyPI,
+the user documentation installs release tags from GitHub. The PyPI
 project named `fledge` is an unrelated project, which is why the distribution has
 a different name from the command. The `fledge` and `latex-prep` commands and the `latexprep` module are
 unchanged. The Release workflow uses PyPI trusted publishing (OpenID Connect), so
@@ -460,8 +460,9 @@ project and turns the pending publisher into an ordinary one. Until then, the
 [installation guide](installation.md#install-with-pipx-or-uv), the README, the
 [CI recipe](continuous-integration.md) and the agent skill install a release tag
 from GitHub (`pipx install "git+https://github.com/NicolasSchuler/fledge.git@vX.Y.Z"`).
-After the first upload, switch them to `pipx install fledge-latex`, and update the
-tag they name with every release until then.
+The release commit of the first upload switches them to `pipx install fledge-latex`
+before the tag is created, not after the upload: PyPI shows the README of each
+upload as the project description and never changes it (step 2 below).
 
 ### Each release
 
@@ -471,21 +472,44 @@ tag they name with every release until then.
    version's heading in `CHANGELOG.md` its release date. The workflow
    (`python scripts/release_checks.py version`) refuses to build if the version
    is defined anywhere else or if the release tag is not `v` followed by that version.
-2. Merge to `main` and wait for the Tests workflow to pass. Run the live jobs
+2. In the same commit, update what the README and the docs install, so that the tag
+   and the PyPI page carry it. `tests/architecture/test_docs.py` fails while an
+   install line (`fledge.git@vX.Y.Z`, `--branch vX.Y.Z`) or a tag in backticks in
+   README.md, docs/ or the agent skill names another version than `__version__`.
+   In README.md:
+
+   - the install line is `pipx install fledge-latex`, not a GitHub tag;
+   - the check count matches the release: 'more than 300 checks' for the first
+     upload;
+   - the logo and hero image URLs name the new tag instead of `main`, so the PyPI
+     page keeps the images of its own release (they load once the tag is pushed);
+   - the PyPI badges, `https://img.shields.io/pypi/v/fledge-latex` and
+     `https://img.shields.io/pypi/pyversions/fledge-latex`, replace the fixed Python
+     badge.
+
+   Switch the installation guide, the CI recipe, the
+   [editor guide](editor-integration.md) (`pipx install "fledge-latex[lsp]"`) and
+   the agent skill to `fledge-latex` in the same commit. The macOS installer still
+   runs from a clone of a tag; its `git clone --branch vX.Y.Z` line names the new
+   tag.
+3. Merge to `main` and wait for the Tests workflow to pass. Run the live jobs
    from the Actions tab when the release depends on them.
-3. Optional dry run: on the Release workflow page choose **Run workflow** on
+4. Optional dry run: on the Release workflow page choose **Run workflow** on
    `main`. It builds the source archive and wheel, installs the wheel into a fresh
    environment and checks `fledge --version`, the offline example and the packaged
    presets (`python scripts/release_checks.py wheel dist`). It then unpacks the
    source archive and runs `tests/architecture/test_docs.py` and `tests/architecture/test_packaging.py` from it
    (`python scripts/release_checks.py sdist dist`). It uploads the files as the
    `python-distributions` artifact, but never publishes.
-4. Create a GitHub release: choose or create the tag `vX.Y.Z` (for the current
-   version, `v0.4.0`) on `main` and publish the release. Publishing starts the
-   workflow, which verifies the tag, builds, tests the wheel and the source archive
-   as in the dry run, and then uploads to PyPI from the `pypi` environment. Approve
-   the deployment if you added a reviewer.
-5. Check the result in a clean environment: `pipx install fledge-latex==X.Y.Z`,
+5. Create a GitHub release: choose or create the tag `vX.Y.Z` on `main` and
+   publish the release. Publishing starts the workflow, which verifies the tag,
+   builds, tests the wheel and the source archive as in the dry run, and then
+   uploads to PyPI from the `pypi` environment. Approve the deployment if you added
+   a reviewer. With a tag, `python scripts/release_checks.py version --tag vX.Y.Z`
+   also refuses a README that installs from GitHub (`fledge.git@v` or `--branch v`),
+   says 'not on PyPI' or 'from the next release', or has a relative link or image,
+   which the PyPI page cannot resolve.
+6. Check the result in a clean environment: `pipx install fledge-latex==X.Y.Z`,
    then `fledge --version`.
 
 PyPI never accepts a replacement for a file it already has. If a release is
@@ -525,7 +549,7 @@ records: they explain why Fledge is built as it is, were written on 6 to
   interface work.
 - {download}`Requirements <../requirements.md>`: the original product requirements
   and acceptance criteria (historical design record); use
-  [what prepare does](workflow.md) and the [workflow reference](workflow-reference.md)
+  [how Fledge works](workflow.md) and the [technical reference](workflow-reference.md)
   for current scope.
 - [Check backlog](check-backlog.md): implemented subsets, partial behavior,
   outstanding implementation, and missing validation.
@@ -790,3 +814,11 @@ reader and the ink, extrema and changed-pixel analysis, which use only
 C-speed byte operations). Sharing further parsed
 evidence between checkers is a future maintenance tradeoff; extending a check does
 not require a new plugin framework.
+
+```{toctree}
+:hidden:
+
+modules
+check-backlog
+parallelization-benchmark
+```

@@ -1,4 +1,4 @@
-# Prepare your paper
+# Your first submission
 
 ## 1. Install
 
@@ -8,9 +8,9 @@
 | Linux | Fledge with pipx or uv, plus TeX, Poppler and Bubblewrap, the build sandbox, from your distribution's packages |
 | Windows | The Linux route inside WSL 2 |
 
-[Installation](installation.md) gives the commands for each system and the
+The [installation guide](installation.md) gives the commands for each system and the
 launcher path. Then run `fledge doctor`, which exercises the installed tools with
-a tiny built-in document; see [setup diagnostics](doctor.md) for the scope of
+a tiny built-in document; see the [doctor guide](doctor.md) for the scope of
 that check.
 
 ## 2. Inspect the sources
@@ -126,7 +126,7 @@ A blocked run writes no output directory and exits with code 3. Add
 `path`, `line`, `message` and `next_step`. Exit code 4 means something else:
 Fledge could not check the paper, for example because a tool is missing, so the
 fix is on your computer rather than in the paper.
-[Reports and exit codes](reports.md) explains every outcome and why a run that
+The [report guide](reports.md) explains every outcome and why a run that
 passed with warnings exits with code 1.
 
 ## 5. Add a preset for your venue
@@ -165,5 +165,6 @@ to preview the title, abstract and keywords with any interpretation issues.
 Unknown macros and complex notation require review before export; see
 [submission text](submission-text.md).
 
-Next: [configuration](configuration.md), [preparation options](preparation-options.md),
-the [FAQ](faq.md) or the [offline example](examples.md).
+Next: get ready for your venue: [arXiv](venue-arxiv.md),
+[double-blind review](venue-anonymous-review.md) or the
+[camera-ready version](venue-camera-ready.md).
