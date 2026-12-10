@@ -16,3 +16,20 @@ swap:
   subsequent to: after
   with regard to: regarding
   in the near future: soon
+  # The entries below are adapted from PlainLanguage.Wordy in the PlainLanguage
+  # Vale package (https://github.com/vale-cli/PlainLanguage), Copyright (c) 2020
+  # errata.ai, MIT License (full text in NOTICE). Left out: "at this point in
+  # time", which proselint already reports, and the legal doublets.
+  a sufficient number of: enough
+  is able to: can
+  are able to: can
+  was able to: could
+  were able to: could
+  on a daily basis: daily
+  on a weekly basis: weekly
+  on a monthly basis: monthly
+  on a quarterly basis: quarterly
+  on a yearly basis: yearly
+  on an annual basis: annually
+  on a regular basis: regularly
+  'on the grounds? that': because

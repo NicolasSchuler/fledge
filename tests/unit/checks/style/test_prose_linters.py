@@ -794,6 +794,63 @@ class ProseLinterTests(unittest.TestCase):
         self.assertEqual(hidden, 46)
         self.assertIn(late_typo, selected)
 
+    def test_bounded_selection_keeps_half_the_listing_for_non_spelling_hits(self) -> None:
+        def spelling(count: int, start: int) -> list[ProseHit]:
+            return [
+                ProseHit(
+                    start + i,
+                    f"Unknown 'word{i}'",
+                    rule_id="Vale.Spelling",
+                    matched_text=f"word{i}",
+                )
+                for i in range(count)
+            ]
+
+        def style(count: int, start: int) -> list[ProseHit]:
+            return [
+                ProseHit(
+                    start + i,
+                    f"Style {i}",
+                    rule_id=f"FledgeAcademic.Rule{i}",
+                    matched_text=f"phrase{i}",
+                )
+                for i in range(count)
+            ]
+
+        def split(selected: list[ProseHit]) -> tuple[int, int]:
+            spelled = sum(hit.rule_id == "Vale.Spelling" for hit in selected)
+            return spelled, len(selected) - spelled
+
+        # Sixty distinct unknown words listed first no longer hide every style hit.
+        selected, hidden = select_bounded_hits([*spelling(60, 0), *style(30, 1000)], 50)
+        self.assertEqual(split(selected), (25, 25))
+        self.assertEqual(hidden, 40)
+        self.assertEqual([hit.offset for hit in selected], sorted(hit.offset for hit in selected))
+        # A share one side does not use goes to the other side.
+        selected, _ = select_bounded_hits([*spelling(60, 0), *style(5, 1000)], 50)
+        self.assertEqual(split(selected), (45, 5))
+        selected, _ = select_bounded_hits([*spelling(5, 0), *style(60, 1000)], 50)
+        self.assertEqual(split(selected), (5, 45))
+        # Within the non-spelling share, grammar hits still take precedence over style hits.
+        grammar = [
+            ProseHit(
+                2000 + i,
+                f"Grammar {i}",
+                rule_id=f"GrammarRule{i}",
+                matched_text=f"gram{i}",
+                details={"harper_kind": "Grammar"},
+            )
+            for i in range(10)
+        ]
+        selected, _ = select_bounded_hits([*spelling(40, 0), *style(20, 1000), *grammar], 20)
+        self.assertEqual(split(selected), (10, 10))
+        self.assertEqual(
+            {hit.rule_id for hit in selected if hit.rule_id != "Vale.Spelling"},
+            {f"GrammarRule{i}" for i in range(10)},
+        )
+        # Non-positive caps drop all hits cleanly.
+        self.assertEqual(select_bounded_hits(spelling(3, 0), 0), ([], 3))
+
     def test_tier2_adapter_knobs_harper_enable_hunspell_r_typos_diction_n_style_thresholds(
         self,
     ) -> None:

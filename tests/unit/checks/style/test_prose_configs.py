@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+from importlib import resources
 from pathlib import Path
 
 from latexprep.checks.style._prose_config import (
@@ -205,6 +206,46 @@ class ProseConfigSecurityTests(unittest.TestCase):
             self.assertNotIn("SHADOWED", staged_wordiness)
             self.assertIn("in order to", staged_wordiness)
             self.assertEqual(warnings, [])
+
+    def test_bundled_fledge_academic_rules_stage_validate_and_credit_their_sources(self) -> None:
+        style = resources.files("latexprep") / "vale_styles" / "FledgeAcademic"
+        rules = sorted(entry.name for entry in style.iterdir() if entry.name.endswith(".yml"))
+        notice = (style / "NOTICE").read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as tmp:
+            root, work = Path(tmp) / "proj", Path(tmp) / "work"
+            root.mkdir()
+            work.mkdir()
+            stage_vale_workspace(
+                root, work, ProseCheckOptions(vale_styles=("Vale", "FledgeAcademic")), ()
+            )
+            staged = work / "vale-styles" / "FledgeAcademic"
+            self.assertEqual(sorted(path.name for path in staged.iterdir()), rules)
+            # Copying the bundled style (including NOTICE) as a custom style also stages cleanly.
+            custom = root / "styles" / "CustomAcademic"
+            custom.mkdir(parents=True)
+            (custom / "NOTICE").write_text(notice, encoding="utf-8")
+            (custom / "Wordiness.yml").write_bytes((style / "Wordiness.yml").read_bytes())
+            work2 = Path(tmp) / "work2"
+            work2.mkdir()
+            stage_vale_workspace(
+                root,
+                work2,
+                ProseCheckOptions(
+                    vale_styles=("CustomAcademic",), vale_styles_path=str(root / "styles")
+                ),
+                (),
+            )
+            self.assertEqual(
+                sorted(path.name for path in (work2 / "vale-styles" / "CustomAcademic").iterdir()),
+                ["Wordiness.yml"],
+            )
+        for name in rules:
+            with self.subTest(rule=name):
+                raw = (style / name).read_bytes()
+                validate_vale_yaml_bytes(raw, name)
+                self.assertNotIn(b"\ntests:", raw)
+                if b"adapted from" in raw.lower():
+                    self.assertIn(name, notice)
 
     def test_vale_yaml_bypass_forms_intermediate_symlinks_regex_escape_and_tex_sections(
         self,

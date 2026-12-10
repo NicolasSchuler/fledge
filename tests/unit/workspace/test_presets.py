@@ -6,11 +6,13 @@ import fnmatch
 import json
 import tomllib
 import unittest
+from dataclasses import replace
 from importlib import resources
 from pathlib import Path
 
 from click.testing import CliRunner
 
+from latexprep.checks.style._prose_extra_adapters import build_languagetool_cli_args
 from latexprep.cli import cli
 from latexprep.core.errors import PreparationError
 from latexprep.workflow.config_loader import load_settings
@@ -73,10 +75,13 @@ class PresetContentTests(unittest.TestCase):
                     self.assertIn("Venue-specific additions", text)
                     self.assertIn("Venue-specific top-level settings", text)
                 else:
-                    # Composable academic-prose preset sets ONLY [prose_checks] (offline).
+                    # Composable academic-prose preset sets only [prose_checks] and the
+                    # LanguageTool switch, which sends nothing until --online is passed.
                     from latexprep.core.settings import Settings
 
-                    self.assertEqual(set(preset_values(name)), {"prose_checks"})
+                    values = preset_values(name)
+                    self.assertEqual(set(values), {"prose_checks", "online_checks"})
+                    self.assertEqual(values["online_checks"], {"online_languagetool": True})
                     self.assertEqual(
                         settings.missing_optional_tools, Settings().missing_optional_tools
                     )
@@ -127,6 +132,70 @@ class PresetContentTests(unittest.TestCase):
         self.assertIsNone(final.included_figure_artwork.required_color_space)
         self.assertIsNone(final.rendered_pdf_artwork.required_color_space)
         self.assertIsNone(final.build_checks.expected_texlive_year)
+
+    def test_prose_presets_keep_only_the_multiplication_check_of_proselint_typography(self):
+        for name in ("academic-prose", "camera-ready"):
+            with self.subTest(preset=name):
+                prose = load_settings(None, {}, preset=name).prose_checks
+                self.assertIn("typography", prose.proselint_disabled_checks)
+                self.assertEqual(
+                    prose.proselint_enabled_checks, ("typography.symbols.multiplication",)
+                )
+
+    def test_prose_presets_switch_off_vale_repetition_only(self):
+        for name in ("academic-prose", "camera-ready"):
+            with self.subTest(preset=name):
+                prose = load_settings(None, {}, preset=name).prose_checks
+                self.assertEqual(prose.vale_rule_levels, (("Vale.Repetition", "NO"),))
+
+    def test_prose_presets_select_online_languagetool_but_grant_no_network_permission(self):
+        for name in ("academic-prose", "camera-ready"):
+            with self.subTest(preset=name):
+                settings = load_settings(None, {}, preset=name)
+                self.assertTrue(settings.online_checks.online_languagetool)
+                self.assertFalse(settings.online_checks.online)
+                self.assertEqual(
+                    settings.prose_checks.languagetool_disabled_rules,
+                    ("EN_QUOTES", "EN_UNPAIRED_QUOTES", "WHITESPACE_RULE"),
+                )
+
+    def test_prose_presets_share_one_strict_languagetool_rule_selection(self):
+        academic = load_settings(None, {}, preset="academic-prose").prose_checks
+        final = load_settings(None, {}, preset="camera-ready").prose_checks
+        self.assertEqual(academic.languagetool_level, "picky")
+        self.assertEqual(final.languagetool_level, "picky")
+        self.assertEqual(academic.languagetool_enabled_rules, final.languagetool_enabled_rules)
+        enabled = set(academic.languagetool_enabled_rules)
+        self.assertEqual(len(enabled), len(academic.languagetool_enabled_rules))
+        # Switched-off rules worth having in a paper are named one by one.
+        self.assertLessEqual(
+            {"CAN_NOT", "IT_IS_OBVIOUS", "SENT_START_NUM", "DUE_TO_THE_FACT"}, enabled
+        )
+        # Rules that misfired on correct prose or on LaTeX layout stay off.
+        misfiring = {
+            "NGRAM_RULE",
+            "E_PRIME_STRICT",
+            "PASSIVE_VOICE",
+            "COMMA_BEFORE_AND",
+            "PARAGRAPH_REPEAT_BEGINNING_RULE",
+            "TYPOGRAPHICAL_APOSTROPHE",
+            "ACCURATE",
+            "ON_THE_OTHER_HAND",
+        }
+        self.assertFalse(enabled & misfiring)
+        self.assertFalse(enabled & set(academic.languagetool_disabled_rules))
+
+    def test_prose_preset_languagetool_options_fit_the_offline_command_line(self):
+        # The command-line tool takes 14 arguments at most; a category switch in the
+        # presets would leave no room for a mother tongue from a personal settings file.
+        for name in ("academic-prose", "camera-ready"):
+            with self.subTest(preset=name):
+                prose = load_settings(None, {}, preset=name).prose_checks
+                self.assertEqual(prose.languagetool_enabled_categories, ())
+                with_mother_tongue = replace(prose, languagetool_mother_tongue="de-DE")
+                args = build_languagetool_cli_args(Path("prose.txt"), with_mother_tongue)
+                self.assertIn("--level", args)
+                self.assertIn(",".join(prose.languagetool_enabled_rules), args)
 
     def test_presets_enable_their_documented_generic_checks(self):
         arxiv = load_settings(None, {}, preset="arxiv")

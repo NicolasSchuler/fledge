@@ -1,0 +1,12 @@
+# Adapted from Voices.SuperficialAnalysis in the Voices Vale package
+# (https://github.com/jdkato/voices), Copyright (c) 2026 Joseph Kato and
+# contributors, which derives it from no-ai-slop
+# (https://github.com/petergyang/no-ai-slop), Copyright (c) 2026 Peter Yang;
+# both MIT License (full text in NOTICE).
+extends: existence
+message: "Trailing participle '%s': say what the result shows and why it matters."
+level: suggestion
+ignorecase: true
+nonword: true
+tokens:
+  - ',\s+(?:highlighting|underscoring|reflecting|showcasing|demonstrating)\b'

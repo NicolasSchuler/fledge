@@ -328,6 +328,9 @@ def check_installed(expected_version: str) -> int:
             f"differ from the source {vale_source}"
         )
         return 1
+    if not (resources.files("latexprep") / "vale_styles" / "FledgeAcademic" / "NOTICE").is_file():
+        print("The wheel does not ship latexprep/vale_styles/FledgeAcademic/NOTICE")
+        return 1
     missing = [
         name for name in PACKAGED_RESOURCES if not (resources.files("latexprep") / name).is_file()
     ]

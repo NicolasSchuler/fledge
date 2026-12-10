@@ -27,7 +27,17 @@ _MAX_VALE_DEPTH = 16
 _ALLOWED_VALE_EXTENSIONS = frozenset({".yml", ".yaml", ".txt", ".dic", ".aff"})
 # Harmless package metadata and OS finder files inside `vale sync` style folders.
 _VALE_IGNORED_METADATA_FILES = frozenset(
-    {".ds_store", "meta.json", "readme.md", "license", "license.md", "license.txt"}
+    {
+        ".ds_store",
+        "meta.json",
+        "readme.md",
+        "license",
+        "license.md",
+        "license.txt",
+        "notice",
+        "notice.md",
+        "notice.txt",
+    }
 )
 _VALE_FORBIDDEN_SECTIONS = frozenset({"formats", "asciidoctor", "sphinx"})
 _VALE_FORBIDDEN_KEYS = frozenset({"transform", "grammars"})

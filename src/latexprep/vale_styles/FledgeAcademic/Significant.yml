@@ -1,0 +1,12 @@
+# Adapted from Journals.Significant in the Journals Vale package
+# (https://github.com/jdkato/journals), Copyright (c) 2026 Joseph Kato,
+# MIT License (full text in NOTICE). Fledge blanks math before Vale reads the
+# text, so a p-value typeset in math mode does not count as a statistic here;
+# only one written as text, such as "p < 0.05", silences the rule.
+extends: existence
+message: "'%s' with no statistic in the sentence: name the test and value, or say 'large'."
+level: suggestion
+scope: sentence
+nonword: true
+raw:
+  - '(?is)(?<!\bp\s*[<>=≤].*)\bsignificant(?:ly)?\b(?!\s+(?:digits?|figures?|bits?|bytes?)\b)(?!.*\bp\s*[<>=≤])'

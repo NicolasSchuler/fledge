@@ -264,12 +264,16 @@ class SourceArchiveTests(unittest.TestCase):
         pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
         package_data = pyproject["tool"]["setuptools"]["package-data"]["latexprep"]
         self.assertIn("vale_styles/*/*.yml", package_data)
+        self.assertIn("vale_styles/*/NOTICE", package_data)
+        license_files = pyproject["project"]["license-files"]
         manifest = (ROOT / "MANIFEST.in").read_text(encoding="utf-8").splitlines()
-        self.assertIn("recursive-include src/latexprep/vale_styles *.yml", manifest)
+        self.assertIn("recursive-include src/latexprep/vale_styles *.yml NOTICE", manifest)
         for style in sorted(BUNDLED_VALE_STYLES):
             style_dir = resources.files("latexprep").joinpath("vale_styles", style)
             ymls = [item for item in style_dir.iterdir() if item.name.endswith(".yml")]
             self.assertGreaterEqual(len(ymls), 4)
+            self.assertTrue((style_dir / "NOTICE").is_file())
+            self.assertIn(f"src/latexprep/vale_styles/{style}/NOTICE", license_files)
             for item in ymls:
                 with self.subTest(style=style, rule=item.name):
                     validate_vale_yaml_bytes(item.read_bytes(), item.name)

@@ -1,0 +1,14 @@
+# Adapted from Journals.Intensifiers in the Journals Vale package
+# (https://github.com/jdkato/journals), Copyright (c) 2026 Joseph Kato,
+# MIT License (full text in NOTICE). Left out: "very" and "obviously", which
+# proselint already reports in the presets that load this style; "clearly",
+# which is idiomatic in proofs; and "of course", which Presumption.yml reports.
+extends: existence
+message: "Intensifier '%s': drop it or give a number instead."
+level: suggestion
+ignorecase: true
+tokens:
+  - extremely
+  - really
+  - quite
+  - undoubtedly

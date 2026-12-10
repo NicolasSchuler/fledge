@@ -1,0 +1,11 @@
+# Adapted from Journals.LabelCase in the Journals Vale package
+# (https://github.com/jdkato/journals), Copyright (c) 2026 Joseph Kato,
+# MIT License (full text in NOTICE). In Fledge's extracted prose, \ref projects
+# to 1 and \eqref to (1), so lowercase labels before \ref/\eqref are caught as
+# well as typed numbers (while \cref projects to "Section 1").
+extends: existence
+message: "Most venues capitalize a numbered label: '%s'."
+level: suggestion
+nonword: true
+raw:
+  - '\b(?:(?:figure|fig\.?|table)\s+\d+|(?:equation|eq\.?)\s+(?:\(\d+\)|\d+))'

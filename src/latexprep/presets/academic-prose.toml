@@ -1,14 +1,18 @@
-# Fledge preset "academic-prose": offline academic manuscript prose and readability checks.
+# Fledge preset "academic-prose": academic manuscript prose and readability checks.
 #
 # This is not a publisher policy and passing it does not certify that the
-# publisher will accept the files. It configures only [prose_checks] (leaving
-# venue build, PDF, privacy and optional-tool policies untouched) so it composes
-# cleanly with any venue preset, for example:
+# publisher will accept the files. It configures only [prose_checks] and the
+# LanguageTool switch in [online_checks] (leaving venue build, PDF, privacy and
+# optional-tool policies untouched) so it composes cleanly with any venue preset,
+# for example:
 #
 #   fledge inspect paper --preset arxiv --preset academic-prose
 #   fledge init --preset academic-prose
 #
-# Codes such as STY402 and STY403 are explained by `fledge rule STY402`.
+# Every check runs offline unless --online is passed; only then does NET010 send
+# extracted body prose to LanguageTool.
+#
+# Codes such as STY402, STY403 and NET010 are explained by `fledge rule STY402`.
 
 [prose_checks]
 # STY402: non-blocking offline prose linters tuned for academic LaTeX manuscripts.
@@ -17,9 +21,89 @@ linters = ["typos", "harper-cli", "vale", "proselint"]
 language = "en-US"
 # Built-in Vale spelling + bundled pure-YAML FledgeAcademic style (zero downloads needed).
 vale_styles = ["Vale", "FledgeAcademic"]
+# Vale's repeated-word rule mostly matched leftovers of the checked text, such as
+# "i.i.d." and adjacent math, in trials on real papers; STY308 checks the source.
+vale_rule_levels = [["Vale.Repetition", "NO"]]
 # Avoid duplicating GNU style's long-sentence alert and LaTeX-vs-Unicode/word-repeat noise.
 harper_ignore_rules = ["LongSentences"]
 proselint_disabled_checks = ["typography", "lexical_illusions"]
+# Keep one typography check: a product such as "3x3" typed with the letter x.
+proselint_enabled_checks = ["typography.symbols.multiplication"]
+# LanguageTool (NET010). "picky" adds the rules LanguageTool reserves for formal text;
+# Premium rules run as well when the account credentials are set.
+languagetool_level = "picky"
+# Skip rules that misread LaTeX quotes and source spacing.
+languagetool_disabled_rules = ["EN_QUOTES", "EN_UNPAIRED_QUOTES", "WHITESPACE_RULE"]
+# Rules that LanguageTool ships switched off. Each one here stayed quiet on correct academic
+# LaTeX prose when tried against the hosted service. Left off because they misfired there:
+# NGRAM_RULE, E_PRIME_STRICT, E_PRIME_LOOSE, TOO_OFTEN_USED_*, READABILITY_RULE_*, EMPTY_LINE,
+# WHITESPACE_PARAGRAPH, WHITESPACE_PARAGRAPH_BEGIN, PARAGRAPH_REPEAT_BEGINNING_RULE,
+# COMMA_BEFORE_AND, COMMA_WHICH, SERIAL_COMMA_OFF, PASSIVE_VOICE, USELESS_THAT,
+# SV_AGREEMENT_CLAUSES_SINGULAR, ARTICLE_MISSING, AGREEMENT_THEIR_HIS, CANT_HELP_BUT,
+# EN_PLAIN_ENGLISH_REPLACE, TYPOGRAPHICAL_APOSTROPHE, and the plain-English and Wikipedia
+# rules that reject ordinary academic wording such as "accurate" or "on the other hand".
+languagetool_enabled_rules = [
+    # Grammar
+    "APOSTROPHE_S", "APPLE_A_DAY", "ARTICLE_UNNECESSARY",
+    "BARE_INFINITIVE_CAUSATIVE_VERB_MAKE_PRP_VBZ",
+    "BARE_INFINITIVE_VERB_OF_PERCEPTION_SEE_PRP_VBZ", "COMPOUND_POSSESSIVE_I",
+    "DID_FOUND_AMBIGUOUS", "DT_NNS_AGREEMENT", "GOT_IT_DONE", "HAD_VBP", "HAVE_NOT_VBG",
+    "HE_AND_ME", "HOW_IS_ARE", "IRREGULAR_PAST_PARTICIPLES", "LOOK_FORWARD_NOT_FOLLOWED_BY_TO",
+    "MUCH_MONEY", "ONE_OF_THE_KIND", "PLURAL_THAT_WHICH_WHO_AGREEMENT", "PUNCT_WH_AGREEMENT",
+    "QUALITY_PARTITIVE_SINGULAR", "SENTENCE_FRAGMENT", "SINGULAR_NOUN_THAT_AGREEMENT",
+    "SINGULAR_NOUN_THAT_PLURAL_VERB", "SINGULAR_THAT_WHICH_WHO_AGREEMENT",
+    "SV_AGREEMENT_CLAUSES_PLURAL", "TALK_NO_PREP", "TELL_X_TO_DO", "THE_WORSE_OF", "THIS_ALL",
+    "TYPO_THEY_S", "VBP_VBP", "VERB_HERE_SINCE", "WH_PHRASE_AGREEMENT",
+    # Typos
+    "CAN_NOT", "COMPARISONS_AS_ADJECTIVE_AS", "FLASHPOINT", "HE_QUESTION", "ITS_JJ_NNSNN",
+    "LOOK_SLIKE", "MISSING_GENITIVE", "TYPO_AN_AND", "TYPO_AS_HAS_WAS", "TYPO_ID_IF",
+    "TYPO_OR_OF",
+    # Confused words
+    "BARE_BEAR", "UNDERMINE_UNDERLINE",
+    # Collocations
+    "ARRIVE_ON_AT_THE_BEACH", "DIVIDE_IN_INTO", "GUARD_FROM_AGAINST", "IN_FRONT_OF",
+    "IN_ON_AN_ALBUM", "PASSIONATE_BY_ABOUT_2", "PHOTO_WITH_HIS_CAT", "POPULAR_AMONG_WITH",
+    "TALK_AT_TO", "WAITING_MY_PATIENT",
+    # Redundancy
+    "AND_ALSO", "ARE_ABLE_TO", "BEST_EVER", "BLEND_TOGETHER", "BRIEF_MOMENT",
+    "EN_REDUNDANCY_REPLACE", "EXACT_SAME", "IN_ORDER_TO", "NEGATE_MEANING", "VERY_SMALL_TINY",
+    "WORLD_AROUND_IT",
+    # Style
+    "ADVERB_WORD_ORDER_10_TEMP", "ALSO_SENT_END", "CHILDISH_LANGUAGE", "GONNA_TEMP",
+    "GOOD_FLUCK", "HOPEFULLY", "PROFANITY_TYPOS", "SENT_START_CONJUNCTION", "SENT_START_NUM",
+    "THREE_NN", "TOO_LONG_PARAGRAPH", "USED_FOR_VBG",
+    # Punctuation
+    "HYPHEN_TO_EM_OR_COMMA", "PUNCTUATION_PARAGRAPH_END2", "TAG_QUESTIONS_2",
+    # Typography
+    "A_LA_DIACRITIC", "CONSECUTIVE_SPACES_SINGLE_CHAR", "EN_CONSISTENT_APOS",
+    "TYPEWRITER_APOSTROPHE",
+    # Semantics
+    "DATE_FUTURE_VERB_PAST", "DATE_FUTURE_VERB_PAST_US",
+    # Proper nouns
+    "APPSTORE",
+    # Nonstandard phrases
+    "I_VE_A",
+    # Academic tone
+    "IT_IS_OBVIOUS",
+    # Plain English: wordy phrases
+    "ACCEDE_TO", "ALL_THINGS_CONSIDERED", "ALONG_THE_LINES_OF", "AS_A_MATTER_OF_FACT", "AS_PER",
+    "AT_ALL_TIMES", "AT_YOUR_EARLIEST_CONVENIENCE", "BECAUSE", "BE_ADVISED", "BE_A_X_ONE",
+    "BY_MEANS_OF", "CLEARLY_OR_OBVIOUSLY", "DESPITE_THE_FACT", "DRAW_ATTENTION",
+    "DUE_TO_THE_FACT", "EACH_AND_EVERY_NOUN", "EMPHATIC_REFLEXIVE_PRONOUNS",
+    "FOR_ALL_INTENTS_AND_PURPOSES", "FOR_THE_MOST_PART", "FOR_THE_PURPOSE_OF",
+    "HAVE_A_TENDENCY", "HAVE_THE_ABILITY_TO", "IN_A_MANNER_OF_SPEAKING", "IN_A_VERY_REAL_SENSE",
+    "IN_MY_OPINION", "IN_TERMS_OF", "IN_THE_AFFIRMATIVE", "IN_THE_EVENT",
+    "IN_THE_FINAL_ANALYSIS", "IN_THE_NATURE_OF", "IN_THE_NEIGHBORHOOD_OF", "IN_THE_PROCESS_OF",
+    "MAKE_AN_ATTEMPT", "MAKE_DECISIONS_ABOUT", "NOT_ABLE", "NOT_ACCEPT", "NOT_CERTAIN",
+    "NOT_MANY", "NOT_THE_SAME", "NOT_UNLIKE", "NOT_VERY_OFTEN", "ON_THE_OCCASION_OF",
+    "ON_TWO_SEPARATE_OCCASIONS", "QUESTION_X_WHETHER", "REFERRING_BACK", "REGARD_AS_BEING",
+    "SOLICIT_FOR", "SOONER_RATHER_THAN_LATER", "TAKE_ACTION_TO", "THAT_EXISTS",
+    "THE_TRUTH_OR_FACT_IS", "THE_UNDERSIGNED", "TIME_NOW", "TIRED_INTENSIFIERS",
+    "UNTIL_SUCH_TIME_AS", "WHAT_I_MEAN_TO_SAY_IS_THAT", "WITH_OR_IN_REFERENCE_OR_REGARD_TO",
+    "YOU_ARE_REQUESTED", "in_excess_of",
+    # Formal house style
+    "HASH_SYMBOL", "WIKIPEDIA_12_AM", "WIKIPEDIA_12_PM", "WIKIPEDIA_CONTRACTIONS",
+]
 # Opt-in strict academic Harper rules (enable for formal journals):
 # harper_enable_rules = ["AvoidContractions"]
 # accept_words = ["ablation", "LaTeX"]
@@ -33,3 +117,11 @@ style_max_sentence_words = 45
 # Optional document-level readability thresholds:
 # style_max_passive_pct = 25.0
 # style_max_avg_sentence_words = 25.0
+
+[online_checks]
+# NET010: LanguageTool Plus API (stays offline until --online is passed; requires
+# FLEDGE_LANGUAGETOOL_USERNAME & FLEDGE_LANGUAGETOOL_API_KEY env vars).
+# Note: if copied into a project via `fledge init`, offline commands work as-is, and
+# `--online` requires `--config fledge.toml` to explicitly confirm prose upload.
+online_languagetool = true
+# languagetool_server_url = "http://127.0.0.1:8081/v2/check"

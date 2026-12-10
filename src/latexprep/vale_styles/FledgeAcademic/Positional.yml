@@ -1,0 +1,13 @@
+# Adapted from Journals.Positional in the Journals Vale package
+# (https://github.com/jdkato/journals), Copyright (c) 2026 Joseph Kato,
+# MIT License (full text in NOTICE). LaTeX moves floats, so "the figure below"
+# may end up above. Left out: "as shown below", which in a LaTeX paper usually
+# points at displayed material that stays in place.
+extends: existence
+message: "Refer to the float by its number, not its position: '%s'."
+level: warning
+ignorecase: true
+nonword: true
+raw:
+  - '\b(?:(?:figure|table|image|graph|plot)s?|figs?\.?)\s+(?:below|above)\b'
+  - '|\b(?:following|preceding)\s+(?:figure|table|plot)s?\b'

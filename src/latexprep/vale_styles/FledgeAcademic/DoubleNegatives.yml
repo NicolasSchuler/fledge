@@ -1,0 +1,14 @@
+# Adapted from PlainLanguage.DoubleNegatives in the PlainLanguage Vale package
+# (https://github.com/vale-cli/PlainLanguage), Copyright (c) 2020 errata.ai,
+# MIT License (full text in NOTICE).
+extends: existence
+message: "'%s' stacks one negative on another: say it in the positive."
+level: suggestion
+ignorecase: true
+tokens:
+  - '(?:no|not) (?:fewer|less) than'
+  - has not yet attained
+  - 'may not\b[^.;:!?]{1,60}?\buntil'
+  - '(?:(?:is|are|was|were|does|did|may|must|shall|could|would|should)(?: not|n[''’]t)|cannot|can[''’]t|will not|won[''’]t)\b[^.;:!?]{0,60}?\b(?:unless|fail(?:s|ed)? to|in the absence of|unlawful|disallowed|void|invalid|insufficient|notwithstanding)'
+  - 'not un(?!der|til|ion|ique|it|iform|ivers|less|to\b|ix|icode|if[iy]|ivar|imod|igra|ilat|idir|idim|ipol|ipot|ival|icyc|icel|ilin|ison)[a-z]{4,}'
+  - 'except\b[^.;:!?]{1,120}?\bunless'

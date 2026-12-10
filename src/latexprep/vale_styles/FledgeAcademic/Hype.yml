@@ -1,0 +1,18 @@
+# Adapted from Journals.Hype in the Journals Vale package
+# (https://github.com/jdkato/journals), Copyright (c) 2026 Joseph Kato,
+# MIT License (full text in NOTICE).
+extends: existence
+message: "Promotional word '%s': let the result carry the claim."
+level: suggestion
+ignorecase: true
+tokens:
+  - novel
+  - unprecedented
+  - ground-?breaking
+  - cutting-edge
+  - revolutionary
+  - paradigm[- ]shift(?:ing)?
+  - first-ever
+  - game-changing
+  - breakthrough
+  - for the first time

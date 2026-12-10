@@ -1,0 +1,10 @@
+# Adapted from Journals.DoubleHedge in the Journals Vale package
+# (https://github.com/jdkato/journals), Copyright (c) 2026 Joseph Kato,
+# MIT License (full text in NOTICE).
+extends: existence
+message: "One hedge is enough: '%s'."
+level: suggestion
+ignorecase: true
+nonword: true
+raw:
+  - '\b(?:may|might|could)\s+(?:possibly|potentially|perhaps|conceivably)\b'

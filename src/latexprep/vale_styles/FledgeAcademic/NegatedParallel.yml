@@ -1,0 +1,11 @@
+# Adapted from AiTells.NegParallel in the AiTells Vale package
+# (https://github.com/krishnasunkam/vale-ai-tells), Copyright (c) 2026 Krishna
+# Sunkam, MIT License (full text in NOTICE).
+extends: existence
+message: "'Not just X, but Y' escalation '%s': say Y."
+level: suggestion
+ignorecase: true
+raw:
+  - '\bnot\s+(?:just|only|merely)\b[^.!?]{0,80}\b(?:but|it[''’]s)\b'
+  - '|\bit[''’]s\s+not\b[^.!?]{0,60},\s*it[''’]s\b'
+  - '|\bisn[''’]t\s+(?:just|only)\b[^.!?]{0,60}\bit[''’]s\b'

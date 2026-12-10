@@ -1,0 +1,17 @@
+# Adapted from GlobalEnglish.BarePronoun in the Global English Vale package
+# (https://github.com/jdkato/global-english), Copyright (c) 2026 Joseph Kato,
+# MIT License (full text in NOTICE). A sentence that opens on "This" or "That"
+# and goes straight to a verb, or on "It is" or "It was". "That is," is left
+# alone. The sentence-boundary behaviour and the exceptions need Vale 3.20.
+extends: sequence
+message: "'%s' opens the sentence with no noun: say what it refers to."
+level: suggestion
+tokens:
+  - pattern: '\S+'
+    negate: true
+  - pattern: 'This|That|It'
+    target: true
+  - tag: VBZ|VBD|VBP|MD
+exceptions:
+  - '^That is,'
+  - '^It(?=\s)(?!\s+(?:is|was)\b)'

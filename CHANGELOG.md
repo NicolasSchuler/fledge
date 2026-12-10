@@ -26,6 +26,23 @@ The version is defined once, as `__version__` in `src/latexprep/__init__.py`.
   is ignored or not switched on stays off. The terminal report names the checks it
   treated this way; JSON reports list them under `execution.check_selection.advisory`.
 
+- **The bundled `FledgeAcademic` Vale style checks much more of a paper's prose
+  (`STY402`).** On eight public papers its four rules found eight things in 69,000
+  words, and nothing in five of the papers. Seventeen rules join them, adapted from the
+  MIT-licensed Journals, Global English, PlainLanguage, write-good, AiTells and Voices
+  packages. They flag promotional words, intensifiers, stacked hedges and negatives,
+  hidden and phrasal verbs, and idioms. They also catch sentences that open with "There
+  is" or with a bare "This" or "It", and "significant" with no statistic in the
+  sentence. A float named by its position ("the table below") or with a lowercase
+  numbered label is reported, and so is a bracketed placeholder such as
+  `[citation needed]`. Four rules flag patterns common in machine-written prose: "is X,
+  not Y", "serves as a", "not just X but Y" and a trailing ", highlighting".
+  `Wordiness` gains "is able to" and "on a regular basis". The presets that load the
+  style, `academic-prose` and `camera-ready`, run all of them; switch one off with
+  `vale_rule_levels`. Rules that would repeat proselint (the write-good cliché list,
+  "very", "obviously") or `TEX001` (TODO, FIXME, `??`) were left out.
+  `src/latexprep/vale_styles/FledgeAcademic/NOTICE` credits the sources.
+
 ### Fixed
 
 - **Overlapping preparations no longer share a partially written output folder.** Fledge
@@ -339,6 +356,24 @@ The version is defined once, as `__version__` in `src/latexprep/__init__.py`.
 
 ### Changed
 
+- **Spelling fills at most half of a prose linter's listing (`STY402`).** Each linter
+  lists at most 50 suggestions. Every unknown word of jargon counted as a distinct
+  spelling issue and was listed first, so on real papers Vale's 50 entries were almost
+  all `Vale.Spelling` and its style rules were never shown. While other suggestions are
+  waiting, spelling now gets half of the listing, and a share one side does not use goes
+  to the other.
+- **The prose presets switch off Vale's repeated-word rule.** In `academic-prose` and
+  `camera-ready`, `Vale.Repetition` found one real repetition out of 18 reports on
+  eight papers. The others came from the text Fledge extracts for checking, such as
+  "i.i.d." and adjacent math. `STY308` checks repeated words in the LaTeX source.
+- **The prose presets keep Proselint's multiplication-sign check and tune LanguageTool
+  (`STY402`, `NET010`).** Both `academic-prose` and `camera-ready` re-enable
+  `typography.symbols.multiplication` under `proselint_enabled_checks` so products such
+  as "3x3" typed with the letter x are flagged while the rest of Proselint's typography
+  group stays off. `academic-prose` also selects `[online_checks] online_languagetool`
+  (inactive until `--online` is passed), and both presets share `languagetool_level =
+  "picky"`, LaTeX-safe `languagetool_disabled_rules` and a curated set of
+  `languagetool_enabled_rules` that still fits the offline CLI's 14-argument ceiling.
 - **A source file that is not UTF-8 is read for the checks (`TEX328`).** A paper in
   Latin-1, as `\usepackage[latin1]{inputenc}` reads it, was neither scanned nor changed
   (`TEX301`), so every configured check was inconclusive and each preset blocked the

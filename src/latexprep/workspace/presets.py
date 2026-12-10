@@ -17,7 +17,8 @@ from ..core.errors import PreparationError
 # One-line descriptions for `fledge init --list`; each name has a <name>.toml file.
 PRESETS: dict[str, str] = {
     "academic-prose": (
-        "Offline academic prose: typos, Harper, Vale FledgeAcademic, Proselint, GNU style"
+        "Academic prose: typos, Harper, Vale FledgeAcademic, Proselint, GNU style; "
+        "LanguageTool with --online"
     ),
     "anonymous-review": (
         "Double-blind review: identity terms, dead regions, figure metadata, floats"

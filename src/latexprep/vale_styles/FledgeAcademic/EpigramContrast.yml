@@ -1,0 +1,11 @@
+# Adapted from AiTells.EpigramContrast in the AiTells Vale package
+# (https://github.com/krishnasunkam/vale-ai-tells), Copyright (c) 2026 Krishna
+# Sunkam, MIT License (full text in NOTICE).
+extends: existence
+message: "Epigram contrast '%s': cut the negated half; the positive claim is stronger."
+level: suggestion
+ignorecase: true
+raw:
+  - '\b(?:is|are|was|were|reads?\s+as|stays?|remains?|becomes?)\s+'
+  - '(?:a\s+|an\s+|the\s+)?[\w’''-]+(?:\s+[\w’''-]+){0,2}'
+  - ',\s+not\s+(?:a\s+|an\s+|the\s+)?[\w’''-]+'

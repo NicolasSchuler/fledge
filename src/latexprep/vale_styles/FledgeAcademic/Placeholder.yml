@@ -1,0 +1,11 @@
+# Adapted from Journals.Placeholder in the Journals Vale package
+# (https://github.com/jdkato/journals), Copyright (c) 2026 Joseph Kato,
+# MIT License (full text in NOTICE). TODO, TBD, XXX, FIXME and ?? are left
+# out because TEX001 reports them in the LaTeX source.
+extends: existence
+message: "Placeholder left in the text: '%s'."
+level: warning
+ignorecase: true
+nonword: true
+raw:
+  - '\[(?:ref|cite|citation needed|todo|xx+)\]'

@@ -8,8 +8,9 @@ Provides pure helpers shared within ``checks.style``:
 - Synthetic placeholder span filtering so hits wholly inside in-place placeholders are
   dropped without suppressing line-granular metrics or real surrounding prose hits.
 - Proselint prefix filtering covering both modern v0.16 and legacy v0.13/v0.14 check paths.
-- Fair distinct-issue bounded selection preserving individual occurrence-level hits so
-  per-file/per-line review suppressions continue to match accurately.
+- Fair distinct-issue bounded selection, with at most half of the listing for spelling
+  while other hits wait, preserving individual occurrence-level hits so per-file/per-line
+  review suppressions continue to match accurately.
 """
 
 from __future__ import annotations
@@ -174,27 +175,48 @@ def select_bounded_hits(
 ) -> tuple[list[ProseHit], int]:
     """Select at most ``max_findings`` individual hits fairly across distinct issues.
 
-    Round-robins across distinct ``(rule_id, matched_text_or_message)`` groups ordered by
-    priority tier (spelling -> grammar -> style) and first appearance so repeated unknown
-    jargon cannot crowd out real typos later in the manuscript, while returning individual
-    occurrence-level hits in document order so per-file/per-line review rules still match.
+    Spelling hits fill at most half of the selection while grammar and style hits are
+    waiting, so a long tail of unknown jargon cannot hide every other suggestion; a share
+    one side does not use goes to the other. Within each side, selection round-robins
+    across distinct ``(rule_id, matched_text_or_message)`` groups ordered by priority tier
+    (spelling -> grammar -> style) and first appearance, so repeated jargon cannot crowd
+    out a real typo later in the manuscript. The selected occurrence-level hits are
+    returned in document order so per-file/per-line review rules still match.
     """
+    if max_findings <= 0:
+        return [], len(hits)
     if len(hits) <= max_findings:
         return list(hits), 0
+    tiered = [(_hit_priority_tier(hit), index, hit) for index, hit in enumerate(hits)]
+    spelling = [entry for entry in tiered if entry[0] == 0]
+    other = [entry for entry in tiered if entry[0] != 0]
+    spelling_quota = min(len(spelling), max_findings - min(len(other), max_findings // 2))
+    selected = _round_robin_hits(spelling, spelling_quota) + _round_robin_hits(
+        other, max_findings - spelling_quota
+    )
+    selected.sort(key=lambda pair: (pair[1].offset, pair[0]))
+    return [hit for _, hit in selected], len(hits) - len(selected)
+
+
+def _round_robin_hits(
+    tiered: Sequence[tuple[int, int, ProseHit]], limit: int
+) -> list[tuple[int, ProseHit]]:
+    """Take up to ``limit`` ``(index, hit)`` pairs, one per distinct issue in each round."""
+    if limit <= 0 or not tiered:
+        return []
     groups: dict[tuple[str, str], list[tuple[int, ProseHit]]] = {}
     group_priority: dict[tuple[str, str], tuple[int, int]] = {}
-    for index, hit in enumerate(hits):
+    for tier, index, hit in tiered:
         key = (hit.rule_id or "", hit.matched_text or hit.message)
         if key not in groups:
             groups[key] = []
-            group_priority[key] = (_hit_priority_tier(hit), index)
+            group_priority[key] = (tier, index)
         groups[key].append((index, hit))
 
-    ordered_keys = sorted(groups, key=group_priority.__getitem__)
-    queues = [groups[key] for key in ordered_keys]
+    queues = [groups[key] for key in sorted(groups, key=group_priority.__getitem__)]
     cursors = [0] * len(queues)
     selected: list[tuple[int, ProseHit]] = []
-    while len(selected) < max_findings:
+    while len(selected) < limit:
         progressed = False
         for idx, queue in enumerate(queues):
             pos = cursors[idx]
@@ -202,9 +224,8 @@ def select_bounded_hits(
                 selected.append(queue[pos])
                 cursors[idx] = pos + 1
                 progressed = True
-                if len(selected) >= max_findings:
+                if len(selected) >= limit:
                     break
         if not progressed:
             break
-    selected.sort(key=lambda pair: (pair[1].offset, pair[0]))
-    return [hit for _, hit in selected], len(hits) - len(selected)
+    return selected

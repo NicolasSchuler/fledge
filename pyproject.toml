@@ -10,7 +10,8 @@ dynamic = ["version"]
 description = "Fledge prepares verified LaTeX submission bundles without changing the original project"
 readme = "README.md"
 license = "MIT"
-license-files = ["LICENSE"]
+# The bundled Vale style adapts rules from other MIT-licensed projects; NOTICE names them.
+license-files = ["LICENSE", "src/latexprep/vale_styles/FledgeAcademic/NOTICE"]
 authors = [{ name = "Nicolas Schuler" }]
 keywords = ["latex", "submission", "arxiv", "reproducibility", "pdf", "bibliography", "linter"]
 classifiers = [
@@ -67,7 +68,7 @@ namespaces = false
 [tool.setuptools.package-data]
 # Example presets, the loaded-options TeX hook and the HTML report stylesheet are read
 # through importlib.resources; tests fail if they do not ship.
-latexprep = ["presets/*.toml", "vale_styles/*/*.yml", "loaded_options_hook.tex", "report.css", "py.typed"]
+latexprep = ["presets/*.toml", "vale_styles/*/*.yml", "vale_styles/*/NOTICE", "loaded_options_hook.tex", "report.css", "py.typed"]
 
 [tool.pytest.ini_options]
 # The tests are unittest.TestCase classes; pytest collects exactly the same tests as

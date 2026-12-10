@@ -1,0 +1,15 @@
+# Adapted from AiTells.CopulaInflation in the AiTells Vale package
+# (https://github.com/krishnasunkam/vale-ai-tells), Copyright (c) 2026 Krishna
+# Sunkam, MIT License (full text in NOTICE).
+extends: existence
+message: "Inflated verb '%s': consider a plain 'is' or a specific verb."
+level: suggestion
+ignorecase: true
+tokens:
+  - 'serves as an?'
+  - 'serves as the'
+  - 'stands as an?'
+  - '(?:is|are) a testament to'
+  - 'marks a significant'
+  - 'represents a significant'
+  - 'boasts an?'

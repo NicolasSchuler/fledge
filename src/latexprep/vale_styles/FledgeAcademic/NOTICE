@@ -1,0 +1,58 @@
+FledgeAcademic Vale style
+=========================
+
+LyHyphens.yml, Presumption.yml, Redundancy.yml and Wordiness.yml are part of
+Fledge, except for the marked entries in Wordiness.yml. Those entries and the
+other rules are adapted from the MIT-licensed Vale packages below; each adapted
+file names its source in a header comment.
+
+Journals (https://github.com/jdkato/journals)
+Copyright (c) 2026 Joseph Kato
+  DoubleHedge.yml, Hype.yml, Intensifiers.yml, LabelCase.yml, Placeholder.yml,
+  Positional.yml, Significant.yml
+
+Global English (https://github.com/jdkato/global-english)
+Copyright (c) 2026 Joseph Kato
+  BarePronoun.yml, Idioms.yml, PhrasalVerbs.yml
+
+PlainLanguage (https://github.com/vale-cli/PlainLanguage)
+Copyright (c) 2020 errata.ai
+  DoubleNegatives.yml, HiddenVerbs.yml, and the marked entries in Wordiness.yml.
+  PlainLanguage bases them on the Federal Plain Language Guidelines, a
+  public-domain work of the United States government.
+
+write-good for Vale (https://github.com/vale-cli/write-good)
+Copyright (c) 2019 errata.ai
+write-good (https://github.com/btford/write-good)
+Copyright (c) 2014-2019 Brian Ford
+  ThereIs.yml
+
+AiTells (https://github.com/krishnasunkam/vale-ai-tells)
+Copyright (c) 2026 Krishna Sunkam
+  CopulaInflation.yml, EpigramContrast.yml, NegatedParallel.yml
+
+Voices (https://github.com/jdkato/voices)
+Copyright (c) 2026 Joseph Kato and contributors
+no-ai-slop (https://github.com/petergyang/no-ai-slop)
+Copyright (c) 2026 Peter Yang
+  SuperficialAnalysis.yml
+
+Each of these works is licensed under the MIT License:
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

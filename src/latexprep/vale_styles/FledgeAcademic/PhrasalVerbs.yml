@@ -1,0 +1,64 @@
+# Adapted from GlobalEnglish.PhrasalVerbs in the Global English Vale package
+# (https://github.com/jdkato/global-english), Copyright (c) 2026 Joseph Kato,
+# MIT License (full text in NOTICE).
+extends: substitution
+message: "Consider '%s' instead of the phrasal verb '%s'."
+link: https://developers.google.com/style/translation#avoid-phrasal-verbs
+level: suggestion
+ignorecase: true
+action:
+  name: replace
+swap:
+  find out: learn
+  finds out: learns
+  found out: learned
+  finding out: learning
+  figure out: determine
+  figures out: determines
+  figured out: determined
+  figuring out: determining
+  come up with: create
+  came up with: created
+  carry out: perform
+  carries out: performs
+  carried out: performed
+  look into: investigate
+  looked into: investigated
+  point out: note
+  points out: notes
+  pointed out: noted
+  fill (?:out|in) the form: complete the form
+  get rid of: remove
+  got rid of: removed
+  go over: review
+  went over: reviewed
+  put off: postpone
+  call off: cancel
+  run into: encounter
+  ran into: encountered
+  runs into: encounters
+  leave out: omit
+  left out: omitted
+  leaves out: omits
+  put together: assemble
+  speed up: accelerate
+  speeds up: accelerates
+  give up: stop
+  come across: find
+  came across: found
+  take into account: consider
+  hold off: wait
+  take place: occur
+  takes place: occurs
+  took place: occurred
+  turn on: enable
+  turns on: enables
+  turned on: enabled
+  turn off: disable
+  turns off: disables
+  turned off: disabled
+  look up: find
+  looks up: finds
+  looked up: found
+  make sure: ensure
+  makes sure: ensures

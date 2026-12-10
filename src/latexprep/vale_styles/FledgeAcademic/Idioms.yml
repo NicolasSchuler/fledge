@@ -1,0 +1,95 @@
+# Adapted from GlobalEnglish.Idioms in the Global English Vale package
+# (https://github.com/jdkato/global-english), Copyright (c) 2026 Joseph Kato,
+# MIT License (full text in NOTICE). Left out: "from scratch" and "on the
+# fly", which are technical terms in computer science.
+extends: substitution
+message: "'%[2]s' is an idiom: consider %[1]s."
+link: https://learn.microsoft.com/en-us/style-guide/global-communications/writing-tips
+level: suggestion
+ignorecase: true
+action:
+  name: replace
+swap:
+  # Sports
+  ballpark (?:figure|estimate|number): rough estimate
+  in the (?:same )?ballpark: close
+  out of left field: unexpected
+  touch(?:ing)? base: talk
+  (?:hit|knock) it out of the park: succeed
+  hit a home run: succeed
+  step up to the plate: take responsibility
+  slam[- ]dunk: certain success
+  game[- ]changer: major change
+  level the playing field: make it fair
+  drop(?:ped|s)? the ball: make a mistake
+  mov(?:e|es|ed|ing) the goal ?posts: change the requirements
+  par for the course: normal
+  hit the ground running: start quickly
+  back to square one: back to the start
+  the ball is in (?:your|our|their) court: the decision is yours
+  a whole new ball ?game: a new situation
+  (?:a )?curve ?ball: a surprise
+  home stretch: final stage
+  Hail Mary: last attempt
+  go to bat for: support
+  on deck: next
+  call(?:s|ed)? the shots: decide
+  # War
+  bite the bullet: accept the cost
+  in the trenches: doing the work
+  silver bullet: simple solution
+  killer (?:feature|app): main feature
+  battle[- ](?:tested|hardened): proven
+  under fire: criticized
+  minefield: risk
+  on the front ?lines?: directly involved
+  rally the troops: motivate the team
+  dodge(?:d)? a bullet: avoid a problem
+  shoot from the hip: act without planning
+  scorched[- ]earth: destructive
+  take no prisoners: act forcefully
+  hold the fort: stay in charge
+  big guns: experts
+  # Daily life
+  (?:a )?piece of cake: easy
+  easy as pie: easy
+  (?:a )?no[- ]brainer: an easy decision
+  low[- ]hanging fruit: easy improvements
+  think outside the box: think creatively
+  out of the box: by default
+  boil(?:ing)? the ocean: do too much
+  move the needle: make a difference
+  under the hood: internally
+  the whole nine yards: everything
+  (?:get|have) (?:your|our|their|all the) ducks in a row: get ready
+  rule of thumb: general rule
+  (?:take it )?with a grain of salt: with caution
+  on the same page: in agreement
+  (?:a )?deep[- ]dive: a detailed look
+  circle back: return
+  (?:a )?perfect storm: a rare combination of problems
+  the elephant in the room: the obvious problem
+  kill two birds with one stone: solve two problems at once
+  bells and whistles: extra features
+  cut(?:ting)? corners: skip steps
+  dogfood(?:ing)?: use your own product
+  hit the nail on the head: be exactly right
+  jump through hoops: do extra work
+  a drop in the bucket: a small amount
+  out of the woods: safe
+  (?:it's not|isn't|not) rocket science: is not difficult
+  red tape: bureaucracy
+  the bottom line: the result
+  wild[- ]goose chase: futile search
+  in a nutshell: in short
+  at the end of the day: ultimately
+  (?:a )?heads[- ]up: a notice
+  keep an eye on: monitor
+  up and running: running
+  (?:the )?icing on the cake: a bonus
+  sweet spot: best balance
+  (?:a )?double[- ]edged sword: a tradeoff
+  ballpark: estimate
+  by the same token: similarly
+  bang for (?:the|your) buck: value
+  rabbit hole: distraction

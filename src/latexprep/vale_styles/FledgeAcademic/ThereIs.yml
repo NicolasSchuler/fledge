@@ -1,0 +1,12 @@
+# Adapted from write-good.ThereIs in the write-good Vale package
+# (https://github.com/vale-cli/write-good), Copyright (c) 2019 errata.ai, which
+# generates it from the write-good library (https://github.com/btford/write-good),
+# Copyright (c) 2014-2019 Brian Ford; both MIT License (full text in NOTICE).
+extends: existence
+message: "The sentence opens with '%s': consider starting with its subject."
+level: suggestion
+ignorecase: true
+nonword: true
+scope: sentence
+tokens:
+  - (?<=(?:\A|;)\s*)there\s+(?:is|are)\b(?=[^.;!?]*[.;!?])

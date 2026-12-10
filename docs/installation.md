@@ -208,6 +208,24 @@ never installs tools during a run.
   stages pure-YAML styles (such as `write-good` and `Google`) from a project
   `.vale.ini`, `prose_checks.vale_styles_path`, or `~/.local/share/vale/styles`.
   Styles that use Tengo `script:` rules are refused.
+- **Bundled `FledgeAcademic` Vale style:** Fledge ships this style, and the
+  `academic-prose` and `camera-ready` presets load it with
+  `vale_styles = ["Vale", "FledgeAcademic"]`. Its rules suggest shorter forms
+  for wordy and redundant phrases, hidden verbs (`HiddenVerbs`), phrasal verbs
+  and idioms. They also flag promotional words (`Hype`), intensifiers, stacked
+  hedges and negatives, and sentences that open with "There is" or with a bare
+  "This", "That" or "It" (`BarePronoun`). Other rules catch "significant" with
+  no statistic in the sentence, a float named by its position or with a
+  lowercase numbered label, and bracketed placeholders such as `[citation needed]`.
+  Four rules flag patterns common in machine-written prose: `EpigramContrast`,
+  `CopulaInflation`, `NegatedParallel` and `SuperficialAnalysis`. `Placeholder`
+  and `Positional` report at Vale's `warning` level, the others at `suggestion`.
+  To switch a rule off, name it in `vale_rule_levels`. A project list replaces
+  the preset's, so keep the preset's entry too:
+  `vale_rule_levels = [["Vale.Repetition", "NO"], ["FledgeAcademic.BarePronoun", "NO"]]`.
+  Most rules are adapted from MIT-licensed Vale packages, which
+  `src/latexprep/vale_styles/FledgeAcademic/NOTICE` credits. The style is tested
+  with Vale 3.30, and `BarePronoun` needs Vale 3.20 or later.
 - **Java-based tools (`verapdf`, `languagetool`):** Install an OpenJDK package
   (for example `brew install openjdk` on macOS or `openjdk-21-jre-headless` on
   Debian/Ubuntu). Fledge launches the JVM directly without relying on macOS's

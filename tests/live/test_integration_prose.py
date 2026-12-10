@@ -177,6 +177,28 @@ class LiveProseLinterTests(LiveProjectTestCase):
             "In order to find a more optimal result, we test a widely-used model.\n"
             "Needless to say, this clearly holds for family-owned, early-stage, "
             "multiply-accumulate and Italy-based studies.\n"
+            "We propose a novel method that is extremely robust.\n"
+            "The baseline is described in [citation needed] and the result is in the "
+            "table below.\n"
+            "As figure 12 and equation (10) show, the loss falls. "
+            "The bound could potentially fail.\n"
+            "The effect was significant in every run.\n"
+            "The gain was significant\n"
+            "(p < 0.05) across all folds.\n"
+            "We round values to three significant digits and mask the least significant bit.\n"
+            "We carried out the experiments and found a rule of thumb.\n"
+            "The solver made a decision to conduct an analysis of the data.\n"
+            "The delay is not unreasonable, and the model is able to generalize.\n"
+            "The distribution is not univariate, not unimodal and not unifying.\n"
+            "There are three reasons for the drop. The set is finite; there  is a minimum.\n"
+            "We restart the server. This clears the cache.\n"
+            "The gain is structural, not cosmetic.\n"
+            "The cache serves as a buffer for requests.\n"
+            "The method is not just fast but also accurate.\n"
+            "We analyze not only the algorithm and its convergence.\n"
+            "Accuracy rose, highlighting the value of the cache.\n"
+            "The following figures and figs. below confirm it.\n"
+            "We trained the model from scratch.\n"
             "\\end{document}\n"
         )
         project = write_project(self.base / "fledge-academic", {"main.tex": tex})
@@ -188,16 +210,58 @@ class LiveProseLinterTests(LiveProjectTestCase):
             f for f in report["findings"] if f["code"] == "STY402" and f["status"] == "failed"
         ]
         rules = {f["details"].get("linter_rule") for f in failed}
-        self.assertIn("FledgeAcademic.Wordiness", rules)
-        self.assertIn("FledgeAcademic.Redundancy", rules)
-        self.assertIn("FledgeAcademic.LyHyphens", rules)
-        self.assertIn("FledgeAcademic.Presumption", rules)
-        # Proof-idiomatic "clearly" and non-adverb compounds must NOT fire.
+        # Every rule of the bundled style fires on its example sentence above.
+        expected = {
+            f"FledgeAcademic.{name}"
+            for name in (
+                "Wordiness",
+                "Redundancy",
+                "LyHyphens",
+                "Presumption",
+                "Hype",
+                "Intensifiers",
+                "Placeholder",
+                "Positional",
+                "LabelCase",
+                "DoubleHedge",
+                "Significant",
+                "PhrasalVerbs",
+                "Idioms",
+                "HiddenVerbs",
+                "DoubleNegatives",
+                "ThereIs",
+                "BarePronoun",
+                "EpigramContrast",
+                "CopulaInflation",
+                "NegatedParallel",
+                "SuperficialAnalysis",
+            )
+        }
+        self.assertLessEqual(expected, rules)
+        # Proof-idiomatic "clearly", the technical term "from scratch", Latin uni- terms,
+        # possessive "its" after "not only", multiline p-values, "significant digits" and
+        # non-adverb compounds must NOT fire; multi-digit labels and plurals match in full.
         matched = {f["details"].get("matched_text") for f in failed}
+        self.assertIn("figure 12", matched)
+        self.assertIn("equation (10)", matched)
+        self.assertIn("following figures", matched)
+        self.assertIn("figs. below", matched)
+        self.assertIn("there  is", matched)
         self.assertNotIn("clearly", matched)
+        self.assertNotIn("from scratch", matched)
         self.assertNotIn("family-owned", matched)
         self.assertNotIn("early-stage", matched)
         self.assertNotIn("multiply-accumulate", matched)
         self.assertNotIn("Italy-based", matched)
+        self.assertNotIn("not univariate", matched)
+        self.assertNotIn("not unimodal", matched)
+        self.assertNotIn("not unifying", matched)
+        self.assertNotIn("not only the algorithm and its", matched)
+        sig_lines = {
+            f["line"]
+            for f in failed
+            if f["details"].get("linter_rule") == "FledgeAcademic.Significant"
+        }
+        self.assertEqual(sig_lines, {8})
         # Physical columns are populated for Vale span hits.
         self.assertTrue(all(isinstance(f["details"].get("column"), int) for f in failed))
