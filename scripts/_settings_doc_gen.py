@@ -356,7 +356,7 @@ def _render_top_level_sections(
         ),
         (
             "Formatting line layout",
-            "Two formatting settings that are written at the top level, not inside "
+            "These formatting settings are written at the top level, not inside "
             "`[formatting_options]`.",
             OPTION_TYPES["formatting_options"],
             defaults.formatting_options,

@@ -4,7 +4,8 @@ This page lists every setting you can write in `fledge.toml` or in the `[tool.fl
 table of `pyproject.toml`. Find a setting by name to see its type, its default, the values
 it accepts, the checks it affects and what it does.
 
-A setting you leave out keeps its default. In the Default column, *unset* means that the
+The Default column shows Fledge's built-in default. A setting you leave out keeps that
+default, unless a preset you use sets it. In the Default column, *unset* means that the
 setting has no value until you give it one: the check it controls stays off, or Fledge
 works the value out itself, as the description says.
 
@@ -52,7 +53,7 @@ Top-level workflow, execution, sandbox and import limits.
 
 ### Formatting line layout
 
-Two formatting settings that are written at the top level, not inside `[formatting_options]`.
+These formatting settings are written at the top level, not inside `[formatting_options]`.
 
 | Setting | Type | Default | Constraints | Checks | Description |
 | --- | --- | --- | --- | --- | --- |
@@ -101,7 +102,7 @@ The acceptance policies of the PDF inspection; an unset option enables nothing.
 | `forbidden_font_families` | array of string | `[]` | — | `PDF112` | Font base-name prefixes/families forbidden in the PDF. |
 | `min_pdf_version` | string | *unset* | — | `PDF113` | Minimum PDF version (such as `"1.4"`); unset means no minimum. |
 | `max_pdf_version` | string | *unset* | — | `PDF113` | Maximum PDF version (such as `"1.7"`); unset means no maximum. |
-| `max_image_aspect_distortion` | number | *unset* | `> 0` | `PDF114` | The largest allowed ratio of an image placement's higher effective DPI to its lower one (above `1.0`); unset means no limit. |
+| `max_image_aspect_distortion` | number | *unset* | `> 0` | `PDF114` | The largest allowed ratio of an image placement's higher effective DPI to its lower one; it must be greater than `1.0`, and unset means no limit. |
 | `forbidden_image_encodings` | array of string | `[]` | — | `PDF115` | Disallowed `pdfimages` encoding names (such as `"jbig2"`, `"jpx"`). |
 | `max_image_bpc` | integer | *unset* | `>= 1` | `PDF115` | Maximum allowed bits per component for raster images; unset means no limit. |
 | `max_image_bytes` | integer | *unset* | `>= 1` | `PDF115` | Maximum allowed compressed stream size in bytes for one raster image; unset means no limit. |
@@ -148,7 +149,7 @@ Which bibliography transformations to propose; all are off by default.
 | `cited_only` | boolean | `false` | — | `BIB203` | Whether to remove the entries that no citation reaches. |
 | `key_renames` | array of [string, string] pairs | `[]` | — | `BIB204` | Pairs of an old key and its new key. |
 | `merge_keys` | array of [string, string] pairs | `[]` | — | `BIB204` | Pairs of a donor key and the target key that replaces it. |
-| `field_edits` | array of [`FieldEdit`](#fieldedit) | `[]` | — | `BIB205` | Guarded field edits (`FieldEdit`). Expected and replacement are literal contents, including any TeX brace protection; `expected_absent = true` stands for an absent field, and `remove = true` removes the selected field. |
+| `field_edits` | array of [`FieldEdit`](#fieldedit) | `[]` | — | `BIB205` | Guarded edits of single bibliography fields. Expected and replacement are literal contents, including any TeX brace protection; `expected_absent = true` stands for an absent field, and `remove = true` removes the selected field. |
 | `order_entries` | boolean | `false` | — | `BIB206` | Whether to sort each document's entries by key. |
 | `strip_manager_fields` | boolean | `false` | — | `BIB202` | Whether to strip reference-manager bloat fields (`file`, `local-url`, `bdsk-file-*`, `mendeley-groups`, etc.) from copied `.bib` files. |
 
@@ -308,7 +309,7 @@ Every remote check is opt-in and bounded; nothing is retried automatically.
 | `languagetool_use_annotated_text` | boolean | `true` | — | `NET010` | Send LanguageTool's `data` annotated-text JSON so inline math and LaTeX commands do not trigger false grammar errors. |
 | `languagetool_server_url` | string | *unset* | — | `NET010` | Explicit opt-in LanguageTool `/v2/check` URL (either a custom `https://` server or loopback `http://127.0.0.1:<port>/v2/check` / `http://localhost:<port>/v2/check`); defaults to LanguageTool Plus. |
 | `languagetool_auto_detect_language` | boolean | `false` | — | `NET010` | Send `language=auto` to the LanguageTool HTTP API instead of `prose_checks.language`. |
-| `languagetool_preferred_variants` | array of string | `[]` | — | `NET010` | Optional BCP-47 variant preferences (for example `("en-US", "de-DE")`) sent as `preferredVariants` when `languagetool_auto_detect_language` is enabled. |
+| `languagetool_preferred_variants` | array of string | `[]` | — | `NET010` | Optional BCP-47 variant preferences (for example `["en-US", "de-DE"]`) sent as `preferredVariants` when `languagetool_auto_detect_language` is enabled. |
 | `online_providers` | array of string | `["crossref"]` | — | `NET009` | Metadata providers queried by `online_grounding` (`crossref`, `dblp`, `openalex`, `datacite`). |
 | `online_replication_urls` | array of string | `[]` | — | `NET007` | The configured links of the replication link check. |
 | `online_contact_email` | string | *unset* | — | — | The contact address for Crossref's polite pool; unset sends no address. |
@@ -373,7 +374,7 @@ Every opt-in measurement of the manuscript PDF; an unset option enables nothing.
 | `rendered_margin_exempt_bands_pt` | 2-element array of number | `[0.0, 0.0]` | — | `PDF225` | `[top_pt, bottom_pt]` header/footer band heights exempt from rendered margin bleed checks. |
 | `detect_invisible_text` | boolean | `false` | — | `PDF226` | Whether hidden, transparent, or micro-font text is flagged. |
 | `min_visible_font_size_pt` | number | `2.0` | `> 0` | `PDF226` | Minimum font size in points below which traced text is flagged as micro-font text when `detect_invisible_text` is enabled. |
-| `verapdf_profile` | string | *unset* | — | `PDF406` | ISO PDF/UA or PDF/A validation profile passed to optional veraPDF (such as `ua2`, `ua1`, `wt1r`, `2b`, or `4`); unset uses no built-in profile. |
+| `verapdf_profile` | string | *unset* | — | `PDF406` | ISO PDF/UA or PDF/A validation profile passed to optional veraPDF (such as `ua2`, `ua1`, `wt1r`, `2b`, or `4`); unset runs veraPDF only when `verapdf_profile_file` is set. |
 | `verapdf_profile_file` | string | *unset* | — | `PDF406` | Optional path to a custom veraPDF XML validation profile passed via `--profile` (mutually exclusive with `verapdf_profile`). |
 | `verapdf_max_failures_displayed` | integer | `10` | `1..1000` | `PDF406` | Maximum failed checks reported per rule by veraPDF (1 to 1000, default 10) to keep JSON output bounded. |
 | `verapdf_memory_mb` | integer | `512` | `256..8192` | `PDF406` | Memory budget in MiB allocated to sandboxed veraPDF JVM runs (256 to 8192, default 512). |
@@ -399,7 +400,7 @@ Configuration for multi-linter prose checks, readability and LanguageTool rules.
 | `reject_words` | array of string | `[]` | — | `STY402` | Terms explicitly flagged by tools that support reject lists (Vale, Hunspell). |
 | `use_project_configs` | boolean | `true` | — | `STY402` | Whether to adopt validated project-local `typos.toml`, `.vale.ini` and `proselint.json` files. |
 | `vale_styles_path` | string | *unset* | — | `STY402` | Optional local directory containing offline Vale style packs. |
-| `vale_styles` | array of string | `["Vale"]` | — | `STY402` | Vale styles to activate under `[*.txt]` (defaults to built-in `("Vale",)`). |
+| `vale_styles` | array of string | `["Vale"]` | — | `STY402` | Vale styles to activate under `[*.txt]`; the default, `["Vale"]`, is the style built into Vale. |
 | `vale_min_alert_level` | `"suggestion"` \| `"warning"` \| `"error"` | `"suggestion"` | — | `STY402` | Minimum Vale alert level to report. |
 | `vale_rule_levels` | array of [string, string] pairs | `[]` | — | `STY402` | Explicit `[rule_pattern, level]` overrides layered into Vale. |
 | `harper_ignore_rules` | array of string | `[]` | — | `STY402` | Harper rule names passed via `--ignore`. |

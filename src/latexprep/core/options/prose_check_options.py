@@ -127,8 +127,8 @@ class ProseCheckOptions:
         use_project_configs: Whether to adopt validated project-local ``typos.toml``,
             ``.vale.ini`` and ``proselint.json`` files.
         vale_styles_path: Optional local directory containing offline Vale style packs.
-        vale_styles: Vale styles to activate under ``[*.txt]`` (defaults to built-in
-            ``("Vale",)``).
+        vale_styles: Vale styles to activate under ``[*.txt]``; the default, ``["Vale"]``,
+            is the style built into Vale.
         vale_min_alert_level: Minimum Vale alert level to report.
         vale_rule_levels: Explicit ``[rule_pattern, level]`` overrides layered into Vale.
         harper_ignore_rules: Harper rule names passed via ``--ignore``.

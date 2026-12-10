@@ -68,7 +68,8 @@ class PdfInspectionOptions:
         min_pdf_version: Minimum PDF version (such as ``"1.4"``); unset means no minimum.
         max_pdf_version: Maximum PDF version (such as ``"1.7"``); unset means no maximum.
         max_image_aspect_distortion: The largest allowed ratio of an image placement's
-            higher effective DPI to its lower one (above ``1.0``); unset means no limit.
+            higher effective DPI to its lower one; it must be greater than ``1.0``, and
+            unset means no limit.
         forbidden_image_encodings: Disallowed ``pdfimages`` encoding names (such as
             ``"jbig2"``, ``"jpx"``).
         max_image_bpc: Maximum allowed bits per component for raster images; unset means

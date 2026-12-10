@@ -362,7 +362,7 @@ class OnlineOptions:
         languagetool_auto_detect_language: Send ``language=auto`` to the LanguageTool HTTP
             API instead of ``prose_checks.language``.
         languagetool_preferred_variants: Optional BCP-47 variant preferences (for example
-            ``("en-US", "de-DE")``) sent as ``preferredVariants`` when
+            ``["en-US", "de-DE"]``) sent as ``preferredVariants`` when
             ``languagetool_auto_detect_language`` is enabled.
         online_providers: Metadata providers queried by ``online_grounding`` (``crossref``,
             ``dblp``, ``openalex``, ``datacite``).

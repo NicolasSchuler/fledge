@@ -13,6 +13,13 @@ from typing import Any
 import click
 
 from latexprep.cli import cli
+from latexprep.core.options.submission_options import DELIVERABLE_KINDS, SubmissionOptions
+from latexprep.core.options.workflow_options import (
+    MAX_DOCUMENT_NAME_CHARACTERS,
+    MAX_DOCUMENTS,
+    DocumentOptions,
+    WorkflowOptions,
+)
 from latexprep.core.rules.rules import BY_CODE, OPERATIONAL_RULE_NAMES, RULES
 from latexprep.core.setting_choices import OPTIONAL_TOOLS
 from latexprep.core.settings import (
@@ -271,6 +278,22 @@ class DocumentationTests(unittest.TestCase):
         constants = re.findall(r"`[A-Z][A-Z0-9]*_[A-Z0-9_]+`", reference)
         self.assertEqual(constants, [], "Python constants in the settings reference")
         self.assertIsNone(re.search(r"\btuples?\b", reference), "tuple in the settings reference")
+        # A Python tuple such as ("Vale",) is a parse error when copied into fledge.toml.
+        tuple_literals = re.findall(r"`\([^`]*,[^`]*\)`", reference)
+        self.assertEqual(tuple_literals, [], "Python tuple literals in the settings reference")
+
+    def test_settings_docstrings_state_the_current_limits_and_deliverable_kinds(self) -> None:
+        # The settings reference shows numbers rather than constant names, so the
+        # Attributes docstrings repeat these values by hand and must follow the constants.
+        parse = _generator()._SETTINGS_GEN.parse_attribute_docs
+        documents_doc = parse(WorkflowOptions)["documents"]
+        self.assertRegex(documents_doc, rf"\b{MAX_DOCUMENTS}\b")
+        name_doc = parse(DocumentOptions)["name"]
+        self.assertRegex(name_doc, rf"\b{MAX_DOCUMENT_NAME_CHARACTERS}\b")
+        deliverables_doc = parse(SubmissionOptions)["required_deliverables"]
+        for kind in DELIVERABLE_KINDS:
+            with self.subTest(kind=kind):
+                self.assertIn(f"`{kind}`", deliverables_doc)
 
     def test_all_published_docs_use_existing_cli_commands_and_options(self) -> None:
         doc_paths = [

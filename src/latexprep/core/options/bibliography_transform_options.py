@@ -160,7 +160,7 @@ class BibliographyTransformOptions:
         cited_only: Whether to remove the entries that no citation reaches.
         key_renames: Pairs of an old key and its new key.
         merge_keys: Pairs of a donor key and the target key that replaces it.
-        field_edits: Guarded field edits (:class:`FieldEdit`). Expected and replacement
+        field_edits: Guarded edits of single bibliography fields. Expected and replacement
             are literal contents, including any TeX brace protection;
             ``expected_absent = true`` stands for an absent field, and ``remove = true``
             removes the selected field.

@@ -29,7 +29,8 @@ from .option_config import (
 )
 
 IdentityTermMatching = Literal["word", "substring"]
-# The Attributes docstring of SubmissionOptions lists these kinds for the settings reference.
+# The Attributes docstring of SubmissionOptions lists these kinds for the settings reference;
+# tests/architecture/test_docs.py checks that they match.
 DELIVERABLE_KINDS = ("file", "pdf", "zip", "text")
 # Bounds on configured values, so a settings file cannot make the scan unbounded.
 _MAX_LISTED_ENTRIES = 256  # entries in one list setting

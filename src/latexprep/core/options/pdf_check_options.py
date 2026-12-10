@@ -256,8 +256,8 @@ class PdfCheckOptions:
         min_visible_font_size_pt: Minimum font size in points below which traced text is
             flagged as micro-font text when ``detect_invisible_text`` is enabled.
         verapdf_profile: ISO PDF/UA or PDF/A validation profile passed to optional veraPDF
-            (such as ``ua2``, ``ua1``, ``wt1r``, ``2b``, or ``4``); unset uses no built-in
-            profile.
+            (such as ``ua2``, ``ua1``, ``wt1r``, ``2b``, or ``4``); unset runs veraPDF only
+            when ``verapdf_profile_file`` is set.
         verapdf_profile_file: Optional path to a custom veraPDF XML validation profile
             passed via ``--profile`` (mutually exclusive with ``verapdf_profile``).
         verapdf_max_failures_displayed: Maximum failed checks reported per rule by

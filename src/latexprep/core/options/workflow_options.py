@@ -26,7 +26,8 @@ from .option_config import (
 # Bounds on a workflow: baseline builds that confirm the source builds repeatably, and
 # the documents of one job.
 MAX_BASELINE_RUNS = 5
-# The Attributes docstrings below state these two numbers for the settings reference.
+# The Attributes docstrings below state these two numbers for the settings reference;
+# tests/architecture/test_docs.py checks that they match.
 MAX_DOCUMENTS = 32
 MAX_DOCUMENT_NAME_CHARACTERS = 64
 _DOCUMENT_NAME = re.compile(rf"[A-Za-z0-9][A-Za-z0-9_-]{{0,{MAX_DOCUMENT_NAME_CHARACTERS - 1}}}")
