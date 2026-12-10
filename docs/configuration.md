@@ -403,6 +403,7 @@ whichever applies, or both with different values.
   `[pdf_checks]`, applies the same requirement to each PDF figure you include
   (`PDF212`).
 
+(renamed-settings)=
 ## Renamed settings
 
 Three settings have clearer names. Their former names are still accepted, but
@@ -415,6 +416,7 @@ Reports record the current names.
 | `pdf_artwork` | `rendered_pdf_artwork`: artwork checks of the final PDF |
 | `figure_artwork` | `included_figure_artwork`: artwork checks of each included PDF figure |
 
+(package-contents)=
 ## Package contents
 
 `prepare` ships the inputs the build needs, using the build trace and the literal

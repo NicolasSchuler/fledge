@@ -9,6 +9,7 @@ Fledge is a Python 3.11+ command-line tool. Building a paper (`check` and
 | Linux | [pipx or uv](#install-with-pipx-or-uv), plus the [Linux packages](#linux) |
 | Windows | [WSL 2](#windows) with the Linux route |
 
+(macos-installer)=
 ## macOS installer
 
 The installer runs from a copy of Fledge's source. Clone a release tag (here
@@ -63,6 +64,7 @@ directory, and it leaves Homebrew, TeX, Poppler, shell files and your projects
 untouched. To upgrade, uninstall, then run the installer from the newer source,
 such as a clone of the newer tag.
 
+(install-with-pipx-or-uv)=
 ## Install with pipx or uv
 
 Fledge is not on PyPI yet; a release there, as `fledge-latex`, is planned. Until
@@ -115,6 +117,7 @@ Builds run in a sandbox: `sandbox-exec` on macOS, or Bubblewrap with working use
 namespaces on Linux. Windows has no build sandbox. See
 [limitations](limitations.md#platforms-and-tools) for what has been tested where.
 
+(linux)=
 ## Linux
 
 Fledge's Linux sandbox is tested in CI: a weekly job runs the live integration
@@ -146,6 +149,7 @@ unsandboxed. Allowing user namespaces is a security decision for your host: rela
 that setting, or add an AppArmor profile that permits `bwrap`. Fledge's own Linux
 test job sets it to `0` only on its disposable runner.
 
+(windows)=
 ## Windows
 
 Fledge does not run on native Windows: the command stops before it starts,
@@ -154,6 +158,7 @@ also has no build sandbox. Use WSL 2 with a Linux distribution such as Ubuntu
 and follow the [Linux](#linux) instructions inside it, for every command. That
 route has not been tested live.
 
+(tools)=
 ## Tools
 
 | Operation | Core tools |

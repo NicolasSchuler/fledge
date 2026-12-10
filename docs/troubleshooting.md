@@ -40,6 +40,7 @@ Pass `--main main.tex`, set `main = "main.tex"` in `fledge.toml`, or configure
 [independent packages](preparation-options.md#independent-manuscript-and-supplement-packages)
 for several documents.
 
+(tex328-a-source-file-that-is-not-utf-8)=
 ### `TEX328`: a source file that is not UTF-8
 
 A file in Latin-1 or another byte encoding, as older papers and papers with
@@ -138,6 +139,7 @@ no external tools and still works meanwhile. Without TeX it cannot ask the TeX
 installation for files that a bare name such as `example-image` may mean, so it
 reports each such name as an inconclusive `TEX005` warning instead of a missing file.
 
+(build-failed)=
 ## Build failed
 
 The first `BLD009` finding usually names the cause, and its next step says what to do when

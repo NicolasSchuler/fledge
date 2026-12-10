@@ -64,6 +64,15 @@ The repository's **Settings → Pages → Build and deployment → Source** must
 workflow**, select `main`, and run it. The same page shows build and deployment
 status; the deployed site is at <https://nicolasschuler.github.io/fledge/>.
 
+The site always shows `main`, but released versions print its addresses, saved reports
+keep them, and the README links them, so keep page file names and anchors once anything
+outside the docs uses them. `test_published_documentation_urls_resolve` in
+`tests/architecture/test_docs.py` finds the addresses in `src/`, the README and the other
+files its docstring lists. Each page must exist, and each anchor must be an explicit MyST
+label on the line above its heading, such as `(build-failed)=` in `troubleshooting.md`,
+because a label keeps its anchor when the heading is reworded. Before code or the README
+links a section, give the section a label.
+
 ## Run checks
 
 From a checkout, run the same gate as the `quality` CI job: install `uv`, then
