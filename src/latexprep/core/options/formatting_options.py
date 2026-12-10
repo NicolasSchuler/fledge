@@ -51,15 +51,16 @@ class FormattingOptions:
             ``collapse`` keeps one blank line of every unprotected run.
         wrap_length: The line length tex-fmt wraps at (``--wraplen``).
         tab_size: The indentation width tex-fmt uses (``--tabsize``).
-        wrap: Whether tex-fmt wraps long lines (``wrap`` in ``tex-fmt.toml``), or ``None``
-            to adopt the project ``tex-fmt.toml`` setting (defaulting to ``true``).
-        wrap_min: Minimum wrapped line length (``wrapmin`` in ``tex-fmt.toml``), or ``None``
-            to let tex-fmt derive it from ``wrap_length``.
-        use_tabs: Whether tex-fmt indents with tabs instead of spaces (``tabchar``), or
-            ``None`` to adopt the project ``tex-fmt.toml`` setting (defaulting to spaces).
-        format_tables: Whether tex-fmt aligns ``&`` columns in tabular environments, or
-            ``None`` to adopt the project ``tex-fmt.toml`` setting (defaulting to ``false``).
-        lists: Extra list environment names extended onto tex-fmt's built-in list envs.
+        wrap: Whether tex-fmt wraps long lines (``wrap`` in ``tex-fmt.toml``); unset
+            adopts the project ``tex-fmt.toml`` setting, which defaults to ``true``.
+        wrap_min: Minimum wrapped line length (``wrapmin`` in ``tex-fmt.toml``); unset
+            lets tex-fmt derive it from ``wrap_length``.
+        use_tabs: Whether tex-fmt indents with tabs instead of spaces (``tabchar``); unset
+            adopts the project ``tex-fmt.toml`` setting, which defaults to spaces.
+        format_tables: Whether tex-fmt aligns ``&`` columns in tabular environments; unset
+            adopts the project ``tex-fmt.toml`` setting, which defaults to ``false``.
+        lists: Extra list environment names added to tex-fmt's built-in list
+            environments.
         verbatims: Extra verbatim/literal environment names left untouched by tex-fmt.
         no_indent_envs: Extra environment names whose bodies are not indented.
         wrap_chars: Extra single-character wrap breakpoints (such as CJK punctuation).

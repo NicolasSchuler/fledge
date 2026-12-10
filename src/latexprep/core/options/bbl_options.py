@@ -48,7 +48,7 @@ class BblOptions:
         check_bbl_coverage: Whether to compare the shipped .bbl's keys with the citations.
         require_bbl: Whether a missing .bbl fails instead of being a scope note.
         biblatex_bbl_format_version: The biblatex .bbl format version the target service
-            expects, as on the second line of a biblatex .bbl; ``None`` skips the format
+            expects, as on the second line of a biblatex .bbl; unset skips the format
             check.
         venue_runs_bibliography_tools: Whether the receiving service runs BibTeX or Biber
             when no .bbl is uploaded. When it does not, preparation ships the .bbl its

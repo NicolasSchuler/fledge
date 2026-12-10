@@ -100,7 +100,7 @@ RULES = (
         ),
         tests=(_TESTS + "ReferenceTests.test_unused_labels",),
         fix=(
-            "Refer to the labelled object where the text discusses it, or remove the label "
+            "Refer to the labeled object where the text discusses it, or remove the label "
             "if nothing refers to it."
         ),
         suggestion=True,

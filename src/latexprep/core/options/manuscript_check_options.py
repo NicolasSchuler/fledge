@@ -216,16 +216,16 @@ class ManuscriptCheckOptions:
     Attributes:
         FIELD_BOUNDS: The bounds :func:`validate_scalars` applies to ``max_heading_depth``,
             which must be a heading depth.
-        allowed_packages: The direct packages the allowlist policy accepts, or ``None`` for
-            no allowlist; an allowlist also produces the package inventory.
+        allowed_packages: The direct packages the allowlist policy accepts; unset means
+            no allowlist. An allowlist also produces the package inventory.
         inventory_packages: Whether to report the direct package inventory.
         check_layout_manipulation: Whether to report layout override candidates.
         forbid_abstract_citations: Whether citation commands in the abstract fail.
         abstract_abbreviation_policy: ``forbid`` reports every uppercase abbreviation in
-            the abstract, ``define`` only those without a definition candidate; ``None``
+            the abstract, ``define`` only those without a definition candidate; unset
             switches the advisory off.
         abstract_abbreviation_exceptions: Abbreviations the abstract policy never reports.
-        max_heading_depth: The deepest heading level allowed, or ``None`` for no limit.
+        max_heading_depth: The deepest heading level allowed; unset means no limit.
         check_empty_sections: Whether to report section subtrees with no observable content.
         check_hardcoded_references: Whether to report hard-coded figure, table, section and
             equation numbers.
@@ -256,15 +256,16 @@ class ManuscriptCheckOptions:
         word_count_include_mode: Whether ``TeXcount`` counts included files separately
             (``"separate"``, ``-inc``) or merges them in place (``"merge"``, ``-merge``,
             allowing ``%TC:ignore`` around ``\input``).
-        word_count_weights: Optional 7-tuple of nonnegative integer weights for
-            ``TeXcount`` ``-sum=w1,w2,w3,w4,w5,w6,w7`` (text words, header words,
-            caption/other words, header count, float count, inline math, display math).
+        word_count_weights: Seven nonnegative integer weights for ``TeXcount``
+            ``-sum=w1,w2,w3,w4,w5,w6,w7`` (text words, header words, caption/other words,
+            header count, float count, inline math, display math); unset passes ``-sum``
+            with TeXcount's own weights.
         word_count_include_bibliography: Pass ``-incbib`` so ``TeXcount`` includes
             bibliography text.
-        word_count_macro_rules: Pairs of ``(macro, rule)`` synthesized into a Fledge-owned
-            ``texcount -opt=...`` file (for example ``("todo", "[ignore]")``).
-        word_count_env_rules: Pairs of ``(environment, state)`` synthesized into a
-            Fledge-owned ``texcount -opt=...`` file (for example ``("algorithm", "ignore")``).
+        word_count_macro_rules: Pairs of a macro and its rule, written into a Fledge-owned
+            ``texcount -opt=...`` file (for example ``["todo", "[ignore]"]``).
+        word_count_env_rules: Pairs of an environment and its state, written into a
+            Fledge-owned ``texcount -opt=...`` file (for example ``["algorithm", "ignore"]``).
         check_prose_typos: Whether to lint extracted body prose with ``prose_linter``
             (``STY402``, non-blocking suggestions; legacy alias for ``prose_checks.linters``).
         prose_linter: Optional prose linter tool (for example ``"typos"``, ``"vale"``,
@@ -278,8 +279,8 @@ class ManuscriptCheckOptions:
         chktex_enable_warnings: ChkTeX warning numbers to enable (``-w<N>``) after any
             validated ``.chktexrc``.
         chktex_check_preamble: Explicit override for ChkTeX preamble checking before
-            ``\\begin{document}``: ``true`` passes ``-H1``, ``false`` passes ``-H0``, and
-            ``None`` preserves ChkTeX's default (or project ``.chktexrc``).
+            ``\begin{document}``: ``true`` passes ``-H1``, ``false`` passes ``-H0``, and
+            unset preserves ChkTeX's default (or project ``.chktexrc``).
         chktex_ignore_inline_suppressions: Pass ``-L`` so ChkTeX ignores inline
             ``% chktex`` / ``% chktex-file`` suppression comments.
         chktex_quote_style: Optional ChkTeX ``QuoteStyle`` override (``"logical"`` or

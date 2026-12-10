@@ -80,7 +80,7 @@ def _require_field_alternatives(name: str, specs: object) -> None:
 
 @dataclass(frozen=True, slots=True)
 class BibliographyOptions:
-    """Which offline bibliography checks run and how strictly; all values are immutable.
+    """Which offline bibliography checks run and how strictly.
 
     Construction raises ``SettingsError`` when a value breaks its rule: a scalar of the
     wrong type or out of bounds, or a malformed or repeated entry type or field

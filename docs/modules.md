@@ -291,7 +291,7 @@ Eight horizontally isolated check slices (`bibliography`, `manuscript`, `pdf`, `
 | `checks.pdf._type3_glyphs` | Type 3 glyph programs: do declared glyphs paint images, vector shapes, or both? |
 | `checks.pdf.artwork` | Opt-in advisory artwork measurements of one PDF, composed from the artwork modules |
 | `checks.pdf.comparison` | Bounded rendered and extracted-text comparison of two PDFs, with optional previews |
-| `checks.pdf.geometry` | Page geometry, colour and render-size arithmetic shared by the PDF measurements |
+| `checks.pdf.geometry` | Page geometry, color and render-size arithmetic shared by the PDF measurements |
 | `checks.pdf.inventory` | Bounded single-PDF inspection and explicitly configured acceptance policies |
 | `checks.pdf.job_sessions` | The frozen PDFs, remembered measurements and page-render digests that one job shares |
 | `checks.pdf.measurements` | Optional, bounded PDF measurements with explicit evidence boundaries |
@@ -327,7 +327,7 @@ Eight horizontally isolated check slices (`bibliography`, `manuscript`, `pdf`, `
 | `checks.submission.bundle_checks` | Bounded, local submission-policy checks; never edit sources or execute TeX |
 | `checks.submission.content_scan` | The single pass over every supplied file that finds identity terms, secrets and notes |
 | `checks.submission.cross_doc_and_arxiv` | Cross-document `xr`/`xr-hyper` checks (`TEX021`) and arXiv `00README` validation/emission (`PKG009`) |
-| `checks.submission.figure_color_space` | The colour space of raster figures against the family a venue requires (`PDF313`) |
+| `checks.submission.figure_color_space` | The color space of raster figures against the family a venue requires (`PDF313`) |
 | `checks.submission.generated_file_checks` | Shipped generated index, glossary and nomenclature files, and lists a build never got |
 | `checks.submission.image_metadata` | Bounded scan of figure metadata for identity terms and home-folder paths |
 | `checks.submission.metadata_compare` | Compare extracted manuscript submission fields against a portal metadata JSON file |

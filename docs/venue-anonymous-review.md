@@ -3,7 +3,7 @@
 For anonymous review, the PDF (and, at some venues, the source) must not reveal
 who wrote the paper. Fledge cannot know who you are: its identity checks search
 only for the names, institutions and links you list, plus generic hints such as
-an acknowledgements section. The `anonymous-review` preset switches these checks
+an acknowledgments section. The `anonymous-review` preset switches these checks
 on. It is a starting point, not a venue policy, and passing it does not certify
 that the submission is anonymous. Read your venue's current instructions, and
 read the final PDF yourself.
@@ -43,7 +43,7 @@ sources, or `submission.zip` when the venue asks for sources.
 | Concern | Checks |
 | --- | --- |
 | Your terms in the sources and the PDF | `PRV001` searches the sources, including comments, URLs and file names, and `PRV002` the PDF text and metadata for `identity_terms`; whole words, ignoring case, by default (`identity_term_matching = "substring"` matches inside words) |
-| Phrases that identify | `PRV003` reports acknowledgements and self-citation phrasing such as "in our earlier work" next to a citation (advisory) |
+| Phrases that identify | `PRV003` reports acknowledgments and self-citation phrasing such as "in our earlier work" next to a citation (advisory) |
 | Figure metadata | `PRV103` searches the metadata of the figures the document includes for `image_identity_terms`; `PRV104` reports home-folder paths such as `/Users/<name>/` there without any setting |
 | Included PDF figures | `PRV105` reports identity terms and home-folder paths that included PDFs leave in the built PDF; the preset's `suppress_included_pdf_information` (`TEX204`) keeps their information dictionaries and file names out of the PDF that `prepare` builds |
 | Comments and files | Private notes in comments (`PRV005`) and dead regions (`PRV008`), credential-shaped text (`PRV004`) and unused files (`PKG106`), which matter when reviewers receive the source |

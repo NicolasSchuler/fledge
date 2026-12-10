@@ -1,4 +1,4 @@
-"""Page geometry, colour and render-size arithmetic shared by the PDF measurements.
+"""Page geometry, color and render-size arithmetic shared by the PDF measurements.
 
 Coordinates are PDF points (1/72 inch). Boxes are ``(left, top, right, bottom)``. The
 render limits here bound the rasters of configured measurements and of rendered

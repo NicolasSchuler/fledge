@@ -722,7 +722,7 @@ class PdfArtworkTests(unittest.IsolatedAsyncioTestCase):
         passed = await self.status(rgb, "passed", trace=mixed)
         self.assertEqual(passed.code, "PDF313")
         self.assertEqual(_detail_dict(passed, "color_spaces")["DeviceRGB"], 1)
-        self.assertEqual(passed.message, "All traced colour spaces are RGB or grayscale.")
+        self.assertEqual(passed.message, "All traced color spaces are RGB or grayscale.")
         failed = await self.status(cmyk, "failed", trace=mixed)
         self.assertEqual(failed.severity, "error")
         self.assertEqual(

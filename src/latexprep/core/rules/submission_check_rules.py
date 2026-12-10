@@ -81,7 +81,7 @@ RULES = (
         name="submission.identity_hints",
         title="Possible identifying language",
         description=(
-            "Optionally flag acknowledgement declarations and literal "
+            "Optionally flag acknowledgment declarations and literal "
             "self-identifying phrases in active source as advisory hints. Self-citation "
             "phrasing ('in our earlier work', 'we previously showed', 'our prior work') "
             "counts only next to a citation command in the same sentence. Class, package "

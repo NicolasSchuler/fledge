@@ -214,7 +214,7 @@ def check_tex_distribution(
         f"; expected TeX Live {expected}"
         if expected is not None
         else ". Services that compile your sources, such as arXiv, use their own TeX Live "
-        "release, so package behaviour can differ; set build_checks.expected_texlive_year "
+        "release, so package behavior can differ; set build_checks.expected_texlive_year "
         "to compare"
     )
     if banner is None:

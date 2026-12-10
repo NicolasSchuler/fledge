@@ -99,9 +99,10 @@ class FieldEdit:
     Attributes:
         key: The citation key of the entry to edit.
         field: The lowercase name of the field to edit.
-        expected: The current literal value the edit expects, or ``None`` when the field
-            must be absent.
-        replacement: The new literal value, or ``None`` to remove the field.
+        expected: The current literal value the edit expects; leave it unset and write
+            ``expected_absent = true`` when the field must be absent.
+        replacement: The new literal value; leave it unset and write ``remove = true``
+            to remove the field.
     """
 
     key: str
@@ -146,7 +147,7 @@ def _normalize_field_edit(row: object, label: str) -> FieldEdit:
 
 @dataclass(frozen=True, slots=True)
 class BibliographyTransformOptions:
-    """All transformations are opt-in; tuples make reviewed requests immutable.
+    """Which bibliography transformations to propose; all are off by default.
 
     Relationship fields must use key mappings instead of metadata edits. Construction
     raises ``SettingsError`` when a value breaks its rule, such as a relationship field
@@ -159,9 +160,10 @@ class BibliographyTransformOptions:
         cited_only: Whether to remove the entries that no citation reaches.
         key_renames: Pairs of an old key and its new key.
         merge_keys: Pairs of a donor key and the target key that replaces it.
-        field_edits: Guarded field edits (:class:`FieldEdit`). Expected and replacement
-            are literal contents, including any TeX brace protection. ``None`` means an
-            absent field; a ``None`` replacement removes the selected field.
+        field_edits: Guarded edits of single bibliography fields. Expected and replacement
+            are literal contents, including any TeX brace protection;
+            ``expected_absent = true`` stands for an absent field, and ``remove = true``
+            removes the selected field.
         order_entries: Whether to sort each document's entries by key.
         strip_manager_fields: Whether to strip reference-manager bloat fields (``file``,
             ``local-url``, ``bdsk-file-*``, ``mendeley-groups``, etc.) from copied ``.bib`` files.

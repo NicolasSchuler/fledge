@@ -1,16 +1,22 @@
 # Settings reference
 
-This reference documents every top-level setting, configuration table and nested record
-schema accepted by `fledge.toml` and `[tool.fledge]` in `pyproject.toml`. It is generated
-from the live Python `Settings` schema so defaults, bounds, types and rule links stay in sync
-with the CLI.
+This page lists every setting you can write in `fledge.toml` or in the `[tool.fledge]`
+table of `pyproject.toml`. Find a setting by name to see its type, its default, the values
+it accepts, the checks it affects and what it does.
 
-See [configuration](configuration.md) for file discovery, precedence, presets, check
-selection and examples, and the [check catalogue](checks.md) for every rule's scope and fix.
+The Default column shows Fledge's built-in default. A setting you leave out keeps that
+default, unless a preset you use sets it. In the Default column, *unset* means that the
+setting has no value until you give it one: the check it controls stays off, or Fledge
+works the value out itself, as the description says.
+
+To get something done, such as choosing a preset, selecting checks or setting a page
+limit, start with [configuration](configuration.md). The [check catalogue](checks.md)
+explains what each check looks for and how to fix its findings. The tables below are
+generated from Fledge's code, so they match this version of Fledge.
 
 % Begin generated settings: run scripts/generate_check_docs.py; do not edit by hand.
 
-Every setting accepted in `fledge.toml` or `[tool.fledge]` in `pyproject.toml`, generated directly from `Settings` (18 configuration tables, 2 flattened top-level policy groups, and 9 nested record schemas). Accepted legacy aliases: `figure_artwork` -> `included_figure_artwork`, `format` -> `apply_formatting`, `pdf_artwork` -> `rendered_pdf_artwork`.
+The top-level settings come first, then the 18 configuration tables in alphabetical order, then the 9 record schemas of nested tables. Former setting names that still work: `figure_artwork` (now `included_figure_artwork`), `format` (now `apply_formatting`), `pdf_artwork` (now `rendered_pdf_artwork`).
 
 ## Top-level settings
 
@@ -21,33 +27,33 @@ Top-level workflow, execution, sandbox and import limits.
 | Setting | Type | Default | Constraints | Checks | Description |
 | --- | --- | --- | --- | --- | --- |
 | `match_source_pdf_metadata` | array of string | `[]` | — | `PDF207` | The source-document fields (`title`, `author`) that a PDF property must match. |
-| `main` | string | *unset* | — | — | The main file, or `None`. |
+| `main` | string | *unset* | — | — | The main file; unset picks it when exactly one file declares a document class. |
 | `layout` | `"preserve"` \| `"flat"` | `"preserve"` | — | — | The package layout. |
 | `engine` | `"auto"` \| `"pdflatex"` \| `"xelatex"` \| `"lualatex"` | `"auto"` | — | — | The TeX engine, or `auto` to follow the main file's `% !TEX program` comment and otherwise build with pdfLaTeX. |
 | `bibliography_backend` | `"auto"` \| `"bibtex"` \| `"biber"` | `"auto"` | — | — | The bibliography tool, or `auto`. |
 | `apply_formatting` | boolean | `false` | — | `FMT002`, `FMT003`, `FMT004`, `FMT101` | Whether preparation applies the formatting (`--format`). |
 | `normalize_doi` | boolean | `false` | — | — | Whether preparation normalizes DOIs. |
 | `cleanup` | boolean | `true` | — | — | Whether preparation removes debris (`--no-cleanup` turns it off). |
-| `jobs` | integer | `min(4, CPUs)` | `1..64` | — | The shared CPU slots; by default the CPU count, at most `MAX_DEFAULT_JOBS` (see `default_jobs`). |
+| `jobs` | integer | *the number of CPUs, at most 4* | `1..64` | — | How many operations may run at once (`--jobs`); 1 runs them one after another. |
 | `build_jobs` | integer | `1` | `1..64` | — | How many builds may overlap. |
-| `render_jobs` | integer | `min(4, max(1, CPUs // 2))` | `1..64` | — | How many page-pair renderers may run at once; by default half the CPUs, from 1 to `MAX_DEFAULT_RENDER_JOBS` (see `default_render_jobs`). |
+| `render_jobs` | integer | *half the CPUs, between 1 and 4* | `1..64` | — | How many PDF pages may be rendered at once (`--render-jobs`). |
 | `memory_mb` | integer | `2048` | `>= 256` | — | The memory shared by all running tools, in MiB. |
 | `build_memory_mb` | integer | `1024` | `>= 128` | — | The memory of one build command, in MiB. |
 | `timeout_seconds` | integer | `120` | `>= 1` | — | The time limit of one tool command, in seconds. |
 | `job_timeout_seconds` | integer | `600` | `>= 1` | — | The deadline of the whole job, in seconds. |
 | `max_temporary_bytes` | integer | `2_147_483_648` | `>= 1` | — | The temporary data the whole job may hold, in bytes. |
-| `source_date_epoch` | integer | *unset* | `0..253_402_300_799` | — | A fixed source date for the builds, in seconds since the epoch, or `None`. |
+| `source_date_epoch` | integer | *unset* | `0..253_402_300_799` | — | A fixed source date for the builds, in seconds since the epoch; unset uses the time the job starts. |
 | `max_files` | integer | `10_000` | `>= 1` | — | How many files and folders together an import may hold. |
 | `max_bytes` | integer | `268_435_456` | `>= 1` | `PKG303` | The fallback of the two byte limits below. |
-| `max_import_bytes` | integer | *unset* | `>= 1` | `PKG303` | The combined size of an import, or `None` for `max_bytes`. |
-| `max_generated_file_bytes` | integer | *unset* | `>= 1` | — | The size of any one file a tool writes or opens, or `None` for `max_bytes`. |
+| `max_import_bytes` | integer | *unset* | `>= 1` | `PKG303` | The combined size of an import; unset follows `max_bytes`. |
+| `max_generated_file_bytes` | integer | *unset* | `>= 1` | — | The size of any one file a tool writes or opens; unset follows `max_bytes`. |
 | `max_depth` | integer | `32` | `>= 1` | — | How many folder levels an import may hold. |
-| `max_pages` | integer | *unset* | `>= 1` | `PDF001` | The page limit of the document, or `None`. |
+| `max_pages` | integer | *unset* | `>= 1` | `PDF001` | The page limit of the document; unset means no limit. |
 | `missing_optional_tools` | `"fail"` \| `"warn"` \| `"skip"` | `"fail"` | — | — | How to treat checks whose optional external tool (such as `qpdf`, `mutool`, `pdftohtml`, `verapdf` or `gs`) is not installed: `fail` (exit 4), `warn` (downgrade errors to warnings) or `skip` (record as an informational skipped note). |
 
 ### Formatting line layout
 
-Top-level keys of `FormattingOptions` (must be written at the top level, not inside `[formatting_options]`).
+These formatting settings are written at the top level, not inside `[formatting_options]`.
 
 | Setting | Type | Default | Constraints | Checks | Description |
 | --- | --- | --- | --- | --- | --- |
@@ -94,19 +100,19 @@ The acceptance policies of the PDF inspection; an unset option enables nothing.
 | `require_subset_fonts` | boolean | `false` | — | `PDF111` | Whether reported non-Type-3 fonts must be subsetted. |
 | `allowed_font_families` | array of string | `[]` | — | `PDF112` | Font base-name prefixes/families allowed in the PDF. |
 | `forbidden_font_families` | array of string | `[]` | — | `PDF112` | Font base-name prefixes/families forbidden in the PDF. |
-| `min_pdf_version` | string | *unset* | — | `PDF113` | Minimum PDF version (such as `"1.4"`), or `None`. |
-| `max_pdf_version` | string | *unset* | — | `PDF113` | Maximum PDF version (such as `"1.7"`), or `None`. |
-| `max_image_aspect_distortion` | number | *unset* | `> 0` | `PDF114` | Maximum allowed `max(x_dpi, y_dpi)/min(x_dpi, y_dpi)` ratio (strictly greater than `1.0`), or `None`. |
+| `min_pdf_version` | string | *unset* | — | `PDF113` | Minimum PDF version (such as `"1.4"`); unset means no minimum. |
+| `max_pdf_version` | string | *unset* | — | `PDF113` | Maximum PDF version (such as `"1.7"`); unset means no maximum. |
+| `max_image_aspect_distortion` | number | *unset* | `> 0` | `PDF114` | The largest allowed ratio of an image placement's higher effective DPI to its lower one; it must be greater than `1.0`, and unset means no limit. |
 | `forbidden_image_encodings` | array of string | `[]` | — | `PDF115` | Disallowed `pdfimages` encoding names (such as `"jbig2"`, `"jpx"`). |
-| `max_image_bpc` | integer | *unset* | `>= 1` | `PDF115` | Maximum allowed bits per component for raster images, or `None`. |
-| `max_image_bytes` | integer | *unset* | `>= 1` | `PDF115` | Maximum allowed compressed stream size in bytes for one raster image, or `None`. |
-| `max_image_dpi` | number | *unset* | `> 0` | `PDF115` | Maximum allowed effective DPI on either axis for a raster placement, or `None`. |
+| `max_image_bpc` | integer | *unset* | `>= 1` | `PDF115` | Maximum allowed bits per component for raster images; unset means no limit. |
+| `max_image_bytes` | integer | *unset* | `>= 1` | `PDF115` | Maximum allowed compressed stream size in bytes for one raster image; unset means no limit. |
+| `max_image_dpi` | number | *unset* | `> 0` | `PDF115` | Maximum allowed effective DPI on either axis for a raster placement; unset means no limit. |
 
 ## Configuration tables
 
 ### `[bibliography_checks]`
 
-Which offline bibliography checks run and how strictly; all values are immutable.
+Which offline bibliography checks run and how strictly.
 
 | Setting | Type | Default | Constraints | Checks | Description |
 | --- | --- | --- | --- | --- | --- |
@@ -134,7 +140,7 @@ Which offline bibliography checks run and how strictly; all values are immutable
 
 ### `[bibliography_transform]`
 
-All transformations are opt-in; tuples make reviewed requests immutable.
+Which bibliography transformations to propose; all are off by default.
 
 | Setting | Type | Default | Constraints | Checks | Description |
 | --- | --- | --- | --- | --- | --- |
@@ -143,7 +149,7 @@ All transformations are opt-in; tuples make reviewed requests immutable.
 | `cited_only` | boolean | `false` | — | `BIB203` | Whether to remove the entries that no citation reaches. |
 | `key_renames` | array of [string, string] pairs | `[]` | — | `BIB204` | Pairs of an old key and its new key. |
 | `merge_keys` | array of [string, string] pairs | `[]` | — | `BIB204` | Pairs of a donor key and the target key that replaces it. |
-| `field_edits` | array of [`FieldEdit`](#fieldedit) | `[]` | — | `BIB205` | Guarded field edits (`FieldEdit`). Expected and replacement are literal contents, including any TeX brace protection. `None` means an absent field; a `None` replacement removes the selected field. |
+| `field_edits` | array of [`FieldEdit`](#fieldedit) | `[]` | — | `BIB205` | Guarded edits of single bibliography fields. Expected and replacement are literal contents, including any TeX brace protection; `expected_absent = true` stands for an absent field, and `remove = true` removes the selected field. |
 | `order_entries` | boolean | `false` | — | `BIB206` | Whether to sort each document's entries by key. |
 | `strip_manager_fields` | boolean | `false` | — | `BIB202` | Whether to strip reference-manager bloat fields (`file`, `local-url`, `bdsk-file-*`, `mendeley-groups`, etc.) from copied `.bib` files. |
 
@@ -153,17 +159,17 @@ The opt-in checks over build evidence and their explicit policies.
 
 | Setting | Type | Default | Constraints | Checks | Description |
 | --- | --- | --- | --- | --- | --- |
-| `overfull_tolerance_pt` | number | *unset* | `>= 0` | `BLD101` | The largest overfull box allowed, in TeX points, or `None` to skip the tolerance check. |
+| `overfull_tolerance_pt` | number | *unset* | `>= 0` | `BLD101` | The largest overfull box allowed, in TeX points; unset skips the tolerance check. |
 | `inventory_loaded_packages` | boolean | `false` | — | — | Whether to report every class and package file the build recorder observed. |
 | `inventory_loaded_options` | boolean | `false` | — | `BLD301` | Whether the options of loaded packages are inventoried; a build that collected no option evidence then gets an unavailable finding. |
-| `allowed_loaded_packages` | array of string | *unset* | — | `BLD102` | The class and package filenames the build may load, or `None` for no allowlist. |
+| `allowed_loaded_packages` | array of string | *unset* | — | `BLD102` | The class and package filenames the build may load; unset means no allowlist. |
 | `forbidden_loaded_packages` | array of string | `[]` | — | `BLD102` | The class and package filenames the build must not load. |
 | `required_loaded_packages` | array of string | `[]` | — | `BLD102` | The class and package filenames the build must load. |
 | `minimum_package_dates` | array of [string, string] pairs | `[]` | — | `BLD103` | Pairs of a class or package filename and the earliest release date its header may declare. |
 | `check_local_package_shadows` | boolean | `false` | — | `BLD104` | Whether to look up a system counterpart of every loaded local class or package. |
-| `expected_texlive_year` | integer | *unset* | `1996..2100` | `BLD105` | The TeX Live release the build should use, or `None` to only record the distribution. |
+| `expected_texlive_year` | integer | *unset* | `1996..2100` | `BLD105` | The TeX Live release the build should use; unset only records the distribution. |
 | `max_build_passes` | integer | `5` | `1..10` | — | Maximum latexmk compilation passes (1 to 10, default 5). |
-| `bibtex_min_crossrefs` | integer | *unset* | `1..10_000` | — | Optional `-min-crossrefs` threshold passed to BibTeX (1 to 10000), or `None` for BibTeX's built-in default. |
+| `bibtex_min_crossrefs` | integer | *unset* | `1..10_000` | — | Optional `-min-crossrefs` threshold passed to BibTeX (1 to 10000); unset keeps BibTeX's built-in default. |
 
 ### `[checks]`
 
@@ -183,11 +189,11 @@ How tex-fmt is run and judged: exclusions, blank-line policy, and tex-fmt style 
 | --- | --- | --- | --- | --- | --- |
 | `exclude` | array of string | `[]` | — | `FMT102` | Glob patterns, relative to the project, of sources not to format. |
 | `blank_lines` | `"formatter"` \| `"preserve"` \| `"collapse"` | `"formatter"` | — | `FMT103` | The blank-line policy: `formatter` leaves blank lines to tex-fmt, `preserve` rejects a proposal that moves a paragraph separator, and `collapse` keeps one blank line of every unprotected run. |
-| `wrap` | boolean | *unset* | — | — | Whether tex-fmt wraps long lines (`wrap` in `tex-fmt.toml`), or `None` to adopt the project `tex-fmt.toml` setting (defaulting to `true`). |
-| `wrap_min` | integer | *unset* | `1..1000` | — | Minimum wrapped line length (`wrapmin` in `tex-fmt.toml`), or `None` to let tex-fmt derive it from `wrap_length`. |
-| `use_tabs` | boolean | *unset* | — | — | Whether tex-fmt indents with tabs instead of spaces (`tabchar`), or `None` to adopt the project `tex-fmt.toml` setting (defaulting to spaces). |
-| `format_tables` | boolean | *unset* | — | — | Whether tex-fmt aligns `&` columns in tabular environments, or `None` to adopt the project `tex-fmt.toml` setting (defaulting to `false`). |
-| `lists` | array of string | `[]` | — | — | Extra list environment names extended onto tex-fmt's built-in list envs. |
+| `wrap` | boolean | *unset* | — | — | Whether tex-fmt wraps long lines (`wrap` in `tex-fmt.toml`); unset adopts the project `tex-fmt.toml` setting, which defaults to `true`. |
+| `wrap_min` | integer | *unset* | `1..1000` | — | Minimum wrapped line length (`wrapmin` in `tex-fmt.toml`); unset lets tex-fmt derive it from `wrap_length`. |
+| `use_tabs` | boolean | *unset* | — | — | Whether tex-fmt indents with tabs instead of spaces (`tabchar`); unset adopts the project `tex-fmt.toml` setting, which defaults to spaces. |
+| `format_tables` | boolean | *unset* | — | — | Whether tex-fmt aligns `&` columns in tabular environments; unset adopts the project `tex-fmt.toml` setting, which defaults to `false`. |
+| `lists` | array of string | `[]` | — | — | Extra list environment names added to tex-fmt's built-in list environments. |
 | `verbatims` | array of string | `[]` | — | — | Extra verbatim/literal environment names left untouched by tex-fmt. |
 | `no_indent_envs` | array of string | `[]` | — | — | Extra environment names whose bodies are not indented. |
 | `wrap_chars` | array of string | `[]` | — | — | Extra single-character wrap breakpoints (such as CJK punctuation). |
@@ -210,7 +216,7 @@ Which artwork measurements run on a PDF, with the thresholds that judge them.
 | `check_clipping` | boolean | `false` | — | `PDF305` | Whether to look for images and filled shapes that cross a clip rectangle or the page. |
 | `classify_artwork` | boolean | `false` | — | `PDF306` | Whether to inventory the raster and vector operations. |
 | `artwork_category` | string | *unset* | — | `PDF307` | The declared category whose minimum DPI applies; it must be listed in `category_min_dpi`. |
-| `category_min_dpi` | array of [string, number] pairs | `[]` | — | `PDF307` | The minimum image DPI of each category, as (category, DPI) pairs. |
+| `category_min_dpi` | array of [string, number] pairs | `[]` | — | `PDF307` | The minimum image DPI of each category, as [category, DPI] pairs. |
 | `classify_type3_glyphs` | boolean | `false` | — | `PDF308` | Whether to classify how Type 3 glyph programs paint. |
 | `forbid_bitmap_type3_glyphs` | boolean | `false` | — | `PDF308` | Whether bitmap Type 3 glyphs violate the policy. |
 | `min_stroke_width_pt` | number | *unset* | `> 0` | `PDF309` | The thinnest stroke allowed after placement. |
@@ -218,7 +224,7 @@ Which artwork measurements run on a PDF, with the thresholds that judge them.
 | `min_raster_region_coverage` | number | *unset* | `>0` and `<=1` | `PDF310` | The raster coverage from which a region is a candidate; requires `raster_regions`. |
 | `grayscale_preview` | boolean | `false` | — | `PDF311` | Whether to keep grayscale page previews for review. |
 | `contrast_samples` | array of [`PdfContrastSample`](#pdfcontrastsample) | `[]` | — | `PDF312` | The foreground and background patches whose contrast is measured. |
-| `required_color_space` | `"rgb"` \| `"cmyk"` | *unset* | — | `PDF313` | The colour family painted operations must use, or `None`; grayscale satisfies either. |
+| `required_color_space` | `"rgb"` \| `"cmyk"` | *unset* | — | `PDF313` | The color family painted operations must use; unset requires none. Grayscale satisfies either family. |
 | `raster_dpi` | integer | `72` | `18..144` | `PDF302`, `PDF303`, `PDF311`, `PDF312` | The resolution of rendered pages. |
 | `background_gray` | integer | `255` | `0..255` | `PDF302`, `PDF303` | The paper gray level, 0 to 255. |
 | `ink_difference` | integer | `5` | `1..255` | `PDF302`, `PDF303` | The gray difference from the paper that counts as ink. |
@@ -230,13 +236,13 @@ Which opt-in manuscript policies run, and the values they compare against.
 
 | Setting | Type | Default | Constraints | Checks | Description |
 | --- | --- | --- | --- | --- | --- |
-| `allowed_packages` | array of string | *unset* | — | `MAN001` | The direct packages the allowlist policy accepts, or `None` for no allowlist; an allowlist also produces the package inventory. |
+| `allowed_packages` | array of string | *unset* | — | `MAN001` | The direct packages the allowlist policy accepts; unset means no allowlist. An allowlist also produces the package inventory. |
 | `inventory_packages` | boolean | `false` | — | — | Whether to report the direct package inventory. |
 | `check_layout_manipulation` | boolean | `false` | — | `MAN002` | Whether to report layout override candidates. |
 | `forbid_abstract_citations` | boolean | `false` | — | `MAN003` | Whether citation commands in the abstract fail. |
-| `abstract_abbreviation_policy` | `"forbid"` \| `"define"` | *unset* | — | `MAN004` | `forbid` reports every uppercase abbreviation in the abstract, `define` only those without a definition candidate; `None` switches the advisory off. |
+| `abstract_abbreviation_policy` | `"forbid"` \| `"define"` | *unset* | — | `MAN004` | `forbid` reports every uppercase abbreviation in the abstract, `define` only those without a definition candidate; unset switches the advisory off. |
 | `abstract_abbreviation_exceptions` | array of string | `[]` | — | `MAN004` | Abbreviations the abstract policy never reports. |
-| `max_heading_depth` | integer | *unset* | `-1..5` | `MAN005` | The deepest heading level allowed, or `None` for no limit. |
+| `max_heading_depth` | integer | *unset* | `-1..5` | `MAN005` | The deepest heading level allowed; unset means no limit. |
 | `check_empty_sections` | boolean | `false` | — | `MAN006` | Whether to report section subtrees with no observable content. |
 | `check_hardcoded_references` | boolean | `false` | — | `MAN007` | Whether to report hard-coded figure, table, section and equation numbers. |
 | `required_metadata` | array of string | `[]` | — | `MAN008` | The metadata fields that must have a literal value. |
@@ -258,10 +264,10 @@ Which opt-in manuscript policies run, and the values they compare against.
 | `manuscript_min_words` | integer | *unset* | `>= 1` | `MAN023` | Minimum total word count enforced via `TeXcount` (`MAN023`). |
 | `manuscript_max_words` | integer | *unset* | `>= 1` | `MAN023` | Maximum total word count enforced via `TeXcount` (`MAN023`). |
 | `word_count_include_mode` | `"separate"` \| `"merge"` | `"separate"` | — | `MAN023` | Whether `TeXcount` counts included files separately (`"separate"`, `-inc`) or merges them in place (`"merge"`, `-merge`, allowing `%TC:ignore` around `\input`). |
-| `word_count_weights` | array of integer | *unset* | — | `MAN023` | Optional 7-tuple of nonnegative integer weights for `TeXcount` `-sum=w1,w2,w3,w4,w5,w6,w7` (text words, header words, caption/other words, header count, float count, inline math, display math). |
+| `word_count_weights` | array of integer | *unset* | — | `MAN023` | Seven nonnegative integer weights for `TeXcount` `-sum=w1,w2,w3,w4,w5,w6,w7` (text words, header words, caption/other words, header count, float count, inline math, display math); unset passes `-sum` with TeXcount's own weights. |
 | `word_count_include_bibliography` | boolean | `false` | — | `MAN023` | Pass `-incbib` so `TeXcount` includes bibliography text. |
-| `word_count_macro_rules` | array of [string, string] pairs | `[]` | — | `MAN023` | Pairs of `(macro, rule)` synthesized into a Fledge-owned `texcount -opt=...` file (for example `("todo", "[ignore]")`). |
-| `word_count_env_rules` | array of [string, string] pairs | `[]` | — | `MAN023` | Pairs of `(environment, state)` synthesized into a Fledge-owned `texcount -opt=...` file (for example `("algorithm", "ignore")`). |
+| `word_count_macro_rules` | array of [string, string] pairs | `[]` | — | `MAN023` | Pairs of a macro and its rule, written into a Fledge-owned `texcount -opt=...` file (for example `["todo", "[ignore]"]`). |
+| `word_count_env_rules` | array of [string, string] pairs | `[]` | — | `MAN023` | Pairs of an environment and its state, written into a Fledge-owned `texcount -opt=...` file (for example `["algorithm", "ignore"]`). |
 | `check_prose_typos` | boolean | `false` | — | `STY402` | Whether to lint extracted body prose with `prose_linter` (`STY402`, non-blocking suggestions; legacy alias for `prose_checks.linters`). |
 | `prose_linter` | `"typos"` \| `"vale"` \| `"harper-cli"` \| `"hunspell"` \| `"proselint"` \| `"diction"` \| `"languagetool"` | `"typos"` | — | `STY402` | Optional prose linter tool (for example `"typos"`, `"vale"`, `"harper-cli"`, `"hunspell"`, `"proselint"`, `"diction"`, or `"languagetool"`). |
 | `max_figures` | integer | *unset* | `>= 0` | `MAN024` | Maximum allowed number of figure environments (`MAN024`). |
@@ -269,7 +275,7 @@ Which opt-in manuscript policies run, and the values they compare against.
 | `max_floats` | integer | *unset* | `>= 0` | `MAN024` | Maximum allowed combined number of figures and tables (`MAN024`). |
 | `chktex_disable_warnings` | array of integer | `[]` | — | `CHK001` | ChkTeX warning numbers to suppress (`-n<N>`) after any validated `.chktexrc`. |
 | `chktex_enable_warnings` | array of integer | `[]` | — | `CHK001` | ChkTeX warning numbers to enable (`-w<N>`) after any validated `.chktexrc`. |
-| `chktex_check_preamble` | boolean | *unset* | — | `CHK001` | Explicit override for ChkTeX preamble checking before `\\begin{document}`: `true` passes `-H1`, `false` passes `-H0`, and `None` preserves ChkTeX's default (or project `.chktexrc`). |
+| `chktex_check_preamble` | boolean | *unset* | — | `CHK001` | Explicit override for ChkTeX preamble checking before `\begin{document}`: `true` passes `-H1`, `false` passes `-H0`, and unset preserves ChkTeX's default (or project `.chktexrc`). |
 | `chktex_ignore_inline_suppressions` | boolean | `false` | — | `CHK001` | Pass `-L` so ChkTeX ignores inline `% chktex` / `% chktex-file` suppression comments. |
 | `chktex_quote_style` | `"logical"` \| `"traditional"` | *unset* | — | `CHK001` | Optional ChkTeX `QuoteStyle` override (`"logical"` or `"traditional"`). |
 
@@ -303,10 +309,10 @@ Every remote check is opt-in and bounded; nothing is retried automatically.
 | `languagetool_use_annotated_text` | boolean | `true` | — | `NET010` | Send LanguageTool's `data` annotated-text JSON so inline math and LaTeX commands do not trigger false grammar errors. |
 | `languagetool_server_url` | string | *unset* | — | `NET010` | Explicit opt-in LanguageTool `/v2/check` URL (either a custom `https://` server or loopback `http://127.0.0.1:<port>/v2/check` / `http://localhost:<port>/v2/check`); defaults to LanguageTool Plus. |
 | `languagetool_auto_detect_language` | boolean | `false` | — | `NET010` | Send `language=auto` to the LanguageTool HTTP API instead of `prose_checks.language`. |
-| `languagetool_preferred_variants` | array of string | `[]` | — | `NET010` | Optional BCP-47 variant preferences (for example `("en-US", "de-DE")`) sent as `preferredVariants` when `languagetool_auto_detect_language` is enabled. |
+| `languagetool_preferred_variants` | array of string | `[]` | — | `NET010` | Optional BCP-47 variant preferences (for example `["en-US", "de-DE"]`) sent as `preferredVariants` when `languagetool_auto_detect_language` is enabled. |
 | `online_providers` | array of string | `["crossref"]` | — | `NET009` | Metadata providers queried by `online_grounding` (`crossref`, `dblp`, `openalex`, `datacite`). |
 | `online_replication_urls` | array of string | `[]` | — | `NET007` | The configured links of the replication link check. |
-| `online_contact_email` | string | *unset* | — | — | The contact address for Crossref's polite pool, or `None`. |
+| `online_contact_email` | string | *unset* | — | — | The contact address for Crossref's polite pool; unset sends no address. |
 | `online_max_requests` | integer | `40` | `1..1000` | — | The request budget of the whole job. |
 | `online_timeout_seconds` | integer | `10` | `1..60` | — | The request timeout, in seconds. |
 | `online_max_redirects` | integer | `4` | `0..10` | — | The most redirects one request follows. |
@@ -331,7 +337,7 @@ Every opt-in measurement of the manuscript PDF; an unset option enables nothing.
 | `section_budgets` | array of [`PdfSectionBudget`](#pdfsectionbudget) | `[]` | — | `PDF201` | The page budgets of named page ranges. |
 | `min_text_size_pt` | number | *unset* | `> 0` | `PDF202` | The smallest reported text size allowed anywhere. |
 | `text_size_regions` | array of [`PdfRegion`](#pdfregion) | `[]` | — | `PDF202` | Regions with a minimum text size of their own. |
-| `printable_margins_pt` | 4-element array of number | *unset* | — | `PDF203` | The margins that text boxes are compared with, as (left, top, right, bottom) points. |
+| `printable_margins_pt` | 4-element array of number | *unset* | — | `PDF203` | The margins that text boxes are compared with, as [left, top, right, bottom] points. |
 | `printable_regions` | array of [`PdfRegion`](#pdfregion) | `[]` | — | `PDF203` | The regions that text boxes must lie inside. |
 | `overlap_min_area_ratio` | number | *unset* | `>0` and `<=1` | `PDF204` | The intersection area ratio from which two text boxes are an overlap candidate. |
 | `geometry_tolerance_pt` | number | `0.5` | `>= 0` | `PDF203`, `PDF204` | The slack allowed when a text box is compared with the edge of a region or margin. |
@@ -341,17 +347,17 @@ Every opt-in measurement of the manuscript PDF; an unset option enables nothing.
 | `background_gray` | integer | `255` | `0..255` | `PDF205`, `PDF225` | The paper gray value, 0 to 255. |
 | `ink_difference` | integer | `5` | `1..255` | `PDF205`, `PDF225` | The gray difference from the paper that counts as ink. |
 | `required_metadata` | array of string | `[]` | — | `PDF206` | The PDF metadata fields that must be present and nonempty. |
-| `expected_metadata` | array of [string, string] pairs | `[]` | — | `PDF207` | The expected value of each named metadata field, as (field, value) pairs. |
+| `expected_metadata` | array of [string, string] pairs | `[]` | — | `PDF207` | The expected value of each named metadata field, as [field, value] pairs. |
 | `require_tagged` | boolean | `false` | — | `PDF208` | Whether the PDF must be reported as tagged. |
 | `require_language` | boolean | `false` | — | `PDF209` | Whether the catalog must declare a language. |
-| `expected_language` | string | *unset* | — | `PDF209` | The language tag the catalog must declare, or `None`. |
+| `expected_language` | string | *unset* | — | `PDF209` | The language tag the catalog must declare; unset accepts any tag. |
 | `forbidden_annotation_types` | array of string | `[]` | — | `PDF210` | The annotation subtypes that must not occur, as PDF names without a leading slash. |
 | `forbidden_action_types` | array of string | `[]` | — | `PDF211` | The action types that must not occur, as PDF names without a leading slash. |
 | `min_stroke_width_pt` | number | *unset* | `> 0` | `PDF213` | The thinnest stroke allowed. |
-| `allowed_color_spaces` | array of string | `[]` | — | `PDF214` | The colour-space names that rendering may use. |
+| `allowed_color_spaces` | array of string | `[]` | — | `PDF214` | The color-space names that rendering may use. |
 | `min_text_contrast` | number | *unset* | `1..21` | `PDF215` | The lowest contrast ratio of text against `contrast_background_rgb`; requires it. |
-| `contrast_background_rgb` | 3-element array of number | *unset* | — | `PDF215` | The assumed uniform background, as (red, green, blue) components from 0 to 1. |
-| `min_grayscale_luminance_difference` | number | *unset* | `>0` and `<=1` | `PDF216` | The smallest luminance difference between distinct colours of a page. |
+| `contrast_background_rgb` | 3-element array of number | *unset* | — | `PDF215` | The assumed uniform background, as [red, green, blue] components from 0 to 1. |
+| `min_grayscale_luminance_difference` | number | *unset* | `>0` and `<=1` | `PDF216` | The smallest luminance difference between distinct colors of a page. |
 | `require_embedded_figure_fonts` | boolean | `false` | — | `PDF212` | Whether the fonts of included PDF figures must be embedded. |
 | `forbid_type3_figure_fonts` | boolean | `false` | — | `PDF212` | Whether included PDF figures must not use Type 3 fonts. |
 | `forbid_bookmarks` | boolean | `false` | — | `PDF217` | Whether PDF bookmarks/outlines (`/Outlines`) are forbidden. |
@@ -364,15 +370,15 @@ Every opt-in measurement of the manuscript PDF; an unset option enables nothing.
 | `check_pdf_structure_integrity` | boolean | `false` | — | `PDF223` | Whether `qpdf --check` structural validation runs. |
 | `require_display_doc_title` | boolean | `false` | — | `PDF224` | Whether `/ViewerPreferences /DisplayDocTitle true` is required. |
 | `require_xmp_info_sync` | boolean | `false` | — | `PDF224` | Whether XMP `dc:title`/`dc:creator` must match InfoDict. |
-| `rendered_printable_margins_pt` | 4-element array of number | *unset* | — | `PDF225` | Margins `(left, top, right, bottom)` checked against rendered page ink via `pdftoppm`. |
-| `rendered_margin_exempt_bands_pt` | 2-element array of number | `[0.0, 0.0]` | — | `PDF225` | `(top_pt, bottom_pt)` header/footer band heights exempt from rendered margin bleed checks. |
+| `rendered_printable_margins_pt` | 4-element array of number | *unset* | — | `PDF225` | Margins `[left, top, right, bottom]` checked against rendered page ink via `pdftoppm`. |
+| `rendered_margin_exempt_bands_pt` | 2-element array of number | `[0.0, 0.0]` | — | `PDF225` | `[top_pt, bottom_pt]` header/footer band heights exempt from rendered margin bleed checks. |
 | `detect_invisible_text` | boolean | `false` | — | `PDF226` | Whether hidden, transparent, or micro-font text is flagged. |
 | `min_visible_font_size_pt` | number | `2.0` | `> 0` | `PDF226` | Minimum font size in points below which traced text is flagged as micro-font text when `detect_invisible_text` is enabled. |
-| `verapdf_profile` | string | *unset* | — | `PDF406` | ISO PDF/UA or PDF/A validation profile passed to optional veraPDF (such as `ua2`, `ua1`, `wt1r`, `2b`, or `4`), or `None`. |
+| `verapdf_profile` | string | *unset* | — | `PDF406` | ISO PDF/UA or PDF/A validation profile passed to optional veraPDF (such as `ua2`, `ua1`, `wt1r`, `2b`, or `4`); unset runs veraPDF only when `verapdf_profile_file` is set. |
 | `verapdf_profile_file` | string | *unset* | — | `PDF406` | Optional path to a custom veraPDF XML validation profile passed via `--profile` (mutually exclusive with `verapdf_profile`). |
 | `verapdf_max_failures_displayed` | integer | `10` | `1..1000` | `PDF406` | Maximum failed checks reported per rule by veraPDF (1 to 1000, default 10) to keep JSON output bounded. |
 | `verapdf_memory_mb` | integer | `512` | `256..8192` | `PDF406` | Memory budget in MiB allocated to sandboxed veraPDF JVM runs (256 to 8192, default 512). |
-| `max_ink_coverage_pct` | number | *unset* | `1..400` | `PDF227` | Maximum per-page CMYK total area ink coverage percentage measured via optional Ghostscript (1 to 400), or `None`. |
+| `max_ink_coverage_pct` | number | *unset* | `1..400` | `PDF227` | Maximum per-page CMYK total area ink coverage percentage measured via optional Ghostscript (1 to 400); unset means no limit. |
 | `report_color_pages` | boolean | `false` | — | `PDF228` | Whether optional Ghostscript inventories pages using non-zero cyan, magenta, or yellow ink. |
 | `ink_coverage_dpi` | integer | `75` | `36..300` | `PDF227`, `PDF228` | Ghostscript rendering DPI for `ink_cov` (36 to 300, default 75). |
 | `ink_coverage_box` | `"crop"` \| `"media"` \| `"trim"` | `"crop"` | — | `PDF227`, `PDF228` | PDF page box measured by Ghostscript `ink_cov` (`"crop"`, `"media"`, or `"trim"`; default `"crop"`). |
@@ -394,16 +400,16 @@ Configuration for multi-linter prose checks, readability and LanguageTool rules.
 | `reject_words` | array of string | `[]` | — | `STY402` | Terms explicitly flagged by tools that support reject lists (Vale, Hunspell). |
 | `use_project_configs` | boolean | `true` | — | `STY402` | Whether to adopt validated project-local `typos.toml`, `.vale.ini` and `proselint.json` files. |
 | `vale_styles_path` | string | *unset* | — | `STY402` | Optional local directory containing offline Vale style packs. |
-| `vale_styles` | array of string | `["Vale"]` | — | `STY402` | Vale styles to activate under `[*.txt]` (defaults to built-in `("Vale",)`). |
+| `vale_styles` | array of string | `["Vale"]` | — | `STY402` | Vale styles to activate under `[*.txt]`; the default, `["Vale"]`, is the style built into Vale. |
 | `vale_min_alert_level` | `"suggestion"` \| `"warning"` \| `"error"` | `"suggestion"` | — | `STY402` | Minimum Vale alert level to report. |
-| `vale_rule_levels` | array of [string, string] pairs | `[]` | — | `STY402` | Explicit `(rule_pattern, level)` overrides layered into Vale. |
+| `vale_rule_levels` | array of [string, string] pairs | `[]` | — | `STY402` | Explicit `[rule_pattern, level]` overrides layered into Vale. |
 | `harper_ignore_rules` | array of string | `[]` | — | `STY402` | Harper rule names passed via `--ignore`. |
 | `harper_only_rules` | array of string | `[]` | — | `STY402` | Harper rule names passed via `--only`. |
 | `harper_enable_rules` | array of string | `[]` | — | `STY402` | Default-off Harper rule names enabled alongside standard rules. |
 | `hunspell_dictionaries` | array of string | `[]` | — | `STY402` | Explicit Hunspell dictionary names (defaults from `language`, for example `"en_US"`). |
 | `hunspell_dictionary_paths` | array of string | `[]` | — | `STY402` | Optional local directories holding `.dic`/`.aff` pairs staged into Hunspell's `DICPATH`. |
 | `hunspell_warn_rare_words` | boolean | `false` | — | `STY402` | Pass `-r` to Hunspell to warn on rare dictionary words. |
-| `typos_corrections` | array of [string, string] pairs | `[]` | — | `STY402` | Explicit `(wrong, right)` replacements layered into `typos.toml` `[default.extend-words]`. |
+| `typos_corrections` | array of [string, string] pairs | `[]` | — | `STY402` | Explicit `[wrong, right]` replacements layered into `typos.toml` `[default.extend-words]`. |
 | `proselint_disabled_checks` | array of string | `[]` | — | `STY402` | Proselint check paths to disable in the staged config. |
 | `proselint_enabled_checks` | array of string | `[]` | — | `STY402` | Proselint check paths to explicitly enable (child overrides parent disabled prefix). |
 | `proselint_max_errors` | integer | `200` | `1..10_000` | `STY402` | Positive maximum findings limit written to proselint config. |
@@ -445,7 +451,7 @@ Which artwork measurements run on a PDF, with the thresholds that judge them.
 | `check_clipping` | boolean | `false` | — | `PDF305` | Whether to look for images and filled shapes that cross a clip rectangle or the page. |
 | `classify_artwork` | boolean | `false` | — | `PDF306` | Whether to inventory the raster and vector operations. |
 | `artwork_category` | string | *unset* | — | `PDF307` | The declared category whose minimum DPI applies; it must be listed in `category_min_dpi`. |
-| `category_min_dpi` | array of [string, number] pairs | `[]` | — | `PDF307` | The minimum image DPI of each category, as (category, DPI) pairs. |
+| `category_min_dpi` | array of [string, number] pairs | `[]` | — | `PDF307` | The minimum image DPI of each category, as [category, DPI] pairs. |
 | `classify_type3_glyphs` | boolean | `false` | — | `PDF308` | Whether to classify how Type 3 glyph programs paint. |
 | `forbid_bitmap_type3_glyphs` | boolean | `false` | — | `PDF308` | Whether bitmap Type 3 glyphs violate the policy. |
 | `min_stroke_width_pt` | number | *unset* | `> 0` | `PDF309` | The thinnest stroke allowed after placement. |
@@ -453,7 +459,7 @@ Which artwork measurements run on a PDF, with the thresholds that judge them.
 | `min_raster_region_coverage` | number | *unset* | `>0` and `<=1` | `PDF310` | The raster coverage from which a region is a candidate; requires `raster_regions`. |
 | `grayscale_preview` | boolean | `false` | — | `PDF311` | Whether to keep grayscale page previews for review. |
 | `contrast_samples` | array of [`PdfContrastSample`](#pdfcontrastsample) | `[]` | — | `PDF312` | The foreground and background patches whose contrast is measured. |
-| `required_color_space` | `"rgb"` \| `"cmyk"` | *unset* | — | `PDF313` | The colour family painted operations must use, or `None`; grayscale satisfies either. |
+| `required_color_space` | `"rgb"` \| `"cmyk"` | *unset* | — | `PDF313` | The color family painted operations must use; unset requires none. Grayscale satisfies either family. |
 | `raster_dpi` | integer | `72` | `18..144` | `PDF302`, `PDF303`, `PDF311`, `PDF312` | The resolution of rendered pages. |
 | `background_gray` | integer | `255` | `0..255` | `PDF302`, `PDF303` | The paper gray level, 0 to 255. |
 | `ink_difference` | integer | `5` | `1..255` | `PDF302`, `PDF303` | The gray difference from the paper that counts as ink. |
@@ -476,9 +482,9 @@ Which source transformations to propose; all are off by default.
 | --- | --- | --- | --- | --- | --- |
 | `comment_policy` | `"retain"` \| `"private"` \| `"all"` | `"retain"` | — | `TEX201` | Which comment bodies to remove: none (`"retain"`), those with an edit marker or privacy keyword (`"private"`), or every one (`"all"`). |
 | `merge_inputs` | boolean | `false` | — | `TEX202` | Whether to merge literal `\input` lines into the main source. |
-| `inline_bibliography` | string | *unset* | — | `TEX203` | The project-relative `.bbl` file to inline for the `\bibliography` line, or `None` to inline nothing. |
+| `inline_bibliography` | string | *unset* | — | `TEX203` | The project-relative `.bbl` file to inline for the `\bibliography` line; unset inlines nothing. |
 | `filename_overrides` | array of [string, string] pairs | `[]` | — | `PKG201` | Pairs of project-relative paths, each a file and the name it takes in a flat layout. |
-| `suppress_included_pdf_information` | boolean | `false` | — | `TEX204` | Whether to add `SUPPRESS_INCLUDED_PDF_INFORMATION` at the start of the main source, so that the built PDF does not carry each included PDF's information dictionary and file name. |
+| `suppress_included_pdf_information` | boolean | `false` | — | `TEX204` | Whether to add a line at the start of the main source that sets `\pdfsuppressptexinfo` (pdfTeX) or `\pdfvariable suppressoptionalinfo` (LuaTeX), so that the built PDF does not carry each included PDF's information dictionary and file name. |
 | `strip_dead_regions` | boolean | `false` | — | `TEX201` | Whether to strip `\begin{comment}...\end{comment}`, `\iffalse...\fi` and trailing text after `\end{document}`/`\endinput` from prepared source copies. |
 | `dead_region_if_exceptions` | array of string | `[]` | — | `TEX201` | Conditional names (without leading backslash) excluded from dead-region stripping. |
 | `emit_arxiv_readme` | boolean | `false` | — | `PKG202` | Whether `prepare` writes a deterministic `00README.json` declaring the main file and resolved TeX compiler in the prepared submission copy. |
@@ -513,7 +519,7 @@ The PDF structure checks to run and the headings to expect. Also holds `author_r
 | `require_figure_alt` | boolean | `false` | — | `PDF404` | Whether every tagged Figure needs alternative text. |
 | `check_structure_references` | boolean | `false` | — | `PDF405` | Whether to check parent links and marked-content references. |
 | `author_command` | string | `"author"` | — | `MAN201` | The record-opening command, without the backslash. |
-| `required_author_fields` | array of string | `[]` | — | `MAN201` | The associated commands, without the backslash, that each record must contain; an empty tuple disables the check. |
+| `required_author_fields` | array of string | `[]` | — | `MAN201` | The associated commands, without the backslash, that each record must contain; an empty list disables the check. |
 
 ### `[submission_checks]`
 
@@ -527,17 +533,17 @@ Which submission-bundle checks run, and the values they compare against. Also ho
 | `scan_private_comments` | boolean | `false` | — | `PRV005` | Whether to scan TeX comments for private notes. |
 | `scan_dead_regions` | boolean | `false` | — | `PRV008` | Whether to scan dead TeX regions (`\begin{comment}`, `\iffalse...\fi`, and trailing text after `\end{document}`). |
 | `check_shell_escape` | boolean | `false` | — | `PRV006` | Whether to flag literal shell-execution constructs. |
-| `filename_max_length` | integer | *unset* | `>= 1` | `PKG101` | The longest file basename allowed, in characters, or `None` for no limit. |
-| `filename_allowed_characters` | string | *unset* | — | `PKG102` | The literal characters a file basename may use, or `None` for no character policy. |
+| `filename_max_length` | integer | *unset* | `>= 1` | `PKG101` | The longest file basename allowed, in characters; unset means no limit. |
+| `filename_allowed_characters` | string | *unset* | — | `PKG102` | The literal characters a file basename may use; unset means no character policy. |
 | `allowed_extensions` | array of string | `[]` | — | `PKG103` | The dot-prefixed final extensions the bundle may contain; empty for no extension policy. |
-| `required_deliverables` | array of [string, string] pairs | `[]` | — | `PKG104` | Pairs of a project-relative path and the kind of file expected there, one of `DELIVERABLE_KINDS`. |
-| `max_archive_bytes` | integer | *unset* | `>= 1` | `PKG105` | The largest compressed archive allowed, in bytes, or `None` for no limit. |
+| `required_deliverables` | array of [string, string] pairs | `[]` | — | `PKG104` | Pairs of a project-relative path and the kind of file expected there: `file`, `pdf`, `zip` or `text`. |
+| `max_archive_bytes` | integer | *unset* | `>= 1` | `PKG105` | The largest compressed archive allowed, in bytes; unset means no limit. |
 | `report_unused_assets` | boolean | `false` | — | `PKG106` | Whether to list assets outside the selected dependency graph. |
 | `template_references` | array of [string, string] pairs | `[]` | — | `PKG107` | Pairs of a project-relative path and the reference file to compare it with. |
 | `identity_term_matching` | `"word"` \| `"substring"` | `"word"` | — | `PRV001`, `PRV002`, `PRV008` | Whether identity terms match whole words or inside words. |
 | `check_bbl_coverage` | boolean | `false` | — | `BIB109` | Whether to compare the shipped .bbl's keys with the citations. |
 | `require_bbl` | boolean | `false` | — | `TEX009` | Whether a missing .bbl fails instead of being a scope note. |
-| `biblatex_bbl_format_version` | string | *unset* | — | `BIB110` | The biblatex .bbl format version the target service expects, as on the second line of a biblatex .bbl; `None` skips the format check. |
+| `biblatex_bbl_format_version` | string | *unset* | — | `BIB110` | The biblatex .bbl format version the target service expects, as on the second line of a biblatex .bbl; unset skips the format check. |
 | `venue_runs_bibliography_tools` | boolean | `true` | — | `TEX009` | Whether the receiving service runs BibTeX or Biber when no .bbl is uploaded. When it does not, preparation ships the .bbl its verified build generated and a missing .bbl fails as with `require_bbl`. |
 | `venue_runs_index_tools` | boolean | `true` | — | `TEX012` | Whether the receiving service runs makeindex and makeglossaries. When it does not, as at arXiv, a missing generated index or glossary file is a warning; preparation ships the ones its build generated either way. |
 | `venue_engines` | array of `"pdflatex"` \| `"xelatex"` \| `"lualatex"` | `[]` | — | `TEX013` | The engines the receiving service compiles with; empty when not known. A document built with another engine gets a warning. |
@@ -549,13 +555,13 @@ The `workflow` settings table: several documents, repeated baselines, tolerance.
 
 | Setting | Type | Default | Constraints | Checks | Description |
 | --- | --- | --- | --- | --- | --- |
-| `documents` | array of [`DocumentOptions`](#documentoptions) | `[]` | — | `PKG301` | The documents of the job, at most `MAX_DOCUMENTS`; their names must differ, ignoring case. Without documents the job prepares the single document selected by `main` or found in the project. |
-| `baseline_runs` | integer | `1` | `1..5` | `CMP101` | How many times to build the unmodified source to confirm the build is repeatable, from 1 to `MAX_BASELINE_RUNS`. |
+| `documents` | array of [`DocumentOptions`](#documentoptions) | `[]` | — | `PKG301` | The documents of the job, at most 32; their names must differ, ignoring case. Without documents the job prepares the single document selected by `main` or found in the project. |
+| `baseline_runs` | integer | `1` | `1..5` | `CMP101` | How many times to build the unmodified source to confirm the build is repeatable. |
 | `comparison` | [`ComparisonOptions`](#comparisonoptions) | default [`ComparisonOptions`](#comparisonoptions) | — | `CMP003` | How much a rendered page may differ from its reference. |
 
 ## Nested record schemas
 
-Structured table-array settings use the record schemas below.
+Settings that hold tables of their own, such as `[workflow.comparison]` or `[[workflow.documents]]`, use the record schemas below.
 
 ### ComparisonOptions
 
@@ -578,7 +584,7 @@ One document of a multi-document job: where it lives, how to build it, what to s
 
 | Field | Type | Default | Constraints | Description |
 | --- | --- | --- | --- | --- |
-| `name` | string | *required* | — | The label of the document's stages and files in reports: 1 to `MAX_DOCUMENT_NAME_CHARACTERS` letters, digits, underscores or hyphens, starting with a letter or digit. |
+| `name` | string | *required* | — | The label of the document's stages and files in reports: 1 to 64 letters, digits, underscores or hyphens, starting with a letter or digit. |
 | `main` | string | *required* | — | The document's root `.tex` file, relative to `source_directory`. |
 | `source_directory` | string | `"."` | — | The directory that holds the document's sources; it may be `.`. |
 | `include` | array of string | `[]` | — | Extra files or patterns to ship, without repeats, relative to `source_directory`. |
@@ -601,8 +607,8 @@ One guarded edit of a bibliography field.
 | --- | --- | --- | --- | --- |
 | `key` | string | *required* | — | The citation key of the entry to edit. |
 | `field` | string | *required* | — | The lowercase name of the field to edit. |
-| `expected` | string | *unset* | — | The current literal value the edit expects, or `None` when the field must be absent. |
-| `replacement` | string | *unset* | — | The new literal value, or `None` to remove the field. |
+| `expected` | string | *unset* | — | The current literal value the edit expects; leave it unset and write `expected_absent = true` when the field must be absent. |
+| `replacement` | string | *unset* | — | The new literal value; leave it unset and write `remove = true` to remove the field. |
 
 ```toml
 [[bibliography_transform.field_edits]]
@@ -659,7 +665,7 @@ User-selected foreground/background patches, with no inferred text semantics.
 | `foreground` | [`PdfRegion`](#pdfregion) | *required* | — | The foreground patch. |
 | `background` | [`PdfRegion`](#pdfregion) | *required* | — | The background patch, on the same page as `foreground`. |
 | `minimum_ratio` | number | *required* | `1..21` | The lowest acceptable contrast ratio. |
-| `max_channel_spread` | integer | `0` | `0..255` | How much a colour channel may vary within a patch; 0 requires homogeneous patches. |
+| `max_channel_spread` | integer | `0` | `0..255` | How much a color channel may vary within a patch; 0 requires homogeneous patches. |
 
 ```toml
 [[rendered_pdf_artwork.contrast_samples]]
@@ -681,7 +687,7 @@ A named rectangle in top-left PDF points on one page.
 | `top_pt` | number | *required* | `>= 0` | The top edge. |
 | `right_pt` | number | *required* | `>= 0` | The right edge, right of `left_pt`. |
 | `bottom_pt` | number | *required* | `>= 0` | The bottom edge, below `top_pt`. |
-| `min_text_size_pt` | number | *unset* | `> 0` | The smallest text size allowed in the region, or `None`; every text size region needs one. |
+| `min_text_size_pt` | number | *unset* | `> 0` | The smallest text size allowed in the region; every text size region needs one, and other regions ignore it. |
 
 ```toml
 [[pdf_checks.text_size_regions]]

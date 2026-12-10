@@ -64,7 +64,7 @@ class ArtworkRule(StrEnum):
         RASTER_REGION_CANDIDATES: Raster-dominated region candidates.
         GRAYSCALE_PREVIEW: Grayscale review preview.
         RENDERED_SAMPLE_CONTRAST: Rendered foreground/background sample contrast.
-        COLOR_SPACE: The required colour family of figures.
+        COLOR_SPACE: The required color family of figures.
     """
 
     PRINTER_MARKS = "pdf.printer_marks"
@@ -124,7 +124,7 @@ class PdfContrastSample:
         foreground: The foreground patch.
         background: The background patch, on the same page as ``foreground``.
         minimum_ratio: The lowest acceptable contrast ratio.
-        max_channel_spread: How much a colour channel may vary within a patch; 0 requires
+        max_channel_spread: How much a color channel may vary within a patch; 0 requires
             homogeneous patches.
     """
 
@@ -179,7 +179,7 @@ class PdfArtworkOptions:
         classify_artwork: Whether to inventory the raster and vector operations.
         artwork_category: The declared category whose minimum DPI applies; it must be
             listed in ``category_min_dpi``.
-        category_min_dpi: The minimum image DPI of each category, as (category, DPI)
+        category_min_dpi: The minimum image DPI of each category, as [category, DPI]
             pairs.
         classify_type3_glyphs: Whether to classify how Type 3 glyph programs paint.
         forbid_bitmap_type3_glyphs: Whether bitmap Type 3 glyphs violate the policy.
@@ -191,8 +191,8 @@ class PdfArtworkOptions:
         grayscale_preview: Whether to keep grayscale page previews for review.
         contrast_samples: The foreground and background patches whose contrast is
             measured.
-        required_color_space: The colour family painted operations must use, or ``None``;
-            grayscale satisfies either.
+        required_color_space: The color family painted operations must use; unset
+            requires none. Grayscale satisfies either family.
         raster_dpi: The resolution of rendered pages.
         background_gray: The paper gray level, 0 to 255.
         ink_difference: The gray difference from the paper that counts as ink.

@@ -13,7 +13,7 @@ CHKTEX_WARNING = Rule(
         "Suggestion: run the installed chktex, the LaTeX lint tool that ships with TeX "
         "Live, inside the sandbox on each TeX file that the selected main file uses, and "
         "report every warning at its file and line with chktex's number and message. "
-        "chktex honours a .chktexrc beside the main file and % chktex N and "
+        "chktex honors a .chktexrc beside the main file and % chktex N and "
         "% chktex-file N comments; a .chktexrc that could make chktex read other files, "
         "write files or stop before checking is refused. Not checked when chktex is not "
         "installed. A run lists a bounded number of warnings and counts the rest."
