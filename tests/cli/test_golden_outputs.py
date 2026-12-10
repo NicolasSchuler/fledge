@@ -1,7 +1,8 @@
-"""Golden outputs: the help of every command and the report of a controlled check run.
+"""Golden outputs: the help of every command, a controlled check run and the README image.
 
 The report is compared in every output format: JSON, terminal, compact, CI annotations and
-HTML. The expected texts live in ``tests/golden``. After an intended change of an output,
+HTML. The inspection of the demo paper that the README image shows is compared as plain
+text. The expected texts live in ``tests/golden``. After an intended change of an output,
 regenerate them with ``FLEDGE_UPDATE_GOLDEN=1 python -m pytest tests/cli/test_golden_outputs.py``
 and review the diff; see "Golden outputs" in ``docs/development.md``.
 """
@@ -9,8 +10,12 @@ and review the diff; see "Golden outputs" in ``docs/development.md``.
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import importlib.util
 import json
 import os
+import re
+import subprocess
 import unittest
 from dataclasses import replace
 from io import StringIO
@@ -43,6 +48,9 @@ from tests.support import (
 
 HELP_WIDTH = 100
 SCHEMA = REPO_ROOT / "docs" / "_static" / "report.schema.json"
+DOC_SAMPLES = REPO_ROOT / "scripts" / "generate_doc_samples.py"
+# The heading of a finding in the terminal summary starts with its code.
+FINDING_HEADING = re.compile(r"^([A-Z]{3}[0-9]{3})  ", re.MULTILINE)
 # Resource accounting depends on timing and the host, so only its keys are compared.
 MEASURED_SECTIONS = frozenset({"observed", "resources"})
 
@@ -105,6 +113,109 @@ class HelpGoldenTests(unittest.TestCase):
             for path in (GOLDEN_DIRECTORY / "help").glob("*.txt")
         }
         self.assertEqual(present - expected, set(), "Delete the golden files of removed commands.")
+
+
+def doc_samples():
+    """Load ``scripts/generate_doc_samples.py`` as a module; the script is not part of the package.
+
+    Returns:
+        The executed ``generate_doc_samples`` module.
+    """
+    spec = importlib.util.spec_from_file_location("generate_doc_samples", DOC_SAMPLES)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class ReadmeImageGoldenTests(unittest.TestCase):
+    """The inspection of the demo paper that the README image shows, without color.
+
+    ``scripts/generate_doc_samples.py`` draws the image from the colored output, and CI's
+    locked quality job checks it; this plain-text golden checks the same run in every unit
+    job, whatever the installed Rich version.
+    """
+
+    def test_the_inspection_of_the_demo_paper_matches_its_golden_file(self) -> None:
+        samples = doc_samples()
+        completed = samples.inspect_demo_paper(color=False)
+        self.assertEqual(completed.returncode, samples.BLOCKED_EXIT_CODE, completed.stderr)
+        assert_matches_golden(self, "hero-inspect.txt", completed.stdout)
+        # The demo paper has three planted problems, and the image shows each of them once.
+        self.assertEqual(FINDING_HEADING.findall(completed.stdout), ["TEX005", "BIB101", "TEX001"])
+
+    def test_the_inspection_gets_no_languagetool_account_and_a_fixed_terminal(self) -> None:
+        samples = doc_samples()
+        inherited = {
+            "HOME": "/home/someone",
+            "FLEDGE_LANGUAGETOOL_USERNAME": "someone@example.org",
+            "FLEDGE_LANGUAGETOOL_API_KEY": "account-key",
+            "LANGUAGETOOL_API_KEY": "account-key",
+            "NO_COLOR": "1",
+            "COLORTERM": "truecolor",
+            "TERM": "dumb",
+            "COLUMNS": "40",
+        }
+        colored = samples.inspection_environment(inherited, color=True)
+        plain = samples.inspection_environment(inherited, color=False)
+        for environment in (colored, plain):
+            self.assertNotIn("someone@example.org", environment.values())
+            self.assertNotIn("account-key", environment.values())
+            self.assertNotIn("COLORTERM", environment)
+            self.assertEqual(environment["HOME"], "/home/someone")
+            self.assertEqual(environment["COLUMNS"], "88")
+            self.assertEqual(environment["TERM"], "xterm-256color")
+        self.assertEqual((colored.get("FORCE_COLOR"), colored.get("NO_COLOR")), ("1", None))
+        self.assertEqual((plain.get("FORCE_COLOR"), plain.get("NO_COLOR")), (None, "1"))
+
+
+class ReadmeImageScriptTests(ProjectTestCase):
+    """``scripts/generate_doc_samples.py`` writes the image, and ``--check`` only compares.
+
+    The inspection is replaced by a fixed colored output, so these tests start no process.
+    """
+
+    OUTPUT = "\x1b[1;31mBlocked\x1b[0m: 2 problems to fix.\n"
+
+    def run_script(self, arguments: list[str], *, exit_code: int = 3) -> tuple[int, str]:
+        """Run the script's ``main`` with the image in the temporary root.
+
+        Args:
+            arguments: The command-line arguments.
+            exit_code: The exit code of the replaced inspection.
+
+        Returns:
+            The exit code of ``main`` and what it wrote to standard error.
+        """
+        samples = doc_samples()
+        completed = subprocess.CompletedProcess([], exit_code, self.OUTPUT, "a message")
+        errors = StringIO()
+        with (
+            patch.object(samples, "IMAGE", self.root / "hero.svg"),
+            patch.object(samples, "inspect_demo_paper", return_value=completed),
+            contextlib.redirect_stderr(errors),
+        ):
+            return samples.main(arguments), errors.getvalue()
+
+    def test_check_reports_a_stale_image_without_writing_and_a_regeneration_fixes_it(self) -> None:
+        image = self.write("hero.svg", "stale\n")
+        exit_code, errors = self.run_script(["--check"])
+        self.assertEqual(exit_code, 1)
+        self.assertIn("run scripts/generate_doc_samples.py", errors)
+        self.assertEqual(image.read_text(encoding="utf-8"), "stale\n")
+        self.assertEqual(self.run_script([]), (0, ""))
+        written = image.read_text(encoding="utf-8")
+        self.assertIn("<svg", written)
+        self.assertIn(">Blocked</text>", written)
+        self.assertEqual(self.run_script(["--check"]), (0, ""))
+        self.assertEqual(image.read_text(encoding="utf-8"), written)
+
+    def test_an_inspection_that_is_not_blocked_fails_and_writes_nothing(self) -> None:
+        exit_code, errors = self.run_script([], exit_code=0)
+        self.assertEqual(exit_code, 1)
+        self.assertIn("exited with 0, not 3", errors)
+        self.assertIn("a message", errors)
+        self.assertFalse((self.root / "hero.svg").exists())
 
 
 class GoldenHelperTests(ProjectTestCase):

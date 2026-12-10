@@ -56,6 +56,10 @@ jobs:
           path: ${{ runner.temp }}/docs-html
           if-no-files-found: error
           retention-days: 7
+      # The SVG follows the Rich version, which only this job pins; every unit job compares
+      # the same inspection as plain text with tests/golden/hero-inspect.txt.
+      - name: Check that the README image matches the demo paper
+        run: uv run --no-sync python scripts/generate_doc_samples.py --check
       # pyproject.toml sets branch and subprocess coverage and the fail_under gate.
       - name: Run unit tests with the coverage gate
         id: coverage

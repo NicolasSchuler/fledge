@@ -2,6 +2,7 @@
 include .gitignore CHANGELOG.md architecture.md requirements.md install.sh
 recursive-include docs *.md *.py
 recursive-include docs/_static *.png *.css *.json
+recursive-include docs/_static *.svg
 recursive-include examples *.toml *.tex *.bib
 recursive-include src/latexprep/presets *.toml
 recursive-include src/latexprep/vale_styles *.yml NOTICE
