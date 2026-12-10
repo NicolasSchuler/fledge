@@ -7,6 +7,11 @@ Usage: fledge doctor [OPTIONS] [INPUT]
   is never compiled or changed. A pass covers the built-in fixture, not project packages, custom
   classes, or venue compliance.
 
+Examples:
+  fledge doctor                    Test TeX and the PDF tools with the default settings.
+  fledge doctor paper              Test the engines that the settings of paper choose.
+  fledge doctor --engine lualatex  Test one engine instead of the configured ones.
+
 Options:
   --engine [pdflatex|xelatex|lualatex]
                                   TeX engine to test instead of the configured one (default pdflatex
@@ -18,8 +23,3 @@ Options:
   -q, --quiet                     Suppress progress messages on stderr; the final report is still
                                   printed.
   -h, --help                      Show this message and exit.
-
-Examples:
-  fledge doctor                    Test TeX and the PDF tools with the default settings.
-  fledge doctor paper              Test the engines that the settings of paper choose.
-  fledge doctor --engine lualatex  Test one engine instead of the configured ones.

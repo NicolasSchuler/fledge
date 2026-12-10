@@ -51,6 +51,8 @@ class RenderOptions:
         annotation_prefix: The project's directory relative to the repository root, which
             CI annotations put before each file path; empty when the paths of the findings
             are already relative to it.
+        next_step: What to do after a run that passed, such as the next command; the
+            terminal report ends with it as a ``Next:`` line, and only when the run passed.
     """
 
     show_passed: bool = False
@@ -58,6 +60,7 @@ class RenderOptions:
     show_files: bool = False
     settings_file: str | None = None
     annotation_prefix: str = ""
+    next_step: str | None = None
 
 
 DEFAULT_RENDER_OPTIONS = RenderOptions()

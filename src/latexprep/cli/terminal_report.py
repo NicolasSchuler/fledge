@@ -471,14 +471,14 @@ def _print_artifacts_and_hints(
 ) -> None:
     """Print published files, the opt-in checks left off, how to explain a check, the verdict.
 
-    The opt-in checks left off are named only after a run that passed.
+    The opt-in checks left off and the next step are printed only after a run that passed.
 
     Args:
         report: The redacted report.
         records: The execution records of the report.
         views: The finding views; a hint to explain a check follows when one of them has a
             code and did not pass.
-        options: The rendering options, which may name the settings file.
+        options: The rendering options, which may name the settings file and the next step.
         console: The console to print on.
     """
     if report.artifacts:
@@ -487,7 +487,7 @@ def _print_artifacts_and_hints(
             _detail(console, one_line(str(name)), one_line(str(path)))
     settings_file = options.settings_file or records.config_path
     if report.outcome.passed and (
-        summary := not_checked_summary(records.not_checked, settings_file)
+        summary := not_checked_summary(records.not_checked, settings_file, records.preset)
     ):
         console.print(Text(f"\n{sanitize_terminal_text(summary)}", style="dim"))
     coded = next(
@@ -498,6 +498,25 @@ def _print_artifacts_and_hints(
         console.print(Text(f"\nExplain a check: fledge rule {one_line(coded)}", style="dim"))
     style = OUTCOME_STYLES[report.outcome]
     console.print(Text(f"\n{one_line(verdict_line(report, views))}", style=style))
+    if report.outcome.passed and options.next_step:
+        print_next_step(options.next_step, console)
+
+
+def print_next_step(next_step: str, console: Console) -> None:
+    """Print what to do after a run that passed as the ``Next:`` line that ends its report.
+
+    The line is left for the terminal to wrap, so a command copied from a narrow window
+    stays one command.
+
+    Args:
+        next_step: The step, such as the next command; it is sanitized for the terminal and
+            kept on one line.
+        console: The console to print on.
+    """
+    line = Text()
+    line.append("Next: ", style="cyan")
+    line.append(one_line(next_step))
+    console.print(line, soft_wrap=True)
 
 
 def brief_status(report: RedactedReport) -> str | None:

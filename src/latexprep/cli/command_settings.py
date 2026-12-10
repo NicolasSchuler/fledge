@@ -136,6 +136,22 @@ class CommandOptions:
             name: value for name in _SETTING_OPTIONS if (value := getattr(self, name)) is not None
         }
 
+    def setting_options(self) -> list[str]:
+        """Write the settings given on the command line back as command-line words.
+
+        Returns:
+            The option and value of each setting in :meth:`setting_overrides`, in the
+            order of the fields; a switch is written in its on or off form alone.
+        """
+        words: list[str] = []
+        for name, value in self.setting_overrides().items():
+            flag = _setting_flag(name)
+            if isinstance(value, bool):
+                words.append(flag if value else f"--no-{flag.removeprefix('--')}")
+            else:
+                words += [flag, str(value)]
+        return words
+
     def output_choice(self) -> OutputFormat:
         """Choose the format of the final report.
 
@@ -153,6 +169,16 @@ class CommandOptions:
 _SETTING_OPTIONS = tuple(item.name for item in fields(CommandOptions) if item.name in SETTING_NAMES)
 # Settings whose command-line option is not the setting name in kebab case.
 _SETTING_FLAGS = {"apply_formatting": "--format"}
+
+
+def _setting_flag(name: str) -> str:
+    """Name the command-line option that sets the top-level setting ``name``.
+
+    Returns:
+        The option, such as ``--engine`` for ``engine``; for a switch, the form that turns
+        it on.
+    """
+    return _SETTING_FLAGS.get(name, f"--{name.replace('_', '-')}")
 
 
 def _preset_label(preset: str | tuple[str, ...] | None) -> str | None:
@@ -187,8 +213,7 @@ def settings_suggestion(
     sources = []
     for name in names:
         if name in overrides:
-            flag = _SETTING_FLAGS.get(name, f"--{name.replace('_', '-')}")
-            sources.append(f"{flag} on the command line")
+            sources.append(f"{_setting_flag(name)} on the command line")
         elif config_path is not None and preset_label is not None:
             sources.append(f"{name} in {config_path} or the {preset_label} preset")
         elif config_path is not None:

@@ -16,7 +16,7 @@ from ..core.settings import setting_key
 from .check_policy import opt_in_activation
 
 # Opt-in areas named individually when they are not configured; every other
-# unconfigured opt-in check is counted together. An area's checks are the rules that
+# unconfigured opt-in check is grouped together. An area's checks are the rules that
 # name it as their ``not_checked_area``, and their settings come from the check policy's
 # activation tables, so a renamed setting cannot go stale here.
 _AREA_LABELS = {
@@ -78,34 +78,51 @@ def not_checked_areas(configured_codes: Collection[str]) -> list[NotCheckedArea]
 
 
 def not_checked_summary(
-    areas: Sequence[NotCheckedArea], config_path: str | None = None
+    areas: Sequence[NotCheckedArea], config_path: str | None = None, preset: str | None = None
 ) -> str | None:
     """Write one line naming unconfigured opt-in areas and how to enable them.
+
+    The major areas are named, and the remaining opt-in checks are grouped without a
+    count, which read like a number of problems; a venue needs only some of them.
 
     Args:
         areas: The unconfigured areas, as :func:`not_checked_areas` lists them.
         config_path: The settings file this run loaded, if any (the report's
             ``execution.config_path``). The ``fledge init`` hint is only offered when no
             settings file was used.
+        preset: The presets the run applied, comma-separated as the report's
+            ``execution.preset`` records them, or ``None``. Without a settings file, the
+            hint starts from these presets instead of suggesting that the reader choose one.
 
     Returns:
         The line, or ``None`` when ``areas`` names nothing.
     """
-    labels = [area.label for area in areas if area.area != OTHER_OPT_IN_AREA]
-    others = next((area.codes for area in areas if area.area == OTHER_OPT_IN_AREA), ())
-    if others:
-        labels.append(f"{len(others)} other opt-in check{'s' if len(others) != 1 else ''}")
+    labels = [area.label for area in areas]
     if not labels:
         return None
-    where = (
-        f"Add them to {config_path}"
-        if config_path
-        else (
-            "Set them in fledge.toml (start with fledge init --preset camera-ready; "
-            "fledge init --list shows all presets)"
-        )
-    )
+    listed = labels[0] if len(labels) == 1 else f"{', '.join(labels[:-1])} and {labels[-1]}"
     return (
-        f"Not checked (needs your settings): {', '.join(labels)}. "
-        f"{where}; see {CONFIGURATION_GUIDE}"
+        f"Not checked (needs your settings): {listed}. "
+        f"Set the ones you need in {_settings_place(config_path, preset)}; "
+        f"see {CONFIGURATION_GUIDE}"
+    )
+
+
+def _settings_place(config_path: str | None, preset: str | None) -> str:
+    """Name the settings file to edit, or how to write one from the run's or a chosen preset."""
+    if config_path:
+        return config_path
+    names = [name for name in (preset or "").split(",") if name]
+    if not names:
+        return (
+            "fledge.toml (choose a preset with fledge init --list, then start from it with "
+            "fledge init --preset NAME)"
+        )
+    if len(names) == 1:
+        return (
+            f"fledge.toml (start from the {names[0]} preset with fledge init --preset {names[0]})"
+        )
+    return (
+        f"fledge.toml (start from one of the presets {', '.join(names)} with "
+        "fledge init --preset NAME)"
     )

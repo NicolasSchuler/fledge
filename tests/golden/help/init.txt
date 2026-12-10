@@ -8,14 +8,14 @@ Usage: fledge init [OPTIONS] [DIRECTORY]
   commented placeholders for you to fill in. They are starting points, not certifications of
   compliance. An existing fledge.toml is kept unless --force is given.
 
+Examples:
+  fledge init paper                 Write paper/fledge.toml, naming the main file it finds.
+  fledge init paper --preset arxiv  Start from the arxiv preset instead.
+  fledge init --list                Describe the presets.
+
 Options:
   --preset [academic-prose|anonymous-review|arxiv|camera-ready]
                                   Start from an example preset instead of the minimal starter file.
   --force                         Overwrite an existing fledge.toml.
   --list                          List the presets and exit.
   -h, --help                      Show this message and exit.
-
-Examples:
-  fledge init paper                 Write paper/fledge.toml, naming the main file it finds.
-  fledge init paper --preset arxiv  Start from the arxiv preset instead.
-  fledge init --list                Describe the presets.

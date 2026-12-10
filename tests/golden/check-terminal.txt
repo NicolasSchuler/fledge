@@ -17,8 +17,8 @@ BLD105  Local TeX distribution release  [INFO / inconclusive]
   Next: Resolve the missing or ambiguous evidence described above, then repeat this check.
 
 Not checked (needs your settings): anonymity, page limit, ZIP size limit, forbidden packages, strict
-font embedding, image resolution, 134 other opt-in checks. Set them in fledge.toml (start with
-fledge init --preset camera-ready; fledge init --list shows all presets); see
+font embedding, image resolution and other opt-in checks. Set the ones you need in fledge.toml
+(choose a preset with fledge init --list, then start from it with fledge init --preset NAME); see
 https://nicolasschuler.github.io/fledge/configuration.html
 
 Explain a check: fledge rule BIB102

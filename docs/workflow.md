@@ -77,7 +77,9 @@ paper/main.tex` means `fledge check paper --main main.tex`, and a note says so.
 as `--main paper/main.tex`, or an absolute one also works. Each command offers only
 the options that change what it does: `inspect` builds nothing, so it has no build
 or render limits, and only `prepare` lists the files of its package
-(`--show-files`). `fledge COMMAND --help` ends with examples.
+(`--show-files`). `fledge COMMAND --help` shows examples before the options, and
+`fledge --help` ends with the inspect, check and prepare workflow and a link to
+these pages.
 
 Without `workflow.documents`, Fledge builds one document. To verify a paper and
 its supplement separately, see

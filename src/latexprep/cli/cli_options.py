@@ -3,9 +3,9 @@
 Owns what each job command accepts and how its help reads: one decorator per option,
 the options of each command in the order its help lists them (the input and the main
 file first, expert settings last), the split into common and advanced options, and the
-examples at the end of the help. A command offers only the options that change what it
-does; ``inspect``, for example, builds nothing, so it has no build or render limits.
-What a command does with its options is in ``cli``.
+examples, which the help shows before the options. A command offers only the options
+that change what it does; ``inspect``, for example, builds nothing, so it has no build
+or render limits. What a command does with its options is in ``cli``.
 """
 
 from __future__ import annotations
@@ -61,8 +61,25 @@ ADVANCED_OPTIONS = frozenset(
 )
 
 
+def write_examples(
+    formatter: click.HelpFormatter, title: str, examples: tuple[tuple[str, str], ...]
+) -> None:
+    """Write example command lines, each with a short explanation, as a section of the help.
+
+    Args:
+        formatter: The help formatter that receives the section.
+        title: The heading of the section.
+        examples: The command lines and their explanations; with none, nothing is written.
+    """
+    if examples:
+        with formatter.section(title):
+            formatter.write_dl(list(examples), col_max=_EXAMPLE_COLUMN_WIDTH)
+
+
 class FledgeCommand(click.Command):
-    """A command whose help ends with examples, and may list expert options separately.
+    """A command whose help shows examples before its options, and may list expert options apart.
+
+    Readers turn to examples first, so they follow the description directly.
 
     Args:
         *args: The positional arguments of ``click.Command``.
@@ -105,17 +122,15 @@ class FledgeCommand(click.Command):
         with formatter.section("Advanced options"):
             formatter.write_dl(advanced)
 
-    def format_epilog(self, ctx: click.Context, formatter: click.HelpFormatter) -> None:
-        """Write the epilog, then the examples as a section of their own.
+    def format_help_text(self, ctx: click.Context, formatter: click.HelpFormatter) -> None:
+        """Write the description, then the examples as a section of their own.
 
         Args:
             ctx: The context of the command.
-            formatter: The help formatter that receives the section.
+            formatter: The help formatter that receives the text.
         """
-        super().format_epilog(ctx, formatter)
-        if self.examples:
-            with formatter.section("Examples"):
-                formatter.write_dl(list(self.examples), col_max=_EXAMPLE_COLUMN_WIDTH)
+        super().format_help_text(ctx, formatter)
+        write_examples(formatter, "Examples", self.examples)
 
 
 class JobCommandHelp(FledgeCommand):
@@ -505,4 +520,10 @@ PDF_CHECK_EXAMPLES = (
 RULES_EXAMPLES = (
     ("fledge rules TEX", "List the checks whose codes start with TEX."),
     ("fledge rule TEX001", "Explain one check."),
+)
+# The three commands a paper goes through, in order, which the top-level help lists last.
+WORKFLOW_EXAMPLES = (
+    ("fledge inspect paper", "Check the sources and bibliography; no TeX needed."),
+    ("fledge check paper", "Also build the PDF and check it."),
+    ("fledge prepare paper -o submission", "Write the ZIP and prove it rebuilds the same PDF."),
 )

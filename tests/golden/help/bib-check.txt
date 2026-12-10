@@ -2,6 +2,10 @@ Usage: fledge bib check [OPTIONS] INPUT
 
   Check syntax, citation use and configured fields; online evidence is opt-in.
 
+Examples:
+  fledge bib check paper           Check the bibliography offline.
+  fledge bib check paper --online  Allow the DOI and URL lookups you configured.
+
 Common options:
   -m, --main FILE                 Main .tex file of the document, relative to INPUT; needed when
                                   INPUT holds several documents.
@@ -48,7 +52,3 @@ Advanced options:
                                  waiting (default 600).  [x>=1]
   --timeout-seconds SECONDS      Longest one external tool, such as latexmk, may run, in seconds
                                  (default 120).  [x>=1]
-
-Examples:
-  fledge bib check paper           Check the bibliography offline.
-  fledge bib check paper --online  Allow the DOI and URL lookups you configured.

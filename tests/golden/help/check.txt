@@ -2,6 +2,11 @@ Usage: fledge check [OPTIONS] INPUT
 
   Run source checks, build the PDF in a separate restricted workspace and check the PDF.
 
+Examples:
+  fledge check paper                 Build the PDF and check the sources and the PDF.
+  fledge check paper --preset arxiv  Add the checks the arxiv preset switches on.
+  fledge check paper --max-pages 10  Also enforce a page limit.
+
 Common options:
   -m, --main FILE                 Main .tex file of the document, relative to INPUT; needed when
                                   INPUT holds several documents.
@@ -65,8 +70,3 @@ Advanced options:
   --missing-optional-tools [fail|warn|skip]
                                   How to treat checks whose optional tool (such as qpdf or mutool)
                                   is missing: fail (exit 4), warn, or skip (default fail).
-
-Examples:
-  fledge check paper                 Build the PDF and check the sources and the PDF.
-  fledge check paper --preset arxiv  Add the checks the arxiv preset switches on.
-  fledge check paper --max-pages 10  Also enforce a page limit.

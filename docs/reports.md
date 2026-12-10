@@ -38,11 +38,12 @@ Artifacts
   pdf: /private/tmp/submission/manuscript.pdf
   report: /private/tmp/submission/report.json
 
-Not checked (needs your settings): anonymity, page limit, ZIP size limit, forbidden packages, strict font embedding, image resolution, 134 other opt-in checks. Set them in fledge.toml (start with fledge init --preset anonymous-review|arxiv|camera-ready); see https://nicolasschuler.github.io/fledge/configuration.html
+Not checked (needs your settings): anonymity, page limit, ZIP size limit, forbidden packages, strict font embedding, image resolution and other opt-in checks. Set the ones you need in fledge.toml (choose a preset with fledge init --list, then start from it with fledge init --preset NAME); see https://nicolasschuler.github.io/fledge/configuration.html
 
 Explain a check: fledge rule TEX001
 
 Passed with 1 warning to review. The submission was written.
+Next: upload /private/tmp/submission/submission.zip to your venue
 ```
 
 The first line gives the outcome and scope, the second the counts, which count
@@ -55,7 +56,16 @@ and the preset, or says that the defaults applied. Each finding then shows its
 code and title, `[SEVERITY / status]`, where it is, what was observed and the
 next step. Passed results and scope notes are counted but listed only with
 `--show-passed`. The example above omits the terminal's decorative borders and
-file summary. The last line is the verdict.
+file summary.
+
+The verdict is the last line, except after a passing `inspect`, `check` or
+`prepare` run (not a dry run), where a `Next:` line follows it. `inspect`
+suggests `fledge check` and `check` suggests `fledge prepare`, with the same
+input and the options that decided the result: `--main`, `--config`,
+`--isolated`, `--preset`, settings given as options such as `--engine` or
+`--missing-optional-tools`, `--reference-pdf`, `--select`, `--ignore`, and
+`--online` or `--offline`. Report options and `--suggest` are not repeated.
+`prepare` suggests uploading the ZIP it wrote, named as in the Artifacts list.
 
 A blocked report starts with what to fix. One mistake often produces several
 findings: a missing figure stops the build, so the build fails, leaves no PDF,
@@ -92,10 +102,12 @@ results come before incomplete ones. Results without a code, such as
 When a failed step prevents later checks, one line per failed step names the
 checks that did not run. The **Not checked** line appears only after a run that
 passed. It lists opt-in areas that did not run because they need your settings,
-or because selection turned them off. Without a settings file it suggests
-starting from a [preset](configuration.md#start-from-a-preset); with one, it
-names that file as the place to add them. This line appears in terminal output
-only; JSON reports list the same areas in `execution.not_checked`.
+or because selection turned them off; set only the ones your venue or paper
+needs. Without a settings file it suggests starting from a
+[preset](configuration.md#start-from-a-preset): the one the run applied with
+`--preset`, or one you choose from `fledge init --list`. With a settings file,
+it names that file as the place to set them. This line appears in terminal
+output only; JSON reports list the same areas in `execution.not_checked`.
 
 A request that cannot run, such as a missing input, an invalid setting or an
 unusable output path, prints two lines on stderr and nothing on stdout:

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import shlex
 from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import replace
@@ -23,6 +24,7 @@ import click
 
 from .. import __version__
 from ..core.check_selection import resolve_selectors, selected_codes
+from ..core.documentation_links import DOCUMENTATION_URL
 from ..core.errors import PreparationError, RequestError
 from ..core.execution_records import read_execution_records
 from ..core.findings import cancelled_finding
@@ -43,6 +45,7 @@ from .cli_options import (
     PDF_CHECK_EXAMPLES,
     PREPARE_EXAMPLES,
     RULES_EXAMPLES,
+    WORKFLOW_EXAMPLES,
     JobCommandHelp,
     bibliography_check_options,
     check_options,
@@ -50,6 +53,7 @@ from .cli_options import (
     inspect_options,
     pdf_check_options,
     prepare_options,
+    write_examples,
 )
 from .command_options import (
     debug_option,
@@ -63,7 +67,7 @@ from .command_settings import CommandOptions, load_command_settings
 from .doctor_command import doctor_command
 from .exit_codes import INTERNAL_ERROR_EXIT_CODE, USAGE_EXIT_CODE, exit_code_for
 from .finding_view import CANCELLED_AFTER_PUBLICATION, RenderOptions
-from .init_command import init_command
+from .init_command import init_command, submission_folder
 from .lsp_command import lsp_command
 from .report_files import (
     ReportFiles,
@@ -159,14 +163,35 @@ def _internal_failure(error: Exception, during: str = "") -> _InternalFailure:
 class _FledgeGroup(click.Group):
     """Parsing the group's options and invoking a command both report usage errors.
 
+    Args:
+        *args: The positional arguments of ``click.Group``.
+        workflow: The commands a paper goes through, each with a short explanation; the
+            help lists them after the commands.
+        **kwargs: The keyword arguments of ``click.Group``.
+
     Attributes:
         command_class: The class of the commands of the group, which splits their help
-            into common and advanced options and ends it with examples.
+            into common and advanced options and shows examples before them.
         group_class: ``type``, so that subgroups use this class too.
+        workflow: The commands a paper goes through, each with a short explanation.
     """
 
     command_class = JobCommandHelp
     group_class = type
+
+    def __init__(self, *args: Any, workflow: tuple[tuple[str, str], ...] = (), **kwargs: Any):
+        super().__init__(*args, **kwargs)
+        self.workflow = workflow
+
+    def format_epilog(self, ctx: click.Context, formatter: click.HelpFormatter) -> None:
+        """Write the workflow of a paper, then the epilog, such as the documentation link.
+
+        Args:
+            ctx: The context of the group.
+            formatter: The help formatter that receives the text.
+        """
+        write_examples(formatter, "Typical workflow", self.workflow)
+        super().format_epilog(ctx, formatter)
 
     def list_commands(self, ctx: click.Context) -> list[str]:
         """List the commands in ``COMMAND_ORDER``, then any others by name.
@@ -222,12 +247,16 @@ class _FledgeGroup(click.Group):
 
 
 @click.group(
-    name="fledge", cls=_FledgeGroup, context_settings={"help_option_names": ["-h", "--help"]}
+    name="fledge",
+    cls=_FledgeGroup,
+    context_settings={"help_option_names": ["-h", "--help"]},
+    workflow=WORKFLOW_EXAMPLES,
+    epilog=f"Documentation: {DOCUMENTATION_URL}",
 )
 @click.version_option(__version__, prog_name="fledge")
 @debug_option
 def cli() -> None:
-    """Fledge checks and prepares a separate LaTeX submission copy.
+    """Turn your LaTeX project into a submission ZIP that is proven to rebuild the same PDF.
 
     INPUT is a source folder or ZIP. Originals are never edited. Each check has a
     stable code such as TEX001; 'fledge rules' lists the checks and 'fledge rule
@@ -469,6 +498,85 @@ def _shown_settings_file(report: Report) -> str | None:
     return working_directory_path(config_path) if config_path is not None else None
 
 
+# The command that follows a passing run in a paper's workflow: inspect, check, prepare.
+# Each accepts every option of the one before it that _decisive_options repeats.
+_FOLLOWING_COMMANDS = {JobCommand.INSPECT: "check", JobCommand.CHECK: "prepare"}
+
+
+def _decisive_options(options: CommandOptions) -> list[str]:
+    """Repeat the options that decided whether a run passed, as command-line words.
+
+    These are the document, the settings file, the presets, every setting given as an
+    option (such as ``--engine`` or ``--missing-optional-tools``), the reference PDF, the
+    check selection and the network choice. Report and output options are left out, and
+    so is ``--suggest``, which never changes the verdict.
+
+    Args:
+        options: The checked options of the command.
+
+    Returns:
+        The words, not yet quoted for the shell.
+    """
+    words = []
+    if options.main is not None:
+        words += ["--main", options.main]
+    if options.config is not None:
+        words += ["--config", str(options.config)]
+    if options.isolated:
+        words.append("--isolated")
+    presets = (options.preset,) if isinstance(options.preset, str) else options.preset or ()
+    for preset in presets:
+        words += ["--preset", preset]
+    # --main already leads the words, so it is left out of the other settings.
+    words += replace(options, main=None).setting_options()
+    if options.reference_pdf is not None:
+        words += ["--reference-pdf", str(options.reference_pdf)]
+    for selector in options.select_checks:
+        words += ["--select", selector]
+    for selector in options.ignore_checks:
+        words += ["--ignore", selector]
+    if options.online is not None:
+        words.append("--online" if options.online else "--offline")
+    return words
+
+
+def _next_step(options: CommandOptions, report: RedactedReport) -> str | None:
+    """Suggest what to do after a run that passed: the next command, or the upload.
+
+    ``inspect`` leads to ``check`` and ``check`` to ``prepare``, with the same INPUT and
+    the options that decided the run (see :func:`_decisive_options`); ``prepare`` leads
+    to uploading the ZIP it wrote, named as the Artifacts list of the report names it.
+
+    Args:
+        options: The checked options of the command.
+        report: The finished report; its artifacts name the ZIP that ``prepare`` wrote.
+
+    Returns:
+        The step with shell-quoted paths, or ``None`` when the run did not pass or no step
+        follows its command.
+    """
+    if not report.outcome.passed:
+        return None
+    if options.command is JobCommand.PREPARE:
+        archives = [
+            shlex.quote(path)
+            for name, path in report.artifacts.items()
+            if name == "archive" or name.endswith(".archive")
+        ]
+        if not archives:
+            return None
+        *others, last = archives
+        listed = f"{', '.join(others)} and {last}" if others else last
+        return f"upload {listed} to your venue"
+    following = _FOLLOWING_COMMANDS.get(options.command)
+    if following is None:
+        return None
+    words = ["fledge", following, str(options.source), *_decisive_options(options)]
+    if following == "prepare":
+        words += ["--output", submission_folder(options.source)]
+    return shlex.join(words)
+
+
 def _deliver_report(
     report: Report,
     files: ReportFiles,
@@ -512,6 +620,7 @@ def _deliver_report(
                 show_files=options.show_files,
                 settings_file=settings_file,
                 annotation_prefix=annotation_prefix(options.source),
+                next_step=_next_step(options, public),
             ),
             preview_images=preview_images,
             document=rendered.for_format(output_format),
