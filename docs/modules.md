@@ -397,13 +397,14 @@ The `fledge` CLI entry points, exit codes, option helpers, terminal/compact/HTML
 | `cli._prose_report` | Compact prose section, repeated unknown-word digest and readability line across report formats |
 | `cli._regions` | SVG diagrams of the page regions a PDF finding reports, for the HTML report |
 | `cli._text` | Escaping of report values for the HTML renderers |
-| `cli.app` | The `fledge` command line: commands, options, settings layering and exit codes |
+| `cli.app` | The `fledge` command line: commands, options and exit codes |
 | `cli.bib_edits_export` | Export reviewable `[[bibliography_transform.field_edits]]` TOML drafts from online findings |
 | `cli.ci_annotations` | GitHub Actions workflow annotations for a report, one escaped command per line |
 | `cli.cli_completion` | Shell completion of check codes and main files for the `fledge` command line |
 | `cli.cli_inputs` | Common command-line mistakes, turned into what was meant or into a clear usage error |
 | `cli.cli_options` | The options, help layout and examples of the `fledge` commands |
 | `cli.command_options` | Click option helpers and failure handling shared by the command adapters |
+| `cli.command_settings` | The options of a job command and how they are layered into `Settings` |
 | `cli.compact_report` | The compact report: short plain records for scripts and coding agents |
 | `cli.diagnostic_bundle` | Explicitly unverified diagnostic ZIP exports of sanitized reports and diffs |
 | `cli.diagnostic_logging` | Opt-in diagnostic log lines on stderr, for people reporting or investigating a problem |

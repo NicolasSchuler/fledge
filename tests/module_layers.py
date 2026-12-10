@@ -375,6 +375,7 @@ MODULES_BY_LAYER: dict[str, tuple[str, ...]] = {
         "cli.cli_inputs",
         "cli.cli_options",
         "cli.command_options",
+        "cli.command_settings",
         "cli.compact_report",
         "cli.diagnostic_bundle",
         "cli.diagnostic_logging",

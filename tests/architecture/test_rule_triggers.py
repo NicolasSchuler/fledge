@@ -14,7 +14,7 @@ from collections.abc import Iterable
 from dataclasses import is_dataclass, replace
 
 from latexprep.checks.pdf.structure_checks import _object_rules
-from latexprep.cli.app import _suggest_selectors
+from latexprep.cli.command_settings import suggest_selectors
 from latexprep.cli.rule_catalogue_view import rule_payload
 from latexprep.core.options.pdf_artwork_options import DRAWING_TRACE_RULES, ArtworkRule
 from latexprep.core.options.pdf_check_options import (
@@ -356,7 +356,7 @@ class RuleTriggerSerializationAndSyncTests(unittest.TestCase):
                         and command_runs_rule(command, rule.code)
                     )
                 )
-                actual = _suggest_selectors(command)
+                actual = suggest_selectors(command)
                 self.assertEqual(actual, expected)
                 self.assertTrue(all(BY_CODE[code].suggestion for code in actual))
 

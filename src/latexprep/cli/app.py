@@ -1,11 +1,11 @@
-"""The ``fledge`` command line: commands, options, settings layering and exit codes.
+"""The ``fledge`` command line: commands, options and exit codes.
 
-Owns the Click command tree and what a command does around a job: choosing the settings
-file, layering the preset, file and command-line options into ``Settings``, running the
-job, and turning every failure into a report and an exit code. The options and help of
-the commands are in ``cli_options``, the readings of common command-line mistakes in
-``cli_inputs``, saving report files in ``report_files``, printing the final report in
-``report_formats``, and the commands that are not jobs (``init``, ``doctor``,
+Owns the Click command tree and what a command does around a job: reading its options,
+running the job, and turning every failure into a report and an exit code. The options
+and help of the commands are in ``cli_options``, the options of one job and their
+layering into ``Settings`` in ``command_settings``, the readings of common command-line
+mistakes in ``cli_inputs``, saving report files in ``report_files``, printing the final
+report in ``report_formats``, and the commands that are not jobs (``init``, ``doctor``,
 ``submission-text``) in their own modules.
 """
 
@@ -15,31 +15,22 @@ import asyncio
 import json
 from collections.abc import Generator
 from contextlib import contextmanager
-from dataclasses import dataclass, fields, replace
-from pathlib import Path
+from dataclasses import replace
 from typing import Any
 
 import click
 
 from .. import __version__
 from ..core.check_selection import resolve_selectors, selected_codes
-from ..core.errors import PreparationError, RequestError, SettingsError
-from ..core.execution_records import read_execution_records, record_settings_source
+from ..core.errors import PreparationError, RequestError
+from ..core.execution_records import read_execution_records
 from ..core.findings import cancelled_finding
 from ..core.pdf_previews import PdfPreviewStore
 from ..core.report import UNFINISHED_SCOPE, Outcome, RedactedReport, Report
 from ..core.rules.rule_definition import RULE_SCHEMA_VERSION
-from ..core.rules.rules import BY_CODE, RULES, get_rule
-from ..core.settings import SETTING_NAMES, Settings
-from ..workflow import (
-    JobCommand,
-    JobRequest,
-    check_autodiscovered_config_safety,
-    command_runs_rule,
-    load_settings,
-    run_job,
-)
-from ..workspace.config_discovery import resolve_config_path
+from ..core.rules.rules import BY_CODE, get_rule
+from ..core.settings import Settings
+from ..workflow import JobCommand, JobRequest, run_job
 from .cli_completion import complete_check_codes, complete_check_selectors
 from .cli_inputs import check_selection_note, choose_input, require_destination
 from .cli_options import (
@@ -67,6 +58,7 @@ from .command_options import (
     record_job_failure,
     reject_config_with_isolated,
 )
+from .command_settings import CommandOptions, load_command_settings
 from .doctor_command import doctor_command
 from .exit_codes import INTERNAL_ERROR_EXIT_CODE, USAGE_EXIT_CODE, exit_code_for
 from .finding_view import CANCELLED_AFTER_PUBLICATION, RenderOptions
@@ -81,7 +73,6 @@ from .report_formats import (
     OutputFormat,
     annotation_prefix,
     get_report_format,
-    resolve_output_format,
     working_directory_path,
     write_redacted_report,
 )
@@ -97,7 +88,6 @@ __all__ = [
     "CommandOptions",
     "cli",
     "main",
-    "settings_suggestion",
 ]
 
 # The commands in the order a paper meets them: check it, prepare it, look closer at one
@@ -406,130 +396,10 @@ def rule_command(code: str, *, json_output: bool) -> int:
     return 0
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
-class CommandOptions:
-    """The options of a job command; options another command lacks keep their defaults.
-
-    An option that sets a setting and is ``None`` leaves that setting alone; see
-    :meth:`setting_overrides`.
-
-    Attributes:
-        command: The job command.
-        source: The input: a source folder or ZIP file, or a PDF for ``pdf check``.
-        config: The value of ``--config``.
-        isolated: Whether ``--isolated`` was given.
-        json_output: Whether ``--json`` was given.
-        output_format: The value of ``--output-format``.
-        html_report: The value of ``--html-report``.
-        preview_output: The value of ``--preview-output``.
-        diagnostics: The value of ``--diagnostics``.
-        report: The value of ``--json-report``.
-        quiet: Whether ``--quiet`` was given.
-        show_passed: Whether ``--show-passed`` was given.
-        show_files: Whether ``--show-files`` was given.
-        jobs: The value of ``--jobs``.
-        build_jobs: The value of ``--build-jobs``.
-        render_jobs: The value of ``--render-jobs``.
-        job_timeout_seconds: The value of ``--job-timeout-seconds``.
-        timeout_seconds: The value of ``--timeout-seconds``.
-        select_checks: The selectors given with ``--select``.
-        ignore_checks: The selectors given with ``--ignore``.
-        suggest: Whether ``--suggest`` was given.
-        missing_optional_tools: The value of ``--missing-optional-tools``.
-        preset: The value of ``--preset``.
-        online: ``True`` for ``--online``, ``False`` for ``--offline``, ``None`` when neither was
-            given.
-        main: The value of ``--main``.
-        engine: The value of ``--engine``.
-        bibliography_backend: The value of ``--bibliography-backend``.
-        reference_pdf: The value of ``--reference-pdf``.
-        max_pages: The value of ``--max-pages``.
-        output: The value of ``--output``.
-        layout: The value of ``--layout``.
-        apply_formatting: ``True`` for ``--format``, ``False`` for ``--no-format``, ``None`` when
-            neither was given.
-        normalize_doi: ``True`` for ``--normalize-doi``, ``False`` for ``--no-normalize-doi``,
-            ``None`` when neither was given.
-        cleanup: ``True`` for ``--cleanup``, ``False`` for ``--no-cleanup``, ``None`` when neither
-            was given.
-        dry_run: Whether ``--dry-run`` was given.
-        diff: Whether ``--diff`` was given.
-        force: Whether ``--force`` was given.
-    """
-
-    command: JobCommand
-    source: Path
-    config: Path | None = None
-    isolated: bool = False
-    json_output: bool = False
-    output_format: str | None = None
-    html_report: Path | None = None
-    preview_output: Path | None = None
-    diagnostics: Path | None = None
-    report: Path | None = None
-    quiet: bool = False
-    show_passed: bool = False
-    show_files: bool = False
-    jobs: int | None = None
-    build_jobs: int | None = None
-    render_jobs: int | None = None
-    job_timeout_seconds: int | None = None
-    timeout_seconds: int | None = None
-    select_checks: tuple[str, ...] = ()
-    ignore_checks: tuple[str, ...] = ()
-    suggest: bool = False
-    missing_optional_tools: str | None = None
-    emit_bib_edits: Path | None = None
-    preset: str | tuple[str, ...] | None = None
-    online: bool | None = None
-    main: str | None = None
-    engine: str | None = None
-    bibliography_backend: str | None = None
-    reference_pdf: Path | None = None
-    max_pages: int | None = None
-    output: Path | None = None
-    layout: str | None = None
-    apply_formatting: bool | None = None
-    normalize_doi: bool | None = None
-    cleanup: bool | None = None
-    dry_run: bool = False
-    diff: bool = False
-    force: bool = False
-
-    def setting_overrides(self) -> dict[str, object]:
-        """Collect the settings given on the command line.
-
-        An omitted option leaves its setting alone.
-
-        Returns:
-            The value of each given option that sets the top-level setting of the same
-            name, by setting name.
-        """
-        return {
-            name: value for name in _SETTING_OPTIONS if (value := getattr(self, name)) is not None
-        }
-
-    def output_choice(self) -> OutputFormat:
-        """Choose the format of the final report.
-
-        Returns:
-            JSON for ``--json``, otherwise the ``--output-format`` choice, which defaults
-            to the terminal format.
-
-        Raises:
-            click.UsageError: ``--json`` and ``--output-format`` do not agree.
-        """
-        return resolve_output_format(self.output_format, json_output=self.json_output)
-
-
 # The job commands that take --main, and so may take a .tex file as INPUT.
 _COMMANDS_WITH_MAIN = frozenset(
     {JobCommand.INSPECT, JobCommand.CHECK, JobCommand.PREPARE, JobCommand.BIBLIOGRAPHY}
 )
-# Command options that set the top-level setting of the same name.
-_SETTING_OPTIONS = tuple(item.name for item in fields(CommandOptions) if item.name in SETTING_NAMES)
-# Settings whose command-line option is not the setting name in kebab case.
-_SETTING_FLAGS = {"apply_formatting": "--format"}
 
 
 def _check_input(options: CommandOptions) -> None:
@@ -543,130 +413,6 @@ def _check_input(options: CommandOptions) -> None:
             else "Pass the path of the paper's LaTeX source folder or ZIP file; check the "
             "spelling and the current directory.",
         )
-
-
-def _preset_label(preset: str | tuple[str, ...] | None) -> str | None:
-    """Format one or more preset names for reports and error suggestions."""
-    if not preset:
-        return None
-    if isinstance(preset, str):
-        return preset
-    return ",".join(preset)
-
-
-def settings_suggestion(
-    names: tuple[str, ...],
-    overrides: dict[str, object],
-    config_path: Path | None,
-    preset: str | tuple[str, ...] | None,
-) -> str:
-    """Name where each setting at fault in a validation error was supplied.
-
-    Args:
-        names: The settings at fault.
-        overrides: The settings given on the command line.
-        config_path: The settings file in use, if any.
-        preset: The preset(s) in use, if any.
-
-    Returns:
-        A next step that names the command-line option, settings file or preset of each
-        setting at fault; when none can be named, one that asks to correct the settings
-        file or the options.
-    """
-    preset_label = _preset_label(preset)
-    sources = []
-    for name in names:
-        if name in overrides:
-            flag = _SETTING_FLAGS.get(name, f"--{name.replace('_', '-')}")
-            sources.append(f"{flag} on the command line")
-        elif config_path is not None and preset_label is not None:
-            sources.append(f"{name} in {config_path} or the {preset_label} preset")
-        elif config_path is not None:
-            sources.append(f"{name} in {config_path}")
-        elif preset_label is not None:
-            sources.append(f"{name} in the {preset_label} preset")
-    if sources:
-        return f"Change {'; '.join(sources)}, then rerun the command."
-    if config_path is not None:
-        return f"Correct the settings in {config_path}, then rerun the command."
-    return "Correct the options named above, then rerun the command."
-
-
-def _suggest_selectors(command: JobCommand) -> tuple[str, ...]:
-    """Return every built-in suggestion code that ``command`` can run.
-
-    ``CHK001`` (optional external ``chktex``) stays opt-in via ``--select CHK001`` so
-    ``--suggest`` never depends on external linters. Every returned code has
-    ``suggestion=True``, so ``--suggest`` never changes exit status.
-    """
-    return tuple(
-        sorted(
-            rule.code
-            for rule in RULES
-            if rule.suggestion and rule.code != "CHK001" and command_runs_rule(command, rule.code)
-        )
-    )
-
-
-def _load_command_settings(options: CommandOptions, report: Report) -> Settings:
-    """Layer the preset, the selected settings file and the command-line options.
-
-    ``--select``, ``--ignore`` and ``--online``/``--offline`` are applied last.
-
-    Args:
-        options: The options of the command.
-        report: The report that records where the settings came from.
-
-    Returns:
-        The settings of the job.
-
-    Raises:
-        RequestError: A setting or a check selector is invalid.
-    """
-    overrides = options.setting_overrides()
-    config_path = resolve_config_path(options.source, options.config, isolated=options.isolated)
-    preset_arg = options.preset or None
-    record_settings_source(
-        report.execution,
-        config_path=str(config_path) if config_path is not None else None,
-        preset=_preset_label(preset_arg),
-    )
-    try:
-        settings = load_settings(config_path, overrides, preset=preset_arg)
-    except RequestError:
-        raise
-    except PreparationError as error:
-        names = error.settings if isinstance(error, SettingsError) else ()
-        raise RequestError(
-            str(error), settings_suggestion(names, overrides, config_path, preset_arg)
-        ) from error
-    if options.select_checks or options.ignore_checks:
-        try:
-            checks = settings.checks.with_command_line(options.select_checks, options.ignore_checks)
-        except PreparationError as error:
-            raise RequestError(
-                str(error),
-                "Correct the selector and rerun the command; fledge rule CODE explains "
-                "a single check.",
-            ) from error
-        settings = replace(settings, checks=checks)
-    if options.suggest and (extra := _suggest_selectors(options.command)):
-        merged = tuple(dict.fromkeys((*settings.checks.select, *extra)))
-        settings = replace(settings, checks=replace(settings.checks, select=merged))
-    if options.online is not None:
-        settings = replace(
-            settings, online_checks=replace(settings.online_checks, online=options.online)
-        )
-    if options.config is None and config_path is not None:
-        try:
-            check_autodiscovered_config_safety(
-                config_path, effective_online=settings.online_checks.online
-            )
-        except RequestError:
-            raise
-        except PreparationError as error:
-            raise RequestError(str(error), f"Check or fix {config_path}.") from error
-    return settings
 
 
 def _run(
@@ -868,7 +614,7 @@ def _execute(command: JobCommand, arguments: dict[str, Any]) -> int:
             preview_output=options.preview_output,
         )
         _check_input(options)
-        settings = _load_command_settings(options, report)
+        settings = load_command_settings(options, report)
         settings_file = _shown_settings_file(report)
         if any(
             get_report_format(fmt).needs_pdf_previews

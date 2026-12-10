@@ -716,7 +716,10 @@ class UnexpectedFailureTests(ProjectTestCase):
         self.assertNotIn("execution.request", rules)
 
     def test_an_input_output_error_before_the_job_starts_is_a_request_error(self):
-        with patch("latexprep.cli.app.resolve_config_path", side_effect=OSError("unreadable")):
+        with patch(
+            "latexprep.cli.command_settings.resolve_config_path",
+            side_effect=OSError("unreadable"),
+        ):
             code, report, _ = self.inspect_json()
         self.assertEqual(code, 4)
         self.assertEqual(report["scope"], "request validation")

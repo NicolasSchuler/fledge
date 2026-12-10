@@ -7,15 +7,8 @@ Re-exports the Click application, entry point and option metadata from
 
 from __future__ import annotations
 
-from .app import (
-    ADVANCED_OPTIONS,
-    COMMAND_ORDER,
-    USAGE_EXIT_CODE,
-    CommandOptions,
-    cli,
-    main,
-    settings_suggestion,
-)
+from .app import ADVANCED_OPTIONS, COMMAND_ORDER, USAGE_EXIT_CODE, cli, main
+from .command_settings import CommandOptions, settings_suggestion
 
 __all__ = [
     "ADVANCED_OPTIONS",
