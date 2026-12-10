@@ -546,17 +546,34 @@ class LanguageServerTests(AsyncProjectTestCase):
             )
         )
         self.assertEqual(await self.diagnostics(), [])
+        # Helix sends its configuration again after the start; the server takes no note.
+        self.editor.workspace_did_change_configuration(
+            types.DidChangeConfigurationParams(settings={"suggest": True})
+        )
         await asyncio.wait_for(self.editor.shutdown_async(None), TIMEOUT_SECONDS)
         self.editor.exit(None)
         await asyncio.wait_for(self.editor.stop(), TIMEOUT_SECONDS)
         self.assertEqual(self.exit_status, 0, self.standard_error.decode(errors="replace"))
         self.assertNotIn(b"Traceback", self.standard_error)
+        self.assertNotIn(b"unknown method", self.standard_error)
 
     async def test_an_exit_without_the_shutdown_request_ends_the_server_with_1(self) -> None:
         self.editor.exit(None)
         await asyncio.wait_for(self.editor.stop(), TIMEOUT_SECONDS)
         self.assertEqual(self.exit_status, 1, self.standard_error.decode(errors="replace"))
         self.assertNotIn(b"Traceback", self.standard_error)
+
+
+@unittest.skipUnless(importlib.util.find_spec("pygls"), "needs pygls from the lsp extra")
+class LanguageServerWithoutEditorTests(ProjectTestCase):
+    """``fledge lsp`` started by hand, with nothing to read."""
+
+    def test_the_end_of_its_input_ends_the_server_with_1_and_no_output(self) -> None:
+        completed = run_fledge(["lsp"], cwd=self.root)
+        self.assertEqual(completed.returncode, 1, completed.stderr)
+        # Standard output carries the protocol and nothing else.
+        self.assertEqual(completed.stdout, b"")
+        self.assertNotIn(b"Traceback", completed.stderr)
 
 
 class OfflineExamplePageTests(unittest.TestCase):
