@@ -76,13 +76,16 @@ Artifacts
   pdf: /private/tmp/submission/manuscript.pdf
   report: /private/tmp/submission/report.json
 
-Not checked (needs your settings): anonymity, page limit, ZIP size limit, forbidden packages, strict font embedding, image resolution, 134 other opt-in checks. Set them in fledge.toml (start with fledge init --preset anonymous-review|arxiv|camera-ready); see https://nicolasschuler.github.io/fledge/configuration.html
+Not checked (needs your settings): anonymity, page limit, ZIP size limit, forbidden packages, strict font embedding, image resolution and other opt-in checks. Set the ones you need in fledge.toml (choose a preset with fledge init --list, then start from it with fledge init --preset NAME); see https://nicolasschuler.github.io/fledge/configuration.html
 
 Passed: no problems found within this command's scope. The submission was written.
+Next: upload /private/tmp/submission/submission.zip to your venue
 ```
 
 The `Not checked` line lists opt-in checks that did not run; a
-[preset](#5-add-a-preset-for-your-venue) switches on the useful ones.
+[preset](#5-add-a-preset-for-your-venue) switches on the useful ones. The `Next`
+line says what to do now: upload the ZIP. After a passing `inspect` or `check`,
+it names the next command instead.
 Not-applicable results are notes about checks outside this run's scope. One of
 them, `TEX009`, records that no generated `main.bbl` is shipped, which matters
 only for a service that compiles without running BibTeX or Biber. Add

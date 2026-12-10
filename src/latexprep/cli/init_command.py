@@ -205,6 +205,23 @@ def _nearest_config(directory: Path) -> Path | None:
         return None
 
 
+def submission_folder(source: Path) -> str:
+    """Suggest where ``prepare`` writes a paper's submission: ``<name>-submission`` beside it.
+
+    The folder lies outside the paper, as ``prepare --output`` requires.
+
+    Args:
+        source: The paper's folder or ZIP file.
+
+    Returns:
+        The folder's path relative to the working directory; the name of a ZIP file loses
+        its extension.
+    """
+    resolved = source.resolve()
+    name = resolved.stem if resolved.is_file() else resolved.name
+    return os.path.relpath(resolved.parent / f"{name}-submission")
+
+
 def _next_steps(directory: Path) -> list[str]:
     """Suggest the commands to run next, as indented lines.
 
@@ -213,12 +230,11 @@ def _next_steps(directory: Path) -> list[str]:
             when it is the current directory.
 
     Returns:
-        A ``fledge check`` line and a ``fledge prepare`` line whose output is a sibling
-        ``<name>-submission`` folder, with shell-quoted paths.
+        A ``fledge check`` line and a ``fledge prepare`` line whose output is the
+        :func:`submission_folder` of ``directory``, with shell-quoted paths.
     """
-    resolved = directory.resolve()
-    source = "." if resolved == Path.cwd().resolve() else str(directory)
-    output = os.path.relpath(resolved.parent / f"{resolved.name}-submission")
+    source = "." if directory.resolve() == Path.cwd().resolve() else str(directory)
+    output = submission_folder(directory)
     return [
         f"  fledge check {shlex.quote(source)}",
         f"  fledge prepare {shlex.quote(source)} --output {shlex.quote(output)}",

@@ -5,6 +5,10 @@ Usage: fledge submission-text [OPTIONS] INPUT
   INPUT is a project folder or ZIP, or its main .tex file. No TeX compilation or network access is
   used.
 
+Examples:
+  fledge submission-text paper                   Preview the title, abstract and keywords.
+  fledge submission-text paper --field abstract  Print the abstract, ready to paste.
+
 Options:
   -m, --main FILE                 Main .tex file of the document, relative to INPUT; needed when
                                   INPUT holds several documents.
@@ -20,7 +24,3 @@ Options:
                                   configuration.
   --isolated                      Ignore discovered configuration and use defaults.
   -h, --help                      Show this message and exit.
-
-Examples:
-  fledge submission-text paper                   Preview the title, abstract and keywords.
-  fledge submission-text paper --field abstract  Print the abstract, ready to paste.

@@ -119,9 +119,9 @@ Selection only filters what the command would run. It does not invent policy:
   their code does not bypass them. JSON reports list them under
   `execution.check_selection.always_enforced_when_applicable`.
 
-Checks that are off do not become passes. Terminal reports end with a short
-**Not checked** line naming the opt-in areas that did not run, so a clean result
-is not mistaken for a full audit. JSON reports list the same areas in
+Checks that are off do not become passes. Near its end, the terminal report of
+a passing run has a short **Not checked** line naming the opt-in areas that did
+not run, so a clean result is not mistaken for a full audit. JSON reports list the same areas in
 `execution.not_checked`, each with its codes and the settings that enable them.
 
 Some default checks concern submission readiness: packages declared before

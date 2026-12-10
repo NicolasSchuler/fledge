@@ -6,6 +6,11 @@ Usage: fledge prepare [OPTIONS] INPUT
   and an exact archive rebuild are required. Ship extra files with [package] include = [...] in
   project configuration.
 
+Examples:
+  fledge prepare paper -o submission          Write the verified copy into submission.
+  fledge prepare paper --dry-run --diff       Show the planned edits; write nothing.
+  fledge prepare paper -o submission --force  Replace the copy of an earlier run.
+
 Common options:
   -o, --output DIR                Folder for the verified submission copy: new or empty, and outside
                                   INPUT. Required unless --dry-run is given.
@@ -79,8 +84,3 @@ Advanced options:
                                   Normalize literal DOI prefixes.
   --cleanup / --no-cleanup        Remove known build debris from the copy before editing; files the
                                   paper needs are always kept (default on).
-
-Examples:
-  fledge prepare paper -o submission          Write the verified copy into submission.
-  fledge prepare paper --dry-run --diff       Show the planned edits; write nothing.
-  fledge prepare paper -o submission --force  Replace the copy of an earlier run.

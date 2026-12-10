@@ -430,8 +430,8 @@ class CommandShapeTests(ProjectTestCase):
                     self.assertIn("No such option", result.stderr)
 
     def test_commands_are_listed_in_workflow_order(self) -> None:
-        overview = self.help_text().split("Commands:")[1]
-        names = [line.split()[0] for line in overview.strip().splitlines()]
+        overview = self.help_text().split("Commands:\n")[1].partition("\n\n")[0]
+        names = [line.split()[0] for line in overview.splitlines()]
         self.assertEqual(
             names,
             [
@@ -474,7 +474,7 @@ class CommandShapeTests(ProjectTestCase):
                 self.assertIn("-q, --quiet", self.help_text(*path))
         self.assertIn("-m, --main FILE", self.help_text("submission-text"))
 
-    def test_the_main_commands_end_their_help_with_examples(self) -> None:
+    def test_the_main_commands_show_examples_before_their_options(self) -> None:
         for path in (
             ("inspect",),
             ("check",),
@@ -488,9 +488,11 @@ class CommandShapeTests(ProjectTestCase):
             ("rules",),
         ):
             with self.subTest(command=" ".join(path)):
-                examples = self.help_text(*path).split("Examples:\n")
-                self.assertEqual(len(examples), 2)
-                self.assertTrue(examples[1].lstrip().startswith("fledge "), examples[1])
+                description, *examples = self.help_text(*path).split("Examples:\n")
+                self.assertEqual(len(examples), 1)
+                self.assertTrue(examples[0].lstrip().startswith("fledge "), examples[0])
+                self.assertNotIn("options:\n", description.lower())
+                self.assertRegex(examples[0], r"\n(Common options|Options):\n")
 
     def test_numeric_options_show_their_ranges(self) -> None:
         text = self.help_text("check")
