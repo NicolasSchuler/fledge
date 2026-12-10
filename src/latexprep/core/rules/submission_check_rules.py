@@ -9,13 +9,17 @@ RULES = (
         title="Configured source identity terms",
         description=(
             "Scan configured literal identity terms in bundle text, comments, URLs "
-            "and filenames. Case-insensitive whole-word matches (set identity_term_matching to "
-            "substring to match inside words) do not establish anonymity."
+            "and filenames. The settings file that lists the terms is not searched unless "
+            "the package ships it. Case-insensitive whole-word matches (set "
+            "identity_term_matching to substring to match inside words) do not establish "
+            "anonymity."
         ),
         tests=(
             "tests.unit.checks.submission.test_submission_checks.SubmissionTests.test_source_identity_terms",
             "tests.unit.checks.submission.test_submission_checks.SubmissionTests."
             "test_short_identity_terms_match_whole_words_unless_substring_is_requested",
+            "tests.unit.checks.submission.test_submission_checks.SubmissionTests."
+            "test_settings_file_is_left_out_of_the_identity_term_scan_only",
         ),
         fix="Review the reported locations against the intended anonymity policy.",
         reviewable=True,

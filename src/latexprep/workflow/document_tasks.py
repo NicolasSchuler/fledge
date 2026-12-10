@@ -43,6 +43,7 @@ from ..tex.analysed_source import AnalysedSource, reuse_or_analyse
 from ..tex.source_analysis import SourceAnalysis, analyze_sources
 from .job_context import JobCommand, JobContext, pdf_check_settings
 from .optional_tool_tasks import optional_tool_tasks
+from .package_inputs import unshipped_settings_file
 from .pdf_pipeline import run_project_pdf_checks
 from .scheduler import Task
 
@@ -553,7 +554,12 @@ def _analyse_sources(
 
 
 def _submission_checks(
-    context: JobContext, root: Path, main: str | None, options: SubmissionOptions
+    context: JobContext,
+    root: Path,
+    main: str | None,
+    options: SubmissionOptions,
+    *,
+    settings_file: str | None = None,
 ) -> Awaitable[list[Finding]]:
     """Run :func:`check_bundle_policies` in a worker thread on the shared analysis of ``root``.
 
@@ -562,12 +568,19 @@ def _submission_checks(
         root: The source tree.
         main: The main file, or ``None``.
         options: The submission check options.
+        settings_file: The project path of the settings file that the identity-term scan
+            leaves out, or ``None``.
 
     Returns:
         An awaitable of the check's findings.
     """
     return run_in_thread(
-        check_bundle_policies, root, main, options, analysed=_shared_analysis(context, root, main)
+        check_bundle_policies,
+        root,
+        main,
+        options,
+        analysed=_shared_analysis(context, root, main),
+        settings_file=settings_file,
     )
 
 
@@ -696,10 +709,13 @@ def source_analysis_tasks(
         ),
     ]
     submission = _original_submission_options(settings, request.command)
+    settings_file = unshipped_settings_file(request)
     tasks.append(
         Task(
             TaskName.SOURCE_SUBMISSION_CHECKS,
-            lambda: _submission_checks(context, snapshot(), main, submission),
+            lambda: _submission_checks(
+                context, snapshot(), main, submission, settings_file=settings_file
+            ),
         )
     )
     tasks.extend(optional_tool_tasks(context, snapshot, main))

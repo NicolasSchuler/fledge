@@ -39,6 +39,7 @@ from .job_report import is_blocked, job_outcome, record_findings
 from .main_selection import select_main
 from .package_inputs import (
     build_evidence,
+    retained_files,
     select_package_inputs,
     shipped_generated_files,
     shipped_generated_suffixes,
@@ -63,19 +64,6 @@ _ONLINE_RULE_PREFIX = "online."
 
 
 _AnalysisTask: TypeAlias = SourceTask | Task[BuildResult] | Task[InputSelection]
-
-
-def _retained_files(settings: Settings) -> set[str]:
-    """Collect the files shipped although the build does not read them.
-
-    Uses the requested (not check-filtered) settings: deselecting PKG104/PKG107
-    removes their presence checks but never changes what the package contains.
-    """
-    return {
-        *settings.package.include,
-        *(name for name, _ in settings.submission_checks.required_deliverables),
-        *(name for name, _ in settings.submission_checks.template_references),
-    }
 
 
 async def run_document(context: JobContext, report: Report) -> VerifiedPackage | None:
@@ -109,7 +97,7 @@ async def run_document(context: JobContext, report: Report) -> VerifiedPackage |
         imported=imported.root,
         reference=reference,
         main=main,
-        retained=_retained_files(request.settings),
+        retained=retained_files(request.settings),
     )
     return await run.run()
 

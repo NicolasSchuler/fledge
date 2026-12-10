@@ -5,7 +5,9 @@ dependencies of the source graph, the inputs the build recorded, and the files t
 asks to keep. ``select_package_inputs`` takes that union, checks that every file is a
 plain, regular, contained file, and copies it into a new destination. It owns the
 choice and the copy; the reasons behind each file are recorded as inventory rows
-(``package_inventory``), and recorded inputs come from the build, not from here.
+(``package_inventory``), and recorded inputs come from the build, not from here. The files
+the user asks to keep are named by ``retained_files``; ``unshipped_settings_file`` uses
+them to tell whether the settings file stays out of the package.
 
 Besides the project's files, a package carries the generated files that a receiving
 service may not rebuild (``generated_files``): the index, glossary and nomenclature
@@ -35,8 +37,10 @@ from ..core.file_safety import open_regular_file
 from ..core.findings import Finding
 from ..core.path_safety import is_contained, is_relative_posix_path
 from ..core.report import Change, ChangeKind
+from ..core.settings import Settings
 from ..tex.source_analysis import SourceAnalysis, analyze_selected_sources
 from ..tex.source_resolution import InstalledInputs
+from .job_context import JobRequest
 from .package_inventory import InventoryRow, selection_inventory, unused_reason
 
 _RULE = "package.dependencies"
@@ -55,6 +59,44 @@ def shipped_generated_suffixes(*, venue_runs_bibliography_tools: bool) -> frozen
     return frozenset(INDEX_SUFFIXES) | (
         frozenset() if venue_runs_bibliography_tools else frozenset({BIBLIOGRAPHY_SUFFIX})
     )
+
+
+def retained_files(settings: Settings) -> set[str]:
+    """Collect the files shipped although the build does not read them.
+
+    Uses the requested (not check-filtered) settings: deselecting PKG104/PKG107
+    removes their presence checks but never changes what the package contains.
+    """
+    return {
+        *settings.package.include,
+        *(name for name, _ in settings.submission_checks.required_deliverables),
+        *(name for name, _ in settings.submission_checks.template_references),
+    }
+
+
+def unshipped_settings_file(request: JobRequest) -> str | None:
+    """Return the request's settings file when the source identity-term scan leaves it out.
+
+    The settings file lists the identity terms, so it always matches them. It is left out
+    while it lies in the input folder and does not ship. A settings file that the settings
+    ship on purpose (see :func:`retained_files`) reaches the reviewers with the terms in
+    it, so it stays in the scan; ``prepare`` scans only the files it ships in any case.
+
+    Args:
+        request: The request, whose input, settings file and requested settings decide.
+
+    Returns:
+        The project path of the settings file, or ``None`` when the request names none,
+        the file lies outside the input folder (always for a ZIP input), or it ships.
+    """
+    if request.settings_file is None:
+        return None
+    try:
+        path = request.settings_file.resolve().relative_to(request.source.resolve())
+    except ValueError:
+        return None
+    name = path.as_posix()
+    return None if name in retained_files(request.settings) else name
 
 
 @dataclass(frozen=True, slots=True)

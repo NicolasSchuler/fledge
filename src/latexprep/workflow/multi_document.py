@@ -21,7 +21,7 @@ from ..core.options.workflow_options import DocumentOptions
 from ..core.report import Outcome, Report
 from ..core.settings import Settings
 from .document_run import run_document
-from .job_context import DOCUMENT_COMMANDS, JobCommand, JobContext, import_input
+from .job_context import DOCUMENT_COMMANDS, JobCommand, JobContext, JobRequest, import_input
 from .job_report import is_blocked, job_outcome, select_and_review
 from .publication import DocumentResult
 from .review_policy import ReportingOptions, ReviewRule
@@ -55,6 +55,29 @@ def _document_reporting(reporting: ReportingOptions, name: str) -> ReportingOpti
         accepted_exceptions=_document_rules(reporting.accepted_exceptions, name),
         suppressions=_document_rules(reporting.suppressions, name),
     )
+
+
+def _staged_settings_file(
+    request: JobRequest, document: DocumentOptions, staged: Path
+) -> Path | None:
+    """Return where the project's settings file lies among a document's staged files.
+
+    Args:
+        request: The request of the whole project.
+        document: The document, whose source directory the staged files mirror.
+        staged: The folder of the document's staged files.
+
+    Returns:
+        The path the settings file has under ``staged``, or ``None`` when the request
+        names none or the file lies outside the document's source directory.
+    """
+    if request.settings_file is None:
+        return None
+    source_directory = (request.source.resolve() / document.source_directory).resolve()
+    try:
+        return staged / request.settings_file.resolve().relative_to(source_directory)
+    except ValueError:
+        return None
 
 
 def _failed_document_finding(error: Exception, document: DocumentOptions) -> Finding:
@@ -138,6 +161,7 @@ async def _run_document(
             settings=_document_settings(request.settings, document),
             reference_pdf=Path(document.reference_pdf) if document.reference_pdf else None,
             document_name=document.name,
+            settings_file=_staged_settings_file(request, document, source),
         )
         child_work = context.work / "documents" / document.name
         child_work.mkdir(parents=True)

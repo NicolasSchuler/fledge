@@ -294,6 +294,9 @@ class ContentScan:
     Attributes:
         options: The submission options that select the rules.
         limits: The limits of the scans.
+        settings_file: The project path of the settings file that lists the identity
+            terms, which the identity-term rule does not search, or ``None``.
+        settings_file_skipped: Whether the scan met that file and left it out.
         issues: The reasons every rule's scan is incomplete, starting with the inventory's.
         lexical_issues: The reasons the scans of the lexical rules are incomplete.
         budget: The byte budget that every text read counts against.
@@ -307,10 +310,17 @@ class ContentScan:
     """
 
     def __init__(
-        self, options: SubmissionOptions, inventory_issues: list[str], limits: ScanLimits
+        self,
+        options: SubmissionOptions,
+        inventory_issues: list[str],
+        limits: ScanLimits,
+        *,
+        settings_file: str | None = None,
     ) -> None:
         self.options = options
         self.limits = limits
+        self.settings_file = settings_file
+        self.settings_file_skipped = False
         self.issues = list(inventory_issues)
         self.lexical_issues: list[str] = []
         self.budget = ByteBudget()
@@ -370,17 +380,23 @@ class ContentScan:
     def scan(self, name: str, path: Path) -> None:
         """Read one file by name and, when it is a text file, by content.
 
-        The file name is always matched against identity terms and searched for secrets. The
-        content is read only when some rule is enabled and the file has a text extension or
-        is named ``.env``; a file that cannot be read as UTF-8 within the budget is an issue.
-        Comments of TeX files are checked for private notes, and their active source feeds
-        the lexical rules.
+        The file name is always matched against identity terms, except for the settings
+        file, and searched for secrets. The content is read only when some rule is enabled
+        and the file has a text extension or is named ``.env``; a file that cannot be read
+        as UTF-8 within the budget is an issue. Comments of TeX files are checked for
+        private notes, and their active source feeds the lexical rules.
 
         Args:
             name: The project path of the file.
             path: The file to read.
         """
-        if self.identity_terms.enabled and self.identity_terms.matches.has_room:
+        search_terms = self.identity_terms.enabled
+        if search_terms and name == self.settings_file:
+            # The settings file lists the terms, so it always matches them; the other rules
+            # still read it.
+            search_terms = False
+            self.settings_file_skipped = True
+        if search_terms and self.identity_terms.matches.has_room:
             # Every term in one filename is kept, so the list may pass the limit slightly.
             self.identity_terms.matches.items.extend(
                 {"path": name, "channel": "filename", "term_index": index}
@@ -402,7 +418,7 @@ class ContentScan:
         self._text_secrets(name, text)
         tex = path.suffix.lower() in _TEX_EXTENSIONS
         comments = tex_comments(text) if tex else []
-        if self.identity_terms.enabled and self.identity_terms.matches.has_room:
+        if search_terms and self.identity_terms.matches.has_room:
             comment_lines = {comment.line for comment in comments}
             self.identity_terms.matches.extend_until_full(
                 self._identity_lines(name, text, comment_lines)
@@ -512,11 +528,18 @@ class ContentScan:
 
         The lexical issues apply only to the lexical rules.
         """
+        not_searched = (
+            ", and are not searched for in the settings file that lists them "
+            f"({self.settings_file})"
+            if self.settings_file_skipped
+            else ""
+        )
         scope = (
             "All supplied filenames and supported UTF-8 text files, "
             "including other document roots; "
             "PDF contents require the separate extracted-text/metadata scan. "
-            f"Identity terms are Unicode-normalized, {term_rule_description(self.options)}; "
+            f"Identity terms are Unicode-normalized, {term_rule_description(self.options)}"
+            f"{not_searched}; "
             "hints use active TeX outside class, package and style files, "
             "shell preflight uses active TeX; "
             "private-note checks use TeX comments outside class, package and style files."
