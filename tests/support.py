@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import json
 import os
 import sys
 import tempfile
@@ -297,6 +298,30 @@ def single_file_project(root: Path, body: str = "Body.", preamble: str = "") -> 
         + body
         + "\n\\end{document}\n"
     )
+
+
+def list_identity_terms(settings_file: Path, *terms: str) -> None:
+    """Replace the identity-term placeholders of a file the anonymous-review preset wrote.
+
+    docs/venue-anonymous-review.md has the reader list the authors under the commented
+    ``identity_terms`` and ``image_identity_terms`` placeholders of the written fledge.toml;
+    this writes both settings in place of those lines.
+
+    Args:
+        settings_file: The fledge.toml that ``fledge init --preset anonymous-review`` wrote.
+        *terms: The names, institutions and links to list.
+
+    Raises:
+        ValueError: The file does not hold exactly one placeholder of each setting.
+    """
+    listed = json.dumps(list(terms))
+    lines = settings_file.read_text(encoding="utf-8").splitlines()
+    for setting in ("identity_terms", "image_identity_terms"):
+        placed = [index for index, line in enumerate(lines) if line.startswith(f"# {setting} = [")]
+        if len(placed) != 1:
+            raise ValueError(f"{settings_file} has no single {setting} placeholder")
+        lines[placed[0]] = f"{setting} = {listed}"
+    settings_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 async def build_with_loaded_class(

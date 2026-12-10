@@ -16,6 +16,7 @@ import json
 from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 import click
@@ -432,11 +433,13 @@ def _run(
         settings: The settings of the job.
         pdf_previews: The store of page previews for an HTML report, or ``None`` when no
             HTML report is wanted.
-        report: The report that the job fills in.
+        report: The report that the job fills in; it already names the settings file the
+            settings were read from.
 
     Returns:
         The sanitized snapshot of the finished report.
     """
+    config_path = read_execution_records(report.execution).config_path
     request = JobRequest(
         options.command,
         options.source,
@@ -447,6 +450,7 @@ def _run(
         preview_output=options.preview_output,
         pdf_previews=pdf_previews,
         force=options.force,
+        settings_file=Path(config_path) if config_path is not None else None,
     )
     with TerminalProgress(stderr_console(), quiet=options.quiet) as progress:
         return asyncio.run(run_job(request, progress, report))

@@ -6,6 +6,7 @@ import json
 import string
 import tempfile
 import unittest
+import zipfile
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from pathlib import Path
@@ -18,10 +19,16 @@ from latexprep.checks.build.build_checks import BuildCheckOptions
 from latexprep.checks.manuscript.constraints import ManuscriptConstraintOptions
 from latexprep.checks.online.checks import OnlineOptions
 from latexprep.cli import cli
+from latexprep.core.check_selection import CheckSelection
 from latexprep.core.findings import Finding
 from latexprep.core.options.manuscript_check_options import ManuscriptCheckOptions
 from latexprep.core.options.pdf_check_options import PdfCheckOptions
 from latexprep.core.options.submission_options import SubmissionOptions
+from latexprep.core.options.workflow_options import (
+    DocumentOptions,
+    PackageOptions,
+    WorkflowOptions,
+)
 from latexprep.core.report import Outcome, RedactedReport, Report
 from latexprep.core.resource_budget import ResourceBudget
 from latexprep.core.settings import Settings
@@ -657,3 +664,112 @@ class RecorderScopedFigureFontTests(unittest.TestCase):
             assert recorded_finding is not None
             self.assertEqual(recorded_finding.code, "PDF212")
             self.assertEqual(recorded_finding.status, "passed")
+
+
+class SettingsFileIdentityScanTests(AsyncProjectTestCase):
+    """The settings file that lists the identity terms, in whole jobs.
+
+    The source identity scan (PRV001) leaves out the job's settings file while it lies in the
+    input folder and does not ship, and searches it when the package ships it.
+    """
+
+    async def asyncSetUp(self):
+        """Write an anonymous article and, beside it, the settings file that names its author."""
+        self.source = self.root / "input"
+        single_file_project(self.source, "An anonymous study.")
+        (self.source / "extra.tex").write_text(
+            "\\documentclass{article}\n\\begin{document}\nSupplement.\n\\end{document}\n"
+        )
+        self.settings_file = self.source / "fledge.toml"
+        self.settings_file.write_text('[submission_checks]\nidentity_terms = ["Jane Smith"]\n')
+        # The PDF identity check (PRV002) reads the built PDF with Poppler, which unit jobs
+        # lack; the controlled build writes no text to find in any case.
+        self.settings = Settings(
+            main="main.tex",
+            checks=CheckSelection(ignore=("PRV002",)),
+            submission_checks=SubmissionOptions(identity_terms=("Jane Smith",)),
+        )
+
+    async def run_command(
+        self, command: JobCommand, settings: Settings, *, named: bool = True
+    ) -> RedactedReport:
+        """Run ``command`` on the project with controlled builds.
+
+        Args:
+            command: The job to run; a ``prepare`` job publishes to ``out`` under the root.
+            settings: The settings of the job.
+            named: Whether the request names the settings file.
+
+        Returns:
+            The report of the job.
+        """
+        output = self.root / "out" if command is JobCommand.PREPARE else None
+        return await run_job(
+            JobRequest(
+                command,
+                self.source,
+                settings,
+                output,
+                settings_file=self.settings_file if named else None,
+            ),
+            backends=controlled_backends(),
+        )
+
+    def identity_paths(self, report: RedactedReport) -> set[object]:
+        """Return the paths of every PRV001 match, and assert that the scan ran.
+
+        Args:
+            report: The report of the job.
+
+        Returns:
+            The project paths the scan matched, over every stage that ran it.
+        """
+        findings = [item for item in report.findings if item.code == "PRV001"]
+        self.assertTrue(findings, report.to_dict())
+        paths: set[object] = set()
+        for item in findings:
+            matches = item.details["matches"]
+            assert isinstance(matches, list)
+            paths.update(match["path"] for match in matches)
+        return paths
+
+    async def test_check_and_prepare_leave_out_the_settings_file_that_does_not_ship(self):
+        unnamed = await self.run_command(JobCommand.CHECK, self.settings, named=False)
+        self.assertEqual(self.identity_paths(unnamed), {"fledge.toml"})
+        checked = await self.run_command(JobCommand.CHECK, self.settings)
+        self.assertEqual(self.identity_paths(checked), set())
+        self.assertIn(checked.outcome, {"passed", "passed_with_advisories"}, checked.to_dict())
+        prepared = await self.run_command(JobCommand.PREPARE, self.settings)
+        self.assertIn(prepared.outcome, {"passed", "passed_with_advisories"}, prepared.to_dict())
+        self.assertEqual(self.identity_paths(prepared), set())
+        with zipfile.ZipFile(self.root / "out" / "submission.zip") as archive:
+            self.assertEqual(archive.namelist(), ["main.tex"])
+
+    async def test_a_settings_file_that_the_package_ships_is_searched(self):
+        shipped = replace(self.settings, package=PackageOptions(include=("fledge.toml",)))
+        report = await self.run_command(JobCommand.PREPARE, shipped)
+        self.assertEqual(report.outcome, "blocked", report.to_dict())
+        self.assertEqual(self.identity_paths(report), {"fledge.toml"})
+        # The scan of the inputs selected for the package, before the archive is written.
+        source_stage = [
+            item
+            for item in report.findings
+            if item.code == "PRV001" and item.details["stage"] == "source privacy and bundle checks"
+        ]
+        self.assertEqual([item.status for item in source_stage], ["failed"])
+        self.assertFalse((self.root / "out").exists())
+
+    async def test_each_document_leaves_out_the_settings_file_in_its_source_directory(self):
+        documents = (
+            DocumentOptions("paper", "main.tex"),
+            DocumentOptions("supplement", "extra.tex"),
+        )
+        settings = replace(self.settings, main=None, workflow=WorkflowOptions(documents=documents))
+        unnamed = await self.run_command(JobCommand.INSPECT, settings, named=False)
+        self.assertEqual(self.identity_paths(unnamed), {"fledge.toml"})
+        report = await self.run_command(JobCommand.INSPECT, settings)
+        self.assertEqual(self.identity_paths(report), set())
+        scanned = {
+            item.details.get("document") for item in report.findings if item.code == "PRV001"
+        }
+        self.assertEqual(scanned, {"paper", "supplement"})

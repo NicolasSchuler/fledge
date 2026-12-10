@@ -112,6 +112,41 @@ class SubmissionTests(ProjectTestCase):
         self.assertTrue(self.result(rule, options).details["issues"])
         self.assertEqual(self.incomplete(rule, options).status, "inconclusive")
 
+    def test_settings_file_is_left_out_of_the_identity_term_scan_only(self) -> None:
+        options = SubmissionOptions(identity_terms=("Jane Smith",), scan_secrets=True)
+        self.write(
+            "review/Jane Smith.toml",
+            '[submission_checks]\nidentity_terms = ["Jane Smith"]\npassword = "Sensitive123456"\n',
+        )
+
+        def findings(settings_file: str | None) -> dict[str, Finding]:
+            """Return the findings of the bundle scan, by rule name."""
+            return {
+                item.rule: item
+                for item in check_bundle_policies(
+                    self.root, "main.tex", options, settings_file=settings_file
+                )
+            }
+
+        searched = findings(None)["submission.identity_terms"]
+        self.assertEqual((searched.code, searched.status), ("PRV001", "failed"))
+        self.assertEqual(
+            {(item["channel"], item.get("line")) for item in matches_of(searched)},
+            {("filename", None), ("text", 2)},
+        )
+        self.assertNotIn("settings file", str(searched.details["scope"]))
+        left_out = findings("review/Jane Smith.toml")
+        self.assertEqual(left_out["submission.identity_terms"].status, "passed")
+        self.assertIn(
+            "not searched for in the settings file that lists them (review/Jane Smith.toml)",
+            str(left_out["submission.identity_terms"].details["scope"]),
+        )
+        self.assertEqual(left_out["submission.secrets"].status, "failed")
+        self.write("main.tex", r"\author{Jane Smith}")
+        named = findings("review/Jane Smith.toml")["submission.identity_terms"]
+        self.assertEqual({item["path"] for item in matches_of(named)}, {"main.tex"})
+        self.assertEqual(findings("absent.toml")["submission.identity_terms"].status, "failed")
+
     def test_pdf_identity_terms(self) -> None:
         options = SubmissionOptions(identity_terms=("Jane Smith",))
         good = check_pdf_identity("Anonymous findings", {"Author": "Anonymous"}, options)[0]

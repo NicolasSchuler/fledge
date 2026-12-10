@@ -33,7 +33,14 @@ from tests.live_support import (
     live_settings,
     run_job_sync,
 )
-from tests.support import directory_contents, live_test, pdf_bytes, pdf_stream, write_project
+from tests.support import (
+    directory_contents,
+    list_identity_terms,
+    live_test,
+    pdf_bytes,
+    pdf_stream,
+    write_project,
+)
 
 # The exit code of each outcome, as docs/reports.md "Exit codes" lists them.
 EXIT_CODES = {
@@ -67,6 +74,8 @@ The measurements agree with the model.
 """
 
 IDENTITY_TERM = "Rosa Newton"
+# The author that examples/nested-paper names, which docs/venue-anonymous-review.md lists.
+GUIDE_AUTHOR = "Example Author"
 # The author is named in \author (line 3) and again in the body (line 8).
 NAMED_AUTHOR = r"""\documentclass{article}
 \title{An Anonymous Study}
@@ -425,6 +434,40 @@ class LiveFailingPolicyTests(LiveProjectTestCase):
             statuses = {item["status"] for item in _findings(report, code)}
             self.assertTrue(statuses, f"{code} did not run")
             self.assertLessEqual(statuses, {"passed", "failed"}, code)
+
+    def test_anonymous_review_guide_passes_once_the_paper_is_anonymised(self) -> None:
+        """Check that the anonymous-review guide's steps end in a passing check.
+
+        docs/venue-anonymous-review.md "Run it": after ``fledge init --preset
+        anonymous-review``, the reader lists the author in the identity_terms and
+        image_identity_terms placeholders of the written fledge.toml and runs ``fledge check``.
+        While the paper names the author, PRV001 reports its line in main.tex, never the
+        settings file that lists the name, and PRV002 the PDF text; once the paper is
+        anonymised, both pass and so does the check.
+        """
+        source = self.copy_nested_paper()
+        written = CliRunner().invoke(cli, ["init", str(source), "--preset", "anonymous-review"])
+        self.assertEqual(written.exit_code, 0, written.output)
+        list_identity_terms(source / "fledge.toml", GUIDE_AUTHOR)
+        main = source / "main.tex"
+        text = main.read_text(encoding="utf-8")
+        named = {
+            ("main.tex", number)
+            for number, line in enumerate(text.splitlines(), 1)
+            if GUIDE_AUTHOR in line
+        }
+        self.assertTrue(named, f"main.tex does not name {GUIDE_AUTHOR}")
+        report = self.check_json(str(source))
+        self.assert_outcome(report, Outcome.BLOCKED)
+        located = {(match.get("path"), match.get("line")) for match in _matches(report, "PRV001")}
+        self.assertEqual(located, named)
+        self.assert_status(report, "PRV002", "failed")
+        main.write_text(text.replace(GUIDE_AUTHOR, "Anonymous"), encoding="utf-8")
+        report = self.check_json(str(source))
+        self.assert_outcome(report)
+        for code in ("PRV001", "PRV002"):
+            with self.subTest(code=code):
+                self.assert_status(report, code, "passed")
 
     def test_arxiv_preset_checks_a_bbl_only_when_one_is_meant_for_arxiv(self) -> None:
         """Check that the arxiv preset needs no .bbl, and checks one that is meant to be uploaded.
