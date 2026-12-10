@@ -384,6 +384,7 @@ MODULES_BY_LAYER: dict[str, tuple[str, ...]] = {
         "cli.finding_view",
         "cli.html_report",
         "cli.init_command",
+        "cli.lsp_diagnostics",
         "cli.operational_titles",
         "cli.report_files",
         "cli.report_formats",
