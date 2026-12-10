@@ -318,7 +318,9 @@ runs on pushes to `main`, pull requests, manual dispatch and weekly. Every run:
 
 - runs the [locked quality gate](#run-checks) on a fresh Ubuntu runner with Python 3.13:
   Ruff, pyrefly, the strict Sphinx build and unit tests with branch coverage. It writes the
-  coverage report to the job summary;
+  coverage report to the job summary. On a pull request it also keeps the built pages for
+  seven days as the `documentation-html` artifact, which reviewers download from the run's
+  summary page to read the change as it renders;
 - lints `install.sh` with ShellCheck;
 - builds the source archive and wheel, installs the wheel into a fresh
   environment, runs `fledge --version` from another directory, inspects the

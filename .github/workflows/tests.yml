@@ -46,6 +46,16 @@ jobs:
         run: >-
           uv run --no-sync python -m sphinx -n -W --keep-going -b html
           -d "$RUNNER_TEMP/sphinx-doctrees" docs "$RUNNER_TEMP/docs-html"
+      # Reviewers download the built pages from the run's summary to read a change as it
+      # renders; only a push to main deploys them.
+      - name: Keep the built documentation of a pull request for review
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: documentation-html
+          path: ${{ runner.temp }}/docs-html
+          if-no-files-found: error
+          retention-days: 7
       # pyproject.toml sets branch and subprocess coverage and the fail_under gate.
       - name: Run unit tests with the coverage gate
         id: coverage
