@@ -138,6 +138,34 @@ These questions need a person, even when a related check passes:
 - Online checks depend on the services' current data. Their tests use simulated
   responses, so provider availability and coverage are not verified.
 
+## Editors
+
+The [language server](editor-integration.md) (`fledge lsp`) shows the findings of
+`fledge inspect` in an editor.
+
+- **Only saved files are checked.** Text you have typed but not saved is not seen, so
+  a mark can lag behind the text until you save.
+- **Checks that need a build or the PDF do not run.** Use `fledge check` or
+  `fledge prepare` for those.
+- **Online checks never run in an editor,** whatever the settings file says.
+- **A mark covers its whole line,** except for findings of the prose tools, which
+  record the words they mean. A finding without a line is marked on the first line of
+  the saved file.
+- **No quick fixes, completion or hover.** The server publishes diagnostics only.
+- **Every check copies the project,** as every Fledge command does, so the size
+  limits of an import apply and a folder with large files is checked more slowly.
+- **A folder without a settings file is checked as the editor opened it.** A
+  repository root with a symbolic link in it, such as a `.venv`, is refused; put a
+  `fledge.toml` beside the paper.
+- **With several main files and no `main` setting,** the findings follow the main
+  file saved last.
+- **A settings file that discovery refuses** cannot be approved from the editor; the
+  server has no equivalent of `--config`.
+- **The VS Code extension is built from source** and is not in the Marketplace.
+- **The Emacs setup has not been tried.** It follows Eglot's documentation; the Helix
+  setup was tried with Helix 25.07, and the server's protocol exchange is tested with
+  the client that pygls provides.
+
 ## Not yet implemented
 
 Annotated PDF output, Windows isolation and a web interface. Opt-in copy-only

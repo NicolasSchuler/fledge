@@ -86,6 +86,7 @@ class DocumentationTests(unittest.TestCase):
         self.assertEqual(INSTALLATION_GUIDE, declared + "installation.html")
         self.assertEqual(CONFIGURATION_GUIDE, declared + "configuration.html")
         self.assertEqual(EDITOR_GUIDE, declared + "editor-integration.html")
+        self.assertTrue((ROOT / "docs" / "editor-integration.md").is_file())
 
     def test_check_catalogue_table_matches_registered_rules(self) -> None:
         generator = _generator()

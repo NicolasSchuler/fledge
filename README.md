@@ -44,6 +44,9 @@ fledge prepare /path/to/paper --main main.tex --output /path/to/submission
 
 Read the [documentation](https://nicolasschuler.github.io/fledge/), starting
 with the [quick start](https://nicolasschuler.github.io/fledge/quickstart.html).
+To see the findings while you write, set up the
+[language server](https://nicolasschuler.github.io/fledge/editor-integration.html)
+for your editor.
 
 ## License
 

@@ -86,6 +86,10 @@ it detected. To upgrade, run the same command with the newer tag and `--force`.
 To remove Fledge, use `pipx uninstall fledge-latex` or
 `uv tool uninstall fledge-latex`.
 
+The language server that shows findings in an editor (`fledge lsp`) needs one more
+package, which comes with the `lsp` extra; [see findings in your editor](editor-integration.md#install-the-server)
+has the commands.
+
 ```{warning}
 The PyPI package named `fledge` is an unrelated project, so `pip install fledge`
 does not install this tool. Fledge's own distribution is named `fledge-latex`.
@@ -156,6 +160,7 @@ route has not been tested live.
 | --- | --- |
 | `inspect`, `bib check` | Python package only; with TeX installed, `kpsewhich` also confirms files that the TeX installation supplies |
 | `submission-text`, `init`, `rules`, `rule` | Python package only |
+| `lsp` | Python package with the `lsp` extra ([editor setup](editor-integration.md)); `kpsewhich` as for `inspect` |
 | `check`, `prepare`, `doctor` | `latexmk`, the selected TeX engine and packages, the bibliography backend (BibTeX or [Biber](workflow-reference.md#biber-on-macos)), plus Poppler |
 | PDF analysis and comparison | `pdfinfo`, `pdftotext`, `pdftoppm`, `pdffonts`, `pdfdetach`, `pdfimages` |
 

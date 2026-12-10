@@ -35,6 +35,7 @@ submission-text
 doctor
 reports
 chktex
+editor-integration
 continuous-integration
 troubleshooting
 faq

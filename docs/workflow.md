@@ -69,6 +69,7 @@ your project ──copy──▶ snapshot ──build──▶ baseline PDF
 | `fledge doctor` | Builds a tiny built-in document to test the TeX and Poppler setup ([details](doctor.md)) |
 | `fledge init [DIRECTORY]` | Writes a starter `fledge.toml`, optionally from a preset |
 | `fledge rules` and `fledge rule CODE` | List the checks, or explain one ([catalogue](checks.md)) |
+| `fledge lsp` | Serves the checks of `inspect` to an editor, which shows the findings on open and save ([details](editor-integration.md)) |
 
 INPUT is the paper's folder or ZIP. A `.tex` file works too: `fledge check
 paper/main.tex` means `fledge check paper --main main.tex`, and a note says so.

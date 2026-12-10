@@ -11,6 +11,15 @@ The version is defined once, as `__version__` in `src/latexprep/__init__.py`.
 
 ### Added
 
+- **`fledge lsp` shows findings in an editor as you write.** The new language server
+  checks a paper whenever one of its LaTeX or bibliography files is opened or saved and
+  publishes the findings of `fledge inspect` as diagnostics of every project file, with
+  the code, the message and the next step. It uses the settings of the project's
+  settings file, never runs TeX and never goes online. It needs the `pygls` package,
+  which comes with the new optional `lsp` extra; every other command works without it.
+  The source includes a VS Code and Cursor extension (`editors/vscode`), and the
+  documentation shows the setup for Helix and Emacs.
+
 - **`TEX014` reports a package the build engine cannot run, before any build.** A
   document that loads fontspec, unicode-math, polyglossia, fontsetup or xltxtra needs
   XeLaTeX or LuaLaTeX, xeCJK and mathspec need XeLaTeX, and luacode, luatexja and

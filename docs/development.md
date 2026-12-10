@@ -27,8 +27,9 @@ fledge prepare examples/nested-paper --main main.tex --layout flat \
 `uv tool install .` or another package manager also exposes the `fledge`
 executable.
 
-The `dev` extra provides pytest with pytest-xdist, Ruff and pyrefly; `docs` provides Sphinx and MyST; `build`
-provides the Python distribution builder. None installs TeX or PDF tools.
+The `dev` extra provides pytest with pytest-xdist, Ruff, pyrefly and pygls; `docs` provides Sphinx and MyST; `build`
+provides the Python distribution builder; `lsp` provides pygls alone, for the language server (`fledge lsp`).
+None installs TeX or PDF tools. The tests of the language server are skipped where pygls is missing.
 
 ## Build the documentation
 
