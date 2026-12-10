@@ -27,6 +27,7 @@ from latexprep.checks.submission.readiness_checks import check_submission_readin
 from latexprep.cli import USAGE_EXIT_CODE, cli
 from latexprep.cli.cli_completion import complete_check_codes, complete_check_selectors
 from latexprep.cli.rule_catalogue_view import print_rule_explanation
+from latexprep.core.documentation_links import check_url
 from latexprep.core.errors import PreparationError
 from latexprep.core.options.pdf_artwork_options import configured_artwork_rules
 from latexprep.core.options.pdf_check_options import configured_pdf_check_rules
@@ -447,6 +448,22 @@ class RuleExplanationTests(unittest.TestCase):
                 item = json.loads(CliRunner().invoke(cli, ["rule", code, "--json"]).stdout)
                 self.assertTrue(item["reviewable"])
                 self.assertTrue(item["commands"])
+
+    def test_explanation_links_the_check_to_its_entry_in_the_catalogue(self) -> None:
+        address = "https://nicolasschuler.github.io/fledge/checks.html#tex005"
+        result = CliRunner().invoke(cli, ["rule", "tex005"])
+        self.assertEqual(result.exit_code, 0, result.output)
+        self.assertIn(f"\nDocs: {address}\n", result.stdout)
+        # A narrow terminal wraps the line itself, so the address stays whole for copying.
+        console = Console(file=io.StringIO(), width=30, record=True)
+        print_rule_explanation(get_rule("TEX005"), console, defaults=Settings())
+        self.assertIn(f"Docs: {address}", console.export_text())
+        payload = json.loads(CliRunner().invoke(cli, ["rule", "TEX005", "--json"]).stdout)
+        self.assertEqual(payload["documentation_url"], address)
+        listed = json.loads(CliRunner().invoke(cli, ["rules", "--json"]).stdout)["rules"]
+        self.assertEqual(
+            [row["documentation_url"] for row in listed], [check_url(row["code"]) for row in listed]
+        )
 
     def test_pdf207_explains_top_level_and_table_settings_separately(self) -> None:
         result = CliRunner().invoke(cli, ["rule", "PDF207"], terminal_width=200)

@@ -21,6 +21,7 @@ source_suffix = {".md": "markdown"}
 root_doc = "index"
 exclude_patterns = ["_build"]
 myst_heading_anchors = 4
+myst_enable_extensions = ["attrs_inline"]
 nitpicky = True
 smartquotes = False
 

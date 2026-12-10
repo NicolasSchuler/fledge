@@ -396,7 +396,7 @@ The `fledge` CLI entry points, exit codes, option helpers, terminal/compact/HTML
 | `cli._previews` | The PDF-differences section of the HTML report: before and after page images |
 | `cli._prose_report` | Compact prose section, repeated unknown-word digest and readability line across report formats |
 | `cli._regions` | SVG diagrams of the page regions a PDF finding reports, for the HTML report |
-| `cli._text` | Escaping of report values for the HTML renderers |
+| `cli._text` | Escaping of report values for the HTML renderers, and the links of check codes |
 | `cli.app` | The `fledge` command line: commands, options and exit codes |
 | `cli.bib_edits_export` | Export reviewable `[[bibliography_transform.field_edits]]` TOML drafts from online findings |
 | `cli.ci_annotations` | GitHub Actions workflow annotations for a report, one escaped command per line |

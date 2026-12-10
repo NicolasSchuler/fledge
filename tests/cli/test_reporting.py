@@ -38,6 +38,7 @@ from latexprep.cli.report_formats import (
     working_directory_path,
 )
 from latexprep.cli.terminal_report import render_terminal
+from latexprep.core.documentation_links import check_url
 from latexprep.core.execution_records import CheckSelectionRecord
 from latexprep.core.findings import Finding
 from latexprep.core.measurement_findings import measurement_finding
@@ -127,13 +128,50 @@ class RenderTests(unittest.TestCase):
         self.assertNotIn("script", parser.tags)
         self.assertNotIn("img", parser.tags)
         self.assertNotIn("iframe", parser.tags)
+        # The one address that leaves the page is the check's entry in the check catalogue.
+        catalogue_entry = check_url(str(report.findings[0].code))
+        self.assertIn(("href", catalogue_entry), parser.attributes)
         for name, value in parser.attributes:
             self.assertFalse(name.startswith("on"))
             self.assertNotIn(name, {"src", "srcdoc"})
-            if name == "href":
+            if name == "href" and value != catalogue_entry:
                 self.assertFalse(value.startswith(("http:", "https:", "javascript:", "//")))
         self.assertIn("Content-Security-Policy", rendered)
         self.assertIn("Next action:", rendered)
+
+    def test_html_links_each_check_code_to_its_entry_in_the_check_catalogue(self):
+        report = Report(
+            "check",
+            outcome=Outcome.BLOCKED,
+            findings=[
+                Finding("source.edit_marker", "Unfinished text marker TODO.", path="main.tex"),
+                Finding("build.failed", "The TeX build failed.", path="main.tex"),
+                Finding(
+                    "style.prose_typos",
+                    "vale: Use 'data set' instead of 'dataset'.",
+                    severity="warning",
+                    path="main.tex",
+                    line=3,
+                    details={"tool": "vale", "linter_rule": "Vale.Terms"},
+                ),
+                Finding(
+                    "style.reference_tie",
+                    "Put a tie before \\ref.",
+                    severity="suggestion",
+                    path="main.tex",
+                    line=4,
+                ),
+            ],
+        )
+        rendered = render_html(report)
+        site = "https://nicolasschuler.github.io/fledge/checks.html"
+        for code in ("TEX001", "STY402", "STY301"):
+            with self.subTest(code=code):
+                self.assertIn(
+                    f'<a href="{site}#{code.lower()}" rel="noreferrer">{code}</a>', rendered
+                )
+        # A result without a code has no entry in the catalogue, so its name is not a link.
+        self.assertIn("<h3>build.failed — ", rendered)
 
     def test_pdf_region_diagrams_use_recorded_geometry_and_safe_local_links(self):
         report = Report(
