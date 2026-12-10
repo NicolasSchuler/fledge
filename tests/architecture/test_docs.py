@@ -65,6 +65,16 @@ FROZEN_PUBLISHED_PATHS = (
 FROZEN_README_IMAGES = ("docs/_static/logo.png",)
 # Stands for an f-string part that is known only at run time; it ends any address.
 RUN_TIME_PART = "\x00"
+# A fenced code block that readers paste into a shell, with its body.
+SHELL_CODE_BLOCK = re.compile(
+    r"^[ \t]*(?P<fence>`{3,}|~{3,})[ \t]*(?:sh|bash|shell|console|zsh)[ \t]*\n"
+    r"(?P<body>.*?)^[ \t]*(?P=fence)[ \t]*$",
+    re.MULTILINE | re.DOTALL,
+)
+# The characters after which a shell word starts, so that a "#" there starts a comment.
+SHELL_WORD_START = frozenset(" \t;&|()")
+# A here-document operator with its delimiter, such as <<'TEX' or <<-EOF.
+HERE_DOCUMENT = re.compile(r"<<(-?)[ \t]*(['\"]?)([^\s'\"<>;&|()]+)\2")
 
 
 def _generator():
@@ -380,6 +390,58 @@ class DocumentationTests(unittest.TestCase):
                     _assert_valid_cli_invocation(self, invocation)
         self.assertGreater(checked, 60, "expected published docs to contain CLI invocations")
 
+    def test_copyable_shell_blocks_hold_no_comments(self) -> None:
+        """Check that no shell code block of the docs pages or the README holds a comment.
+
+        Readers paste these blocks into a terminal. The default shell of macOS, zsh, does not
+        treat ``#`` at its prompt as the start of a comment, so a pasted
+        ``fledge init paper  # writes paper/fledge.toml`` passes the comment to the command,
+        which fails with "Got unexpected extra arguments". Explanations go into the prose
+        around the block.
+        """
+        found = []
+        checked = 0
+        for path in [*sorted((ROOT / "docs").glob("*.md")), ROOT / "README.md"]:
+            text = path.read_text(encoding="utf-8")
+            for block in SHELL_CODE_BLOCK.finditer(text):
+                checked += 1
+                first_line = text.count("\n", 0, block.start("body")) + 1
+                lines = block.group("body").splitlines()
+                found.extend(
+                    f"{path.relative_to(ROOT)}:{first_line + index}: {lines[index].strip()}"
+                    for index in _shell_comment_lines(lines)
+                )
+        self.assertGreater(checked, 40, "no shell code blocks found; is the pattern stale?")
+        self.assertEqual(found, [], "move these comments into the prose around the block")
+
+    def test_shell_comments_start_only_at_a_word_outside_quotes_and_data(self) -> None:
+        """Check where ``_shell_comment_lines`` finds a comment.
+
+        A ``#`` starts a comment at the start of a line or after a blank or an operator. Inside
+        a word (an address with an anchor, ``$#``), inside quotes, also across lines, after a
+        backslash and in the body of a here-document it starts none.
+        """
+        script = [
+            "fledge init paper --preset arxiv  # writes paper/fledge.toml",
+            "# a line of its own",
+            "  # indented",
+            "fledge check paper;# after an operator",
+            "open https://nicolasschuler.github.io/fledge/quickstart.html#anchor",
+            "echo \"# double\" '# single' \\# $# ${#name}",
+            'echo "a string that goes on',
+            '# on the next line"',
+            "cat > main.tex <<'TEX'",
+            r"\newcommand{\pair}[2]{ #1 and #2}",
+            "It's data, apostrophe included.",
+            "TEX",
+            "cat <<-EOF",
+            "\t# indented data",
+            "\tEOF",
+            "fledge rule TEX005  # after the here-documents",
+            "grep -c x <<< '# a here-string'",
+        ]
+        self.assertEqual(_shell_comment_lines(script), [0, 1, 2, 3, 15])
+
     def test_every_public_cli_option_is_documented(self) -> None:
         docs_text = "\n".join(
             path.read_text(encoding="utf-8")
@@ -610,6 +672,70 @@ def _doc_cli_invocations(text: str) -> list[str]:
             if line.startswith("fledge "):
                 invocations.append(re.split(r"\s(?:\|\||&&|\||;|#)", line, maxsplit=1)[0])
     return invocations
+
+
+def _shell_comment_lines(lines: list[str]) -> list[int]:
+    """Return the index of each line of a shell script on which a comment starts.
+
+    A ``#`` starts a comment where it starts a word: at the start of a line or after a blank
+    or an operator, outside quotes and not after a backslash. Quotes may span lines. The
+    bodies of here-documents are data and are skipped.
+
+    Args:
+        lines: The lines of a shell code block.
+
+    Returns:
+        The zero-based indexes of the lines that hold a comment, in order.
+    """
+    commented: list[int] = []
+    quote = ""
+    here_documents: list[re.Match[str]] = []
+    for index, line in enumerate(lines):
+        if here_documents:
+            delimiter = here_documents[0].group(3)
+            if (line.lstrip("\t") if here_documents[0].group(1) == "-" else line) == delimiter:
+                here_documents.pop(0)
+            continue
+        has_comment, quote, here_documents = _scan_shell_line(line, quote)
+        if has_comment:
+            commented.append(index)
+    return commented
+
+
+def _scan_shell_line(line: str, quote: str) -> tuple[bool, str, list[re.Match[str]]]:
+    """Read one line of a shell script as far as a comment.
+
+    Args:
+        line: The line.
+        quote: The quote that is open at the start of the line, or an empty string.
+
+    Returns:
+        Whether a comment starts on the line, the quote that is still open at its end, and
+        the here-documents that the line opens, whose bodies follow it in order.
+    """
+    here_documents: list[re.Match[str]] = []
+    previous = " "
+    column = 0
+    while column < len(line):
+        character = line[column]
+        if quote == "'":
+            quote = "" if character == "'" else quote
+        elif character == "\\":
+            column += 1  # the next character is taken literally
+        elif quote:
+            quote = "" if character == '"' else quote
+        elif character in "'\"":
+            quote = character
+        elif character == "#" and previous in SHELL_WORD_START:
+            return True, quote, here_documents
+        elif line.startswith("<<<", column):
+            column += 2  # a here-string, which reads no lines
+        elif here_document := HERE_DOCUMENT.match(line, column):
+            here_documents.append(here_document)
+            column = here_document.end() - 1
+        previous = line[column] if column < len(line) else " "
+        column += 1
+    return False, quote, here_documents
 
 
 def _assert_valid_cli_invocation(test: unittest.TestCase, invocation: str) -> None:

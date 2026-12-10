@@ -9,12 +9,15 @@ or permissions.
 ## Install the skill
 
 From a source checkout or extracted source distribution, copy the skill folder into
-the agent's skill directory. For Claude Code:
+the agent's skill directory. For Claude Code, install it for all your projects:
 
 ```sh
-# For all your projects:
 mkdir -p ~/.claude/skills && cp -R skills/fledge ~/.claude/skills/
-# Or only for one paper repository:
+```
+
+Or install it only for one paper repository:
+
+```sh
 mkdir -p /path/to/paper/.claude/skills && cp -R skills/fledge /path/to/paper/.claude/skills/
 ```
 

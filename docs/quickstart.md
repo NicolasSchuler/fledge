@@ -15,11 +15,16 @@ that check.
 
 ## 2. Inspect the sources
 
-Replace the path and the root filename:
+Replace the path with your project folder:
 
 ```sh
-fledge inspect /path/to/paper --main main.tex
+fledge inspect /path/to/paper
 ```
+
+Fledge finds the main file itself when the folder holds one document; for a
+folder with several, such as a paper and its slides, add `--main main.tex` to
+each command, as [`TEX324`](troubleshooting.md#tex324-ambiguous-main-file)
+explains.
 
 `inspect` reads your sources and bibliography in seconds without compiling, so
 it needs no TeX and finds missing files, undefined citations and leftover TODO
@@ -36,7 +41,7 @@ release than the one Overleaf uses.
 ## 3. Prepare your project
 
 ```sh
-fledge prepare /path/to/paper --main main.tex --output /path/to/submission
+fledge prepare /path/to/paper --output /path/to/submission
 ```
 
 The output folder must be new or empty and must lie outside the project. Fledge
@@ -96,7 +101,7 @@ A blocked run lists what to fix, errors first. Here the citation key
 
 ```text
 Blocked — selected source, bibliography, privacy, isolated build and PDF checks
-3 errors, 1 warning, 1 incomplete, 6 not applicable, 5 passed results
+3 errors, 2 warnings, 1 incomplete, 6 not applicable, 5 passed results
 Document: main.tex
 …
 BIB101  Source citation coverage  [ERROR / failed]
@@ -113,7 +118,8 @@ Blocked: 4 problems to fix. Start with BLD001 (Undefined citations in build log)
 The fix is to correct the key to `knuth1984` in `sections/results.tex` and run
 the command again. The other findings in this run (`BLD001` undefined citation,
 `BLD002` undefined references, the incomplete baseline build) have the same cause
-and disappear with it, as does the `BIB102` warning that the entry is unused.
+and disappear with it, as do the `BIB102` warning that the entry is unused and
+the `BLD019` warning that the bibliography is empty.
 Checks that depend on a successful build are listed as not run rather than
 passed. One mistake often produces several findings, so fix the one that names
 the cause and rerun before working down the list.
@@ -138,7 +144,7 @@ is going. Presets are starting points for an `arxiv` upload, an
 ```sh
 fledge init --list
 fledge init /path/to/paper --preset arxiv
-fledge prepare /path/to/paper --main main.tex --output /path/to/submission-2
+fledge prepare /path/to/paper --output /path/to/submission-2
 ```
 
 `fledge init` writes a commented `fledge.toml` into the project; edit its

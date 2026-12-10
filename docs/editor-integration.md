@@ -35,11 +35,16 @@ is marked on the first line of the file you saved.
 The server needs the `pygls` package, which Fledge installs only with its `lsp` extra;
 every other command works without it. The language server is newer than the `v0.4.0`
 tag, so until a newer tag is on the
-[tags page](https://github.com/NicolasSchuler/fledge/tags), install the `main` branch:
+[tags page](https://github.com/NicolasSchuler/fledge/tags), install the `main` branch
+with pipx:
 
 ```sh
 pipx install --force "fledge-latex[lsp] @ git+https://github.com/NicolasSchuler/fledge.git@main"
-# or
+```
+
+Or with uv:
+
+```sh
 uv tool install --force "fledge-latex[lsp] @ git+https://github.com/NicolasSchuler/fledge.git@main"
 ```
 

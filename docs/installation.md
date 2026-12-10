@@ -69,12 +69,21 @@ such as a clone of the newer tag.
 
 Fledge is not on PyPI yet; a release there, as `fledge-latex`, is planned. Until
 then, install a release tag straight from GitHub into its own environment with
-either tool. Both need Git:
+either tool. Both need Git. With pipx:
 
 ```sh
 pipx install "git+https://github.com/NicolasSchuler/fledge.git@v0.4.0"
-# or
+```
+
+Or with uv:
+
+```sh
 uv tool install "git+https://github.com/NicolasSchuler/fledge.git@v0.4.0"
+```
+
+Then check that the command runs:
+
+```sh
 fledge --version
 ```
 
