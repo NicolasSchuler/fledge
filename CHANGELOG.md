@@ -54,6 +54,19 @@ The version is defined once, as `__version__` in `src/latexprep/__init__.py`.
 
 ### Fixed
 
+- **`PRV001` no longer reports the settings file that lists the identity terms.** After
+  you followed the anonymous-review guide and listed the authors in `identity_terms`,
+  `fledge inspect` and `fledge check` blocked on `fledge.toml` itself. The settings file
+  the run uses is now left out of the source identity-term scan while it lies in the
+  project and does not ship; a settings file that ships through `[package] include`,
+  `required_deliverables` or `template_references` is still searched.
+
+- **`fledge rule` names tuning settings as a settings file writes them.** The Tuning
+  line of eleven checks (TEX009, TEX012, FMT001, PDF101, PDF102, PDF103, PDF109, PDF114,
+  PDF115, PKG303 and MAN201) printed names that a settings file rejects, such as
+  `None.page_size_tolerance_pt` or `bbl_checks.venue_runs_bibliography_tools`. It now
+  prints the real keys, and a test loads every printed name from a settings file.
+
 - **Overlapping preparations no longer share a partially written output folder.** Fledge
   stages each output privately. If a destination appears before commit, the run leaves
   it alone rather than replacing it or removing it during rollback.
@@ -365,6 +378,33 @@ The version is defined once, as `__version__` in `src/latexprep/__init__.py`.
 
 ### Changed
 
+- **A passing run says what to do next.** `inspect` suggests `fledge check` and `check`
+  suggests `fledge prepare`, keeping the input and the options that decided the result;
+  `prepare` names the ZIP to upload, and `doctor` suggests `fledge inspect`. Compact, CI
+  and JSON output are unchanged.
+
+- **The "Not checked" hint follows the run's preset.** It no longer suggests the
+  camera-ready preset whatever the run used and no longer counts the other opt-in
+  checks; without a preset it points to `fledge init --list`.
+
+- **`fledge --help` leads with what Fledge does.** It starts with "Turn your LaTeX
+  project into a submission ZIP that is proven to rebuild the same PDF." and ends with
+  the inspect, check and prepare workflow and a link to the documentation. Every
+  command's help shows its examples before its options.
+
+- **`fledge init --preset anonymous-review` names `identity_terms` and
+  `image_identity_terms` first,** because the identity checks search for nothing until
+  they are filled in.
+
+- **The macOS installer ends with `fledge doctor`** and, when `~/.local/bin` is not on
+  PATH, the line to add to `~/.zshrc`. On other systems it points to the installation
+  page of the documentation site.
+
+- **The settings reference speaks TOML instead of Python.** Descriptions say *unset*
+  where they said `None`, defaults such as the number of jobs are written in words, and
+  lists are shown as TOML arrays. Rule texts, the PDF313 color-space messages and the
+  preset comments use American spelling.
+
 - **Spelling fills at most half of a prose linter's listing (`STY402`).** Each linter
   lists at most 50 suggestions. Every unknown word of jargon counted as a distinct
   spelling issue and was listed first, so on real papers Vale's 50 entries were almost
@@ -424,6 +464,22 @@ The version is defined once, as `__version__` in `src/latexprep/__init__.py`.
 - **Clearer evidence for DBLP's escaped underscores (`BIB006`, `BIB106`).** A DOI or URL
   that contains `\_` now says that a style reading the field verbatim keeps the backslash,
   and to write a plain underscore, instead of a generic note about markup.
+
+### Documentation
+
+- **Documentation addresses that Fledge prints are checked.** A test resolves every
+  address of the documentation site found in the code, the README, the editor extension,
+  the agent skill and the report schema: the page must exist, and an anchor such as
+  `troubleshooting.html#build-failed` must be an explicit label, so rewording a heading
+  no longer moves an address that released versions and saved reports keep. Pull
+  requests keep the built documentation for seven days as the `documentation-html`
+  artifact.
+
+- **A README image generated from a demo paper.** `docs/_static/hero-inspect.svg` shows
+  `fledge inspect paper` on `examples/demo-paper`, a short paper with three planted
+  problems. `scripts/generate_doc_samples.py` regenerates it, CI checks that it is
+  current, and every unit job compares the same run as plain text with
+  `tests/golden/hero-inspect.txt`.
 
 ## [0.4.0] - 2026-11-13
 
