@@ -244,10 +244,10 @@ RULES = (
     Rule(
         code="PDF313",
         name="figure.color_space",
-        title="Required figure colour space",
+        title="Required figure color space",
         description=(
             "Opt-in required_color_space ('rgb' or 'cmyk'): classify MuPDF trace "
-            "colour-space names in each included PDF figure (included_figure_artwork) or the whole "
+            "color-space names in each included PDF figure (included_figure_artwork) or the whole "
             "PDF (rendered_pdf_artwork), and PNG/JPEG figure headers in the selected source graph. "
             "Grayscale satisfies either family; unclassified spaces and missing tools are "
             "inconclusive. In the source-graph header check, PDF, EPS and PS figures are not "
@@ -260,7 +260,7 @@ RULES = (
             "tests.unit.checks.submission.test_submission_readiness.FigureTests.test_raster_color_space_policy_parses_png_and_jpeg_headers",
         ),
         fix=(
-            "Re-export the reported figures in the required colour space (grayscale is "
+            "Re-export the reported figures in the required color space (grayscale is "
             "accepted for either), or correct required_color_space."
         ),
         triggers=_artwork_triggers((("required_color_space", None),)),

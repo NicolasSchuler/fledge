@@ -74,8 +74,8 @@ RULES = (
         title="Published versions of preprints",
         description=(
             "Surface Crossref published-version relations or title-search candidates for "
-            "explicitly identified preprints, recognised as the offline preprint suggestion "
-            "(BIB111) recognises them; never infer that similar titles establish the same work. "
+            "explicitly identified preprints, recognized as the offline preprint suggestion "
+            "(BIB111) recognizes them; never infer that similar titles establish the same work. "
             "An arXiv DOI, which Crossref never holds, and a DOI that Crossref does not find "
             "lead to the title search."
         ),

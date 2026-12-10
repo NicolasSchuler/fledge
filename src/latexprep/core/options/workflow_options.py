@@ -26,6 +26,7 @@ from .option_config import (
 # Bounds on a workflow: baseline builds that confirm the source builds repeatably, and
 # the documents of one job.
 MAX_BASELINE_RUNS = 5
+# The Attributes docstrings below state these two numbers for the settings reference.
 MAX_DOCUMENTS = 32
 MAX_DOCUMENT_NAME_CHARACTERS = 64
 _DOCUMENT_NAME = re.compile(rf"[A-Za-z0-9][A-Za-z0-9_-]{{0,{MAX_DOCUMENT_NAME_CHARACTERS - 1}}}")
@@ -112,9 +113,8 @@ class DocumentOptions:
     without ``..`` or ``main`` is not a ``.tex`` file.
 
     Attributes:
-        name: The label of the document's stages and files in reports: 1 to
-            ``MAX_DOCUMENT_NAME_CHARACTERS`` letters, digits, underscores or hyphens,
-            starting with a letter or digit.
+        name: The label of the document's stages and files in reports: 1 to 64
+            letters, digits, underscores or hyphens, starting with a letter or digit.
         main: The document's root ``.tex`` file, relative to ``source_directory``.
         source_directory: The directory that holds the document's sources; it may be
             ``.``.
@@ -162,11 +162,11 @@ class WorkflowOptions:
 
     Attributes:
         FIELD_BOUNDS: The bounds :func:`validate_scalars` applies to ``baseline_runs``.
-        documents: The documents of the job, at most ``MAX_DOCUMENTS``; their names must
-            differ, ignoring case. Without documents the job prepares the single document
+        documents: The documents of the job, at most 32; their names must differ,
+            ignoring case. Without documents the job prepares the single document
             selected by ``main`` or found in the project.
         baseline_runs: How many times to build the unmodified source to confirm the build
-            is repeatable, from 1 to ``MAX_BASELINE_RUNS``.
+            is repeatable.
         comparison: How much a rendered page may differ from its reference.
     """
 

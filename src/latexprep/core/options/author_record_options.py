@@ -28,7 +28,7 @@ class AuthorRecordOptions:
     Attributes:
         author_command: The record-opening command, without the backslash.
         required_author_fields: The associated commands, without the backslash, that each
-            record must contain; an empty tuple disables the check.
+            record must contain; an empty list disables the check.
     """
 
     author_command: str = "author"

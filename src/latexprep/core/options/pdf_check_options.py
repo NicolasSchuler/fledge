@@ -117,8 +117,8 @@ class PdfRegion:
         top_pt: The top edge.
         right_pt: The right edge, right of ``left_pt``.
         bottom_pt: The bottom edge, below ``top_pt``.
-        min_text_size_pt: The smallest text size allowed in the region, or ``None``; every
-            text size region needs one.
+        min_text_size_pt: The smallest text size allowed in the region; every text size
+            region needs one, and other regions ignore it.
     """
 
     FIELD_BOUNDS: ClassVar[dict[str, Bounds]] = {
@@ -201,7 +201,7 @@ class PdfCheckOptions:
         min_text_size_pt: The smallest reported text size allowed anywhere.
         text_size_regions: Regions with a minimum text size of their own.
         printable_margins_pt: The margins that text boxes are compared with, as
-            (left, top, right, bottom) points.
+            [left, top, right, bottom] points.
         printable_regions: The regions that text boxes must lie inside.
         overlap_min_area_ratio: The intersection area ratio from which two text boxes are
             an overlap candidate.
@@ -214,22 +214,23 @@ class PdfCheckOptions:
         ink_difference: The gray difference from the paper that counts as ink.
         required_metadata: The PDF metadata fields that must be present and nonempty.
         expected_metadata: The expected value of each named metadata field, as
-            (field, value) pairs.
+            [field, value] pairs.
         require_tagged: Whether the PDF must be reported as tagged.
         require_language: Whether the catalog must declare a language.
-        expected_language: The language tag the catalog must declare, or ``None``.
+        expected_language: The language tag the catalog must declare; unset accepts any
+            tag.
         forbidden_annotation_types: The annotation subtypes that must not occur, as PDF
             names without a leading slash.
         forbidden_action_types: The action types that must not occur, as PDF names without
             a leading slash.
         min_stroke_width_pt: The thinnest stroke allowed.
-        allowed_color_spaces: The colour-space names that rendering may use.
+        allowed_color_spaces: The color-space names that rendering may use.
         min_text_contrast: The lowest contrast ratio of text against
             ``contrast_background_rgb``; requires it.
-        contrast_background_rgb: The assumed uniform background, as (red, green, blue)
+        contrast_background_rgb: The assumed uniform background, as [red, green, blue]
             components from 0 to 1.
         min_grayscale_luminance_difference: The smallest luminance difference between
-            distinct colours of a page.
+            distinct colors of a page.
         require_embedded_figure_fonts: Whether the fonts of included PDF figures must be
             embedded.
         forbid_type3_figure_fonts: Whether included PDF figures must not use Type 3 fonts.
@@ -247,15 +248,16 @@ class PdfCheckOptions:
         require_display_doc_title: Whether ``/ViewerPreferences /DisplayDocTitle true`` is
             required.
         require_xmp_info_sync: Whether XMP ``dc:title``/``dc:creator`` must match InfoDict.
-        rendered_printable_margins_pt: Margins ``(left, top, right, bottom)`` checked against
+        rendered_printable_margins_pt: Margins ``[left, top, right, bottom]`` checked against
             rendered page ink via ``pdftoppm``.
-        rendered_margin_exempt_bands_pt: ``(top_pt, bottom_pt)`` header/footer band heights
+        rendered_margin_exempt_bands_pt: ``[top_pt, bottom_pt]`` header/footer band heights
             exempt from rendered margin bleed checks.
         detect_invisible_text: Whether hidden, transparent, or micro-font text is flagged.
         min_visible_font_size_pt: Minimum font size in points below which traced text is
             flagged as micro-font text when ``detect_invisible_text`` is enabled.
         verapdf_profile: ISO PDF/UA or PDF/A validation profile passed to optional veraPDF
-            (such as ``ua2``, ``ua1``, ``wt1r``, ``2b``, or ``4``), or ``None``.
+            (such as ``ua2``, ``ua1``, ``wt1r``, ``2b``, or ``4``); unset uses no built-in
+            profile.
         verapdf_profile_file: Optional path to a custom veraPDF XML validation profile
             passed via ``--profile`` (mutually exclusive with ``verapdf_profile``).
         verapdf_max_failures_displayed: Maximum failed checks reported per rule by
@@ -263,7 +265,7 @@ class PdfCheckOptions:
         verapdf_memory_mb: Memory budget in MiB allocated to sandboxed veraPDF JVM runs
             (256 to 8192, default 512).
         max_ink_coverage_pct: Maximum per-page CMYK total area ink coverage percentage
-            measured via optional Ghostscript (1 to 400), or ``None``.
+            measured via optional Ghostscript (1 to 400); unset means no limit.
         report_color_pages: Whether optional Ghostscript inventories pages using non-zero
             cyan, magenta, or yellow ink.
         ink_coverage_dpi: Ghostscript rendering DPI for ``ink_cov`` (36 to 300, default 75).
@@ -452,7 +454,7 @@ class PdfCheckOptions:
         require_text("expected_language", self.expected_language, allow_none=True)
 
     def _validate_names(self) -> None:
-        """Check the forbidden PDF names and the allowed colour spaces.
+        """Check the forbidden PDF names and the allowed color spaces.
 
         Raises:
             SettingsError: A forbidden type is not a PDF name, or a list repeats an entry.

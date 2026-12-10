@@ -61,7 +61,7 @@ _RENDERED_FIGURE_RULES: Final = frozenset(
 
 
 async def _read_trace(session: PdfToolSession, pages: int) -> TracedDocument:
-    """Read one MuPDF trace, parsed once and shared by the drawing and colour-space measurements.
+    """Read one MuPDF trace, parsed once and shared by the drawing and color-space measurements.
 
     Args:
         session: The PDF tool session that runs the trace.
@@ -119,12 +119,12 @@ async def _drawing_findings(
 async def _color_space_finding(
     session: PdfToolSession, trace: TracedDocument, required: ColorSpaceFamily
 ) -> Finding:
-    """Compare the colour spaces of the trace with ``required``; unavailable on failure.
+    """Compare the color spaces of the trace with ``required``; unavailable on failure.
 
     Args:
         session: The PDF tool session.
         trace: The MuPDF trace.
-        required: The required colour family.
+        required: The required color family.
 
     Returns:
         The finding.

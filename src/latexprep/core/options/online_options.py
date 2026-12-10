@@ -367,7 +367,8 @@ class OnlineOptions:
         online_providers: Metadata providers queried by ``online_grounding`` (``crossref``,
             ``dblp``, ``openalex``, ``datacite``).
         online_replication_urls: The configured links of the replication link check.
-        online_contact_email: The contact address for Crossref's polite pool, or ``None``.
+        online_contact_email: The contact address for Crossref's polite pool; unset sends
+            no address.
         online_max_requests: The request budget of the whole job.
         online_timeout_seconds: The request timeout, in seconds.
         online_max_redirects: The most redirects one request follows.

@@ -65,17 +65,18 @@ class PdfInspectionOptions:
         require_subset_fonts: Whether reported non-Type-3 fonts must be subsetted.
         allowed_font_families: Font base-name prefixes/families allowed in the PDF.
         forbidden_font_families: Font base-name prefixes/families forbidden in the PDF.
-        min_pdf_version: Minimum PDF version (such as ``"1.4"``), or ``None``.
-        max_pdf_version: Maximum PDF version (such as ``"1.7"``), or ``None``.
-        max_image_aspect_distortion: Maximum allowed ``max(x_dpi, y_dpi)/min(x_dpi, y_dpi)``
-            ratio (strictly greater than ``1.0``), or ``None``.
+        min_pdf_version: Minimum PDF version (such as ``"1.4"``); unset means no minimum.
+        max_pdf_version: Maximum PDF version (such as ``"1.7"``); unset means no maximum.
+        max_image_aspect_distortion: The largest allowed ratio of an image placement's
+            higher effective DPI to its lower one (above ``1.0``); unset means no limit.
         forbidden_image_encodings: Disallowed ``pdfimages`` encoding names (such as
             ``"jbig2"``, ``"jpx"``).
-        max_image_bpc: Maximum allowed bits per component for raster images, or ``None``.
+        max_image_bpc: Maximum allowed bits per component for raster images; unset means
+            no limit.
         max_image_bytes: Maximum allowed compressed stream size in bytes for one raster
-            image, or ``None``.
-        max_image_dpi: Maximum allowed effective DPI on either axis for a raster placement,
-            or ``None``.
+            image; unset means no limit.
+        max_image_dpi: Maximum allowed effective DPI on either axis for a raster
+            placement; unset means no limit.
     """
 
     FIELD_BOUNDS: ClassVar[dict[str, Bounds]] = {

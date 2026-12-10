@@ -273,16 +273,16 @@ inspection and the PDF comparison. The defaults run the real tools. Tests pass
 `controlled_backends(build=..., inspect_pdf=..., compare_pdfs=...)` from
 `tests/support.py` instead of patching module globals; each argument is an async
 function, a value to return, or an exception to raise. Patch a module global only
-to test genuinely global behaviour, such as the lookup of the host's tools or a
+to test genuinely global behavior, such as the lookup of the host's tools or a
 module-wide limit.
 
 ## Golden outputs
 
 `tests/cli/test_golden_outputs.py` compares outputs with files in `tests/golden/`:
-the `--help` text of every command (at width 100, without colour), and the JSON
+the `--help` text of every command (at width 100, without color), and the JSON
 report of a `check` run with controlled backends together with its terminal
 summary and its compact, CI-annotation and HTML renderings. The JSON report and
-the run details inside the HTML are normalised first: paths, the version and
+the run details inside the HTML are normalized first: paths, the version and
 measured times and resource figures become placeholders, so a golden changes only
 when the output does. The same report is validated against
 `docs/_static/report.schema.json`.

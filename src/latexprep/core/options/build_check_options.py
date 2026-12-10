@@ -72,14 +72,14 @@ class BuildCheckOptions:
     Attributes:
         FIELD_BOUNDS: The bounds :func:`validate_scalars` applies to
             ``overfull_tolerance_pt`` and ``expected_texlive_year``.
-        overfull_tolerance_pt: The largest overfull box allowed, in TeX points, or
-            ``None`` to skip the tolerance check.
+        overfull_tolerance_pt: The largest overfull box allowed, in TeX points; unset
+            skips the tolerance check.
         inventory_loaded_packages: Whether to report every class and package file the
             build recorder observed.
         inventory_loaded_options: Whether the options of loaded packages are inventoried;
             a build that collected no option evidence then gets an unavailable finding.
-        allowed_loaded_packages: The class and package filenames the build may load, or
-            ``None`` for no allowlist.
+        allowed_loaded_packages: The class and package filenames the build may load;
+            unset means no allowlist.
         forbidden_loaded_packages: The class and package filenames the build must not
             load.
         required_loaded_packages: The class and package filenames the build must load.
@@ -87,11 +87,11 @@ class BuildCheckOptions:
             release date its header may declare.
         check_local_package_shadows: Whether to look up a system counterpart of every
             loaded local class or package.
-        expected_texlive_year: The TeX Live release the build should use, or ``None`` to
-            only record the distribution.
+        expected_texlive_year: The TeX Live release the build should use; unset only
+            records the distribution.
         max_build_passes: Maximum latexmk compilation passes (1 to 10, default 5).
         bibtex_min_crossrefs: Optional ``-min-crossrefs`` threshold passed to BibTeX
-            (1 to 10000), or ``None`` for BibTeX's built-in default.
+            (1 to 10000); unset keeps BibTeX's built-in default.
     """
 
     FIELD_BOUNDS: ClassVar[dict[str, Bounds]] = {

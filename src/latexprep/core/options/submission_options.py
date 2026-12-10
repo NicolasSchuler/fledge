@@ -29,6 +29,7 @@ from .option_config import (
 )
 
 IdentityTermMatching = Literal["word", "substring"]
+# The Attributes docstring of SubmissionOptions lists these kinds for the settings reference.
 DELIVERABLE_KINDS = ("file", "pdf", "zip", "text")
 # Bounds on configured values, so a settings file cannot make the scan unbounded.
 _MAX_LISTED_ENTRIES = 256  # entries in one list setting
@@ -78,16 +79,16 @@ class SubmissionOptions:
         scan_dead_regions: Whether to scan dead TeX regions (``\begin{comment}``,
             ``\iffalse...\fi``, and trailing text after ``\end{document}``).
         check_shell_escape: Whether to flag literal shell-execution constructs.
-        filename_max_length: The longest file basename allowed, in characters, or ``None``
-            for no limit.
-        filename_allowed_characters: The literal characters a file basename may use, or
-            ``None`` for no character policy.
+        filename_max_length: The longest file basename allowed, in characters; unset
+            means no limit.
+        filename_allowed_characters: The literal characters a file basename may use;
+            unset means no character policy.
         allowed_extensions: The dot-prefixed final extensions the bundle may contain; empty
             for no extension policy.
         required_deliverables: Pairs of a project-relative path and the kind of file
-            expected there, one of ``DELIVERABLE_KINDS``.
-        max_archive_bytes: The largest compressed archive allowed, in bytes, or ``None``
-            for no limit.
+            expected there: ``file``, ``pdf``, ``zip`` or ``text``.
+        max_archive_bytes: The largest compressed archive allowed, in bytes; unset means
+            no limit.
         report_unused_assets: Whether to list assets outside the selected dependency graph.
         template_references: Pairs of a project-relative path and the reference file to
             compare it with.

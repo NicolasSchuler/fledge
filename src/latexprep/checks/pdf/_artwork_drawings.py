@@ -3,7 +3,7 @@
 Covers the composition inventory (raster, vector, text), the DPI of image placements
 against an explicit category, stroke thickness after placement, printer-mark
 candidates, drawing bounds, clipping candidates, raster-dominated regions and the
-colour-space family of painted operations. Every result is an advisory candidate with
+color-space family of painted operations. Every result is an advisory candidate with
 a stated scope; evidence that cannot be measured makes a finding inconclusive and
 never a pass.
 
@@ -83,7 +83,7 @@ _KIND_LABELS: Final = {
     "stroke_text": "stroked text",
 }
 _GRAY_FAMILY: Final = "gray"
-# MuPDF colour-space names that carry no device family; they stay unclassified.
+# MuPDF color-space names that carry no device family; they stay unclassified.
 _UNCLASSIFIED_SPACE_PREFIXES: Final = ("separation", "devicen", "indexed", "lab")
 
 
@@ -825,7 +825,7 @@ async def inspect_drawings(
 
 
 def color_family(name: str) -> str | None:
-    """Map a MuPDF colour-space name to gray/rgb/cmyk; other spaces stay unknown.
+    """Map a MuPDF color-space name to gray/rgb/cmyk; other spaces stay unknown.
 
     Returns:
         The family, or ``None`` for an unknown space.
@@ -843,7 +843,7 @@ def color_family(name: str) -> str | None:
 
 
 def color_space_finding(document: TracedDocument, required: ColorSpaceFamily) -> Finding:
-    """Compare every traced paint operation's colour family with the required one.
+    """Compare every traced paint operation's color family with the required one.
 
     Args:
         document: The MuPDF trace.
@@ -862,7 +862,7 @@ def color_space_finding(document: TracedDocument, required: ColorSpaceFamily) ->
                 continue
             space = node.get("colorspace")
             if space is None:
-                unknown.add(f"{node.tag} without a colour-space name")
+                unknown.add(f"{node.tag} without a color-space name")
                 continue
             spaces[space] = spaces.get(space, 0) + 1
             family = color_family(space)
@@ -879,7 +879,7 @@ def color_space_finding(document: TracedDocument, required: ColorSpaceFamily) ->
             "required": required,
             "color_spaces": dict(sorted(spaces.items())),
             "unclassified": sorted(unknown)[:MAX_SAMPLES],
-            "scope": "MuPDF trace colour-space names of painted operations; grayscale satisfies "
+            "scope": "MuPDF trace color-space names of painted operations; grayscale satisfies "
             "either family. Separation, DeviceN, Indexed, Lab and unnamed spaces are unclassified; "
             "ICC profile contents are not interpreted.",
         },
@@ -892,12 +892,12 @@ def _color_space_message(
     unknown: set[str],
     required: ColorSpaceFamily,
 ) -> str:
-    """Word the message of the colour-space finding.
+    """Word the message of the color-space finding.
 
     Args:
         violations: The rows of the operations outside the required family.
-        spaces: The number of painted operations in each colour space.
-        unknown: The colour spaces that could not be classified.
+        spaces: The number of painted operations in each color space.
+        unknown: The color spaces that could not be classified.
         required: The required family.
 
     Returns:
@@ -912,11 +912,11 @@ def _color_space_message(
             f"{first['color_space']} on page {first['page']}."
         )
     if not spaces:
-        return "No painted operation with a named colour space was found in the traced PDF."
-    message = f"All traced colour spaces are {family} or grayscale."
+        return "No painted operation with a named color space was found in the traced PDF."
+    message = f"All traced color spaces are {family} or grayscale."
     if unknown:
         message = (
-            f"No traced colour space is outside the required {family} family, but "
-            f"{plural(len(unknown), 'colour space')} could not be classified."
+            f"No traced color space is outside the required {family} family, but "
+            f"{plural(len(unknown), 'color space')} could not be classified."
         )
     return message

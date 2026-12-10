@@ -130,7 +130,7 @@ class ProseCheckOptions:
         vale_styles: Vale styles to activate under ``[*.txt]`` (defaults to built-in
             ``("Vale",)``).
         vale_min_alert_level: Minimum Vale alert level to report.
-        vale_rule_levels: Explicit ``(rule_pattern, level)`` overrides layered into Vale.
+        vale_rule_levels: Explicit ``[rule_pattern, level]`` overrides layered into Vale.
         harper_ignore_rules: Harper rule names passed via ``--ignore``.
         harper_only_rules: Harper rule names passed via ``--only``.
         harper_enable_rules: Default-off Harper rule names enabled alongside standard rules.
@@ -139,7 +139,7 @@ class ProseCheckOptions:
         hunspell_dictionary_paths: Optional local directories holding ``.dic``/``.aff``
             pairs staged into Hunspell's ``DICPATH``.
         hunspell_warn_rare_words: Pass ``-r`` to Hunspell to warn on rare dictionary words.
-        typos_corrections: Explicit ``(wrong, right)`` replacements layered into
+        typos_corrections: Explicit ``[wrong, right]`` replacements layered into
             ``typos.toml`` ``[default.extend-words]``.
         proselint_disabled_checks: Proselint check paths to disable in the staged config.
         proselint_enabled_checks: Proselint check paths to explicitly enable (child overrides

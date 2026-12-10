@@ -583,7 +583,7 @@ def _pixel_region(
 
 
 class ContrastBounds(NamedTuple):
-    """The lowest and highest contrast ratio the patch colours allow.
+    """The lowest and highest contrast ratio the patch colors allow.
 
     Attributes:
         minimum: The lowest contrast ratio.
@@ -613,7 +613,7 @@ def _contrast_interval(
 
 
 def _luminance(rgb: tuple[int, ...]) -> float:
-    """Return the relative luminance of an 8-bit RGB colour."""
+    """Return the relative luminance of an 8-bit RGB color."""
     red, green, blue = (value / EIGHT_BIT_MAXIMUM for value in rgb)
     return relative_luminance((red, green, blue))
 
@@ -636,7 +636,7 @@ def _contrast_message(
     Args:
         sample: The contrast sample.
         page: The page of the sample.
-        bounds: The contrast ratios the patch colours allow.
+        bounds: The contrast ratios the patch colors allow.
         spread: The largest channel spread of the two patches.
         uniform: Whether both patches stay within the allowed spread.
 
@@ -648,7 +648,7 @@ def _contrast_message(
     lowest, highest = bounds
     if not uniform:
         return (
-            f"{where} has uneven colours (channel values vary by up to {spread}; the "
+            f"{where} has uneven colors (channel values vary by up to {spread}; the "
             f"allowed spread is {sample.max_channel_spread}), so its contrast is only known to "
             f"lie between {lowest:.2f}:1 and {highest:.2f}:1 against the required {required}. "
             "Choose a uniform patch or allow a larger max_channel_spread."

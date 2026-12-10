@@ -256,6 +256,22 @@ class DocumentationTests(unittest.TestCase):
             )
             self.assertEqual(list(doctree.findall(nodes.raw)), [], "raw HTML in settings reference")
 
+    def test_settings_reference_uses_toml_words_rather_than_python_names(self) -> None:
+        # TOML has no null and no tuples, and a reader cannot look up a Python name: the
+        # Attributes docstrings say "unset" and state limits as numbers.
+        reference = (ROOT / "docs" / "settings-reference.md").read_text(encoding="utf-8")
+        python_names = [
+            "`None`",
+            "`Settings`",
+            *sorted(cls.__name__ for cls in OPTION_TYPES.values()),
+        ]
+        for name in python_names:
+            with self.subTest(name=name):
+                self.assertNotIn(name, reference)
+        constants = re.findall(r"`[A-Z][A-Z0-9]*_[A-Z0-9_]+`", reference)
+        self.assertEqual(constants, [], "Python constants in the settings reference")
+        self.assertIsNone(re.search(r"\btuples?\b", reference), "tuple in the settings reference")
+
     def test_all_published_docs_use_existing_cli_commands_and_options(self) -> None:
         doc_paths = [
             *(p for p in sorted((ROOT / "docs").glob("*.md")) if p.name != "changelog.md"),
