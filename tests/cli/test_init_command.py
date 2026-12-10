@@ -51,6 +51,27 @@ class InitCommandTests(ProjectTestCase):
                 self.assertIn("does not certify", result.output)
                 self.assertIn(f"fledge prepare {self.project} --output", result.output)
 
+    def test_anonymous_review_names_the_identity_terms_as_the_first_next_step(self):
+        for name in PRESETS:
+            with self.subTest(preset=name):
+                result = self.init(str(self.project), "--preset", name, "--force")
+                self.assertEqual(result.exit_code, 0, result.output)
+                lines = result.output.splitlines()
+                steps = lines[lines.index("Next steps:") + 1 :]
+                if name != "anonymous-review":
+                    self.assertTrue(steps[0].startswith("  fledge check "), steps)
+                    self.assertNotIn("identity_terms", result.output)
+                    continue
+                self.assertTrue(steps[0].startswith("  First uncomment identity_terms "), steps)
+                self.assertIn(f" image_identity_terms in {self.target} ", steps[0])
+                self.assertIn("nothing is searched for until you do", steps[0])
+                self.assertEqual(len(steps), 3, steps)
+                self.assertEqual(steps[1], f"  fledge check {self.project}")
+                self.assertTrue(steps[2].startswith(f"  fledge prepare {self.project} --output "))
+                text = self.target.read_text(encoding="utf-8")
+                for setting in ("identity_terms", "image_identity_terms"):
+                    self.assertIn(f"\n# {setting} = [", text)
+
     def test_without_preset_writes_the_minimal_starter_in_the_current_directory(self):
         previous = Path.cwd()
         os.chdir(self.project)
