@@ -76,6 +76,7 @@ class DocumentationTests(unittest.TestCase):
         from latexprep.core.documentation_links import (
             CONFIGURATION_GUIDE,
             DOCUMENTATION_URL,
+            EDITOR_GUIDE,
             INSTALLATION_GUIDE,
         )
 
@@ -84,6 +85,7 @@ class DocumentationTests(unittest.TestCase):
         self.assertEqual(DOCUMENTATION_URL, declared)
         self.assertEqual(INSTALLATION_GUIDE, declared + "installation.html")
         self.assertEqual(CONFIGURATION_GUIDE, declared + "configuration.html")
+        self.assertEqual(EDITOR_GUIDE, declared + "editor-integration.html")
 
     def test_check_catalogue_table_matches_registered_rules(self) -> None:
         generator = _generator()

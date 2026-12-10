@@ -9,3 +9,4 @@ from __future__ import annotations
 DOCUMENTATION_URL = "https://nicolasschuler.github.io/fledge/"
 INSTALLATION_GUIDE = f"{DOCUMENTATION_URL}installation.html"
 CONFIGURATION_GUIDE = f"{DOCUMENTATION_URL}configuration.html"
+EDITOR_GUIDE = f"{DOCUMENTATION_URL}editor-integration.html"

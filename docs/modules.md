@@ -413,8 +413,10 @@ The `fledge` CLI entry points, exit codes, option helpers, terminal/compact/HTML
 | `cli.finding_view` | One display view per finding, shared by every report renderer |
 | `cli.html_report` | The offline HTML report: escaped evidence and no executable or remote resources |
 | `cli.init_command` | `fledge init`: write a starter or preset fledge.toml without prompting |
+| `cli.lsp_command` | `fledge lsp`: start the language server, or say how to install what it needs |
 | `cli.lsp_diagnostics` | Editor diagnostics for a report: which findings an editor shows, where and how prominently |
 | `cli.lsp_project` | The project a document belongs to in an editor, and one check of that project |
+| `cli.lsp_server` | The language server: checks on open and save, one at a time, published as diagnostics |
 | `cli.operational_titles` | The titles reports show for operational results, which have no catalogue entry |
 | `cli.report_files` | Saving the report files a command was asked for |
 | `cli.report_formats` | Report output formats, their registry and the dispatch commands use to write a final report |

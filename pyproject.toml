@@ -43,14 +43,20 @@ Changelog = "https://github.com/NicolasSchuler/fledge/blob/main/CHANGELOG.md"
 [project.optional-dependencies]
 docs = ["sphinx>=8,<10", "myst-parser>=4,<6"]
 build = ["build>=1.2,<2"]
+# The language server (`fledge lsp`) is the only part that needs pygls; every other
+# command runs without it.
+lsp = ["pygls>=3,<4"]
 # pytest 9 reports unittest subTest failures individually; xdist runs the suite in parallel;
-# pytest-cov 7 measures the child processes through coverage's own subprocess patch.
+# pytest-cov 7 measures the child processes through coverage's own subprocess patch. pygls
+# repeats the `lsp` extra, so the language server is tested and type-checked wherever the
+# development tools are installed; a test keeps the two requirements equal.
 dev = [
     "ruff>=0.9,<1",
     "pyrefly>=1.5.2,<2",
     "pytest>=9,<10",
     "pytest-xdist>=3.6,<4",
     "pytest-cov>=7,<8",
+    "pygls>=3,<4",
 ]
 
 [project.scripts]

@@ -46,6 +46,9 @@ UPWARD_IMPORT_EXCEPTIONS: dict[tuple[str, str], str] = {}
 
 # Third-party packages that only the CLI layer may import.
 PRESENTATION_ONLY_PACKAGES = frozenset({"click", "rich"})
+# The packages of the optional ``lsp`` extra, and the one module that may import them.
+LANGUAGE_SERVER_PACKAGES = frozenset({"pygls", "lsprotocol"})
+LANGUAGE_SERVER_MODULE = "cli.lsp_server"
 TESTS = TESTS_ROOT
 
 
@@ -461,6 +464,35 @@ class LayerTests(unittest.TestCase):
             if LAYER_OF[module] != "cli"
         ]
         self.assertEqual(violations, [])
+
+    def test_only_the_language_server_module_imports_the_packages_of_the_lsp_extra(self) -> None:
+        # An installation without the extra has no pygls: a second module that imported
+        # it could break commands that have nothing to do with editors.
+        importers = sorted(
+            module
+            for module, packages in _third_party_imports().items()
+            if packages & LANGUAGE_SERVER_PACKAGES
+        )
+        self.assertEqual(importers, [LANGUAGE_SERVER_MODULE])
+
+    def test_the_language_server_module_is_imported_only_where_its_command_runs(self) -> None:
+        imports = {
+            module: line
+            for module, entries in _relative_imports().items()
+            for target, line, _ in entries
+            if target == LANGUAGE_SERVER_MODULE and module != LANGUAGE_SERVER_MODULE
+        }
+        self.assertEqual(list(imports), ["cli.lsp_command"])
+        # An import at the top of the module would load pygls with every command.
+        command = PACKAGE / "cli" / "lsp_command.py"
+        tree = ast.parse(command.read_text(encoding="utf-8"), filename=str(command))
+        inside_functions = {
+            node.lineno
+            for statement in tree.body
+            if isinstance(statement, ast.FunctionDef | ast.AsyncFunctionDef)
+            for node in _iter_import_nodes(statement)
+        }
+        self.assertIn(imports["cli.lsp_command"], inside_functions)
 
     def test_cli_calls_workflow_only_through_public_package_exports(self) -> None:
         violations = [

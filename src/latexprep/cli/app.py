@@ -6,7 +6,7 @@ and help of the commands are in ``cli_options``, the options of one job and thei
 layering into ``Settings`` in ``command_settings``, the readings of common command-line
 mistakes in ``cli_inputs``, saving report files in ``report_files``, printing the final
 report in ``report_formats``, and the commands that are not jobs (``init``, ``doctor``,
-``submission-text``) in their own modules.
+``submission-text``, ``lsp``) in their own modules.
 """
 
 from __future__ import annotations
@@ -63,6 +63,7 @@ from .doctor_command import doctor_command
 from .exit_codes import INTERNAL_ERROR_EXIT_CODE, USAGE_EXIT_CODE, exit_code_for
 from .finding_view import CANCELLED_AFTER_PUBLICATION, RenderOptions
 from .init_command import init_command
+from .lsp_command import lsp_command
 from .report_files import (
     ReportFiles,
     resolve_bib_edits_file,
@@ -91,7 +92,8 @@ __all__ = [
 ]
 
 # The commands in the order a paper meets them: check it, prepare it, look closer at one
-# part, look up the checks, then set up. Help and shell completion list them this way.
+# part, look up the checks, then set up; the server that an editor starts comes last. Help
+# and shell completion list them this way.
 COMMAND_ORDER = (
     "inspect",
     "check",
@@ -104,6 +106,7 @@ COMMAND_ORDER = (
     "rule",
     "doctor",
     "init",
+    "lsp",
 )
 
 
@@ -318,6 +321,7 @@ def pdf_check(**options) -> int:
 cli.add_command(init_command)
 cli.add_command(doctor_command)
 cli.add_command(submission_text_command)
+cli.add_command(lsp_command)
 
 
 def _chosen_rules(selectors: tuple[str, ...]) -> list[str]:

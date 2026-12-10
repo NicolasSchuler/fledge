@@ -446,6 +446,7 @@ class CommandShapeTests(ProjectTestCase):
                 "rule",
                 "doctor",
                 "init",
+                "lsp",
             ],
         )
 

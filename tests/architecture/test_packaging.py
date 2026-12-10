@@ -279,6 +279,22 @@ class SourceArchiveTests(unittest.TestCase):
                     validate_vale_yaml_bytes(item.read_bytes(), item.name)
 
 
+class LanguageServerExtraTests(unittest.TestCase):
+    """The ``lsp`` extra, and the development tools that test what it installs."""
+
+    def test_the_development_extra_repeats_the_requirements_of_the_lsp_extra(self) -> None:
+        pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+        extras = pyproject["project"]["optional-dependencies"]
+        self.assertTrue(extras["lsp"])
+        self.assertLessEqual(set(extras["lsp"]), set(extras["dev"]))
+
+    def test_the_language_server_is_no_requirement_of_the_plain_installation(self) -> None:
+        pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+        required = " ".join(pyproject["project"]["dependencies"])
+        self.assertNotIn("pygls", required)
+        self.assertNotIn("lsprotocol", required)
+
+
 @unittest.skipUnless(WORKFLOWS.is_dir(), "the workflow files are not part of the source archive")
 class WorkflowTests(unittest.TestCase):
     """Action pins, Dependabot and the documented live opt-in variable."""

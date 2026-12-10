@@ -9,6 +9,7 @@ and ``--isolated`` or ``--config`` decides which settings apply.
 
 from __future__ import annotations
 
+import asyncio
 import importlib.util
 import io
 import json
@@ -27,7 +28,12 @@ from pathlib import Path
 from typing import Any
 
 from tests import SOURCE_ROOT
-from tests.support import ProjectTestCase, directory_contents, write_project
+from tests.support import (
+    AsyncProjectTestCase,
+    ProjectTestCase,
+    directory_contents,
+    write_project,
+)
 
 REPOSITORY = SOURCE_ROOT.parent
 EXAMPLE_PAGE = REPOSITORY / "docs" / "examples.md"
@@ -450,6 +456,107 @@ class UnreadableSourceTests(ProjectTestCase):
         self.assertTrue(any("sections/intro.tex" in message for message in messages), messages)
         self.assertNotIn(b"Traceback", completed.stdout)
         self.assertNotIn(b"Traceback", completed.stderr)
+
+
+@unittest.skipUnless(importlib.util.find_spec("pygls"), "needs pygls from the lsp extra")
+class LanguageServerTests(AsyncProjectTestCase):
+    """``fledge lsp`` as an editor starts it: a child that speaks the protocol on its pipes.
+
+    The editor is the client that pygls provides. It sends what an editor sends and the
+    tests observe what an editor observes: the diagnostics published for a document and
+    the exit status of the server.
+    """
+
+    async def asyncSetUp(self) -> None:
+        """Start the server for a project with one unfinished sentence and greet it."""
+        from lsprotocol import types
+        from pygls.lsp.client import LanguageClient
+
+        test = self
+        self.types = types
+        self.exit_status: int | None = None
+        self.standard_error = b""
+        self.published: asyncio.Queue[Any] = asyncio.Queue()
+
+        class Editor(LanguageClient):
+            async def server_exit(self, server: asyncio.subprocess.Process) -> None:
+                test.exit_status = server.returncode
+                if server.stderr is not None:
+                    test.standard_error = await server.stderr.read()
+
+        self.project = self.write_project({"main.tex": UNFINISHED_ARTICLE})
+        self.document = (self.project / "main.tex").as_uri()
+        self.editor = Editor("test-editor", "1")
+
+        # pygls marks a handler with attributes, which a bound method cannot carry.
+        def keep(published: Any) -> None:
+            self.published.put_nowait(published)
+
+        self.editor.feature(types.TEXT_DOCUMENT_PUBLISH_DIAGNOSTICS)(keep)
+        await self.editor.start_io(*FLEDGE, "lsp", cwd=self.root, env=child_environment())
+        self.addAsyncCleanup(self.stop_server)
+        self.greeting = await asyncio.wait_for(
+            self.editor.initialize_async(
+                types.InitializeParams(
+                    capabilities=types.ClientCapabilities(),
+                    workspace_folders=[
+                        types.WorkspaceFolder(uri=self.project.as_uri(), name="project")
+                    ],
+                )
+            ),
+            TIMEOUT_SECONDS,
+        )
+        self.editor.initialized(types.InitializedParams())
+
+    async def stop_server(self) -> None:
+        """End a server that a failed test left running, then wait for the editor's tasks."""
+        if self.exit_status is None:
+            self.editor.exit(None)
+        await asyncio.wait_for(self.editor.stop(), TIMEOUT_SECONDS)
+
+    async def diagnostics(self) -> list[Any]:
+        """Return the diagnostics the server publishes next, which are those of the document."""
+        published = await asyncio.wait_for(self.published.get(), TIMEOUT_SECONDS)
+        self.assertEqual(published.uri, self.document)
+        return list(published.diagnostics)
+
+    async def test_a_finding_appears_on_open_and_is_gone_after_the_corrected_file_is_saved(
+        self,
+    ) -> None:
+        types = self.types
+        sync = self.greeting.capabilities.text_document_sync
+        assert isinstance(sync, types.TextDocumentSyncOptions)
+        # The server reads saved files: it asks for open and save notifications, not text.
+        self.assertTrue(sync.open_close and sync.save)
+        self.assertEqual(sync.change, types.TextDocumentSyncKind.None_)
+        self.editor.text_document_did_open(
+            types.DidOpenTextDocumentParams(
+                text_document=types.TextDocumentItem(
+                    uri=self.document, language_id="latex", version=1, text=UNFINISHED_ARTICLE
+                )
+            )
+        )
+        [found] = await self.diagnostics()
+        self.assertEqual((found.code, found.source), ("TEX001", "fledge"))
+        self.assertEqual(found.range.start, types.Position(line=2, character=0))
+        (self.project / "main.tex").write_text(CLEAN_ARTICLE, encoding="utf-8")
+        self.editor.text_document_did_save(
+            types.DidSaveTextDocumentParams(
+                text_document=types.TextDocumentIdentifier(uri=self.document)
+            )
+        )
+        self.assertEqual(await self.diagnostics(), [])
+        await asyncio.wait_for(self.editor.shutdown_async(None), TIMEOUT_SECONDS)
+        self.editor.exit(None)
+        await asyncio.wait_for(self.editor.stop(), TIMEOUT_SECONDS)
+        self.assertEqual(self.exit_status, 0, self.standard_error.decode(errors="replace"))
+        self.assertNotIn(b"Traceback", self.standard_error)
+
+    async def test_an_exit_without_the_shutdown_request_ends_the_server_with_1(self) -> None:
+        self.editor.exit(None)
+        await asyncio.wait_for(self.editor.stop(), TIMEOUT_SECONDS)
+        self.assertEqual(self.exit_status, 1, self.standard_error.decode(errors="replace"))
+        self.assertNotIn(b"Traceback", self.standard_error)
 
 
 class OfflineExamplePageTests(unittest.TestCase):

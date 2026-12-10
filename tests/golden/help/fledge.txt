@@ -24,3 +24,4 @@ Commands:
   rule             Explain one check by its code.
   doctor           Test that your TeX setup works.
   init             Write a starter fledge.toml settings file.
+  lsp              Show findings in an editor (language server).

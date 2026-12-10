@@ -1,0 +1,15 @@
+Usage: fledge lsp [OPTIONS]
+
+  Start the Fledge language server for an editor.
+
+  An editor starts this command and talks to it over standard input and output with the Language
+  Server Protocol. Whenever a LaTeX or bibliography file is opened or saved, the server checks its
+  project as 'fledge inspect' does, without running TeX and always offline, and the editor shows the
+  findings beside the text. The settings are those of the project's settings file. Needs Fledge
+  installed with its 'lsp' extra.
+
+Options:
+  -h, --help  Show this message and exit.
+
+Examples:
+  fledge lsp  Serve one editor; the editor starts this command itself.
