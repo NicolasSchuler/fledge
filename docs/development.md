@@ -77,6 +77,7 @@ uv run --no-sync ruff check src tests docs/conf.py scripts
 uv run --no-sync ruff format --check src tests docs/conf.py scripts
 uv run --no-sync pyrefly check
 uv run --no-sync python -m sphinx -n -W --keep-going -b html docs docs/_build/html
+uv run --no-sync python scripts/generate_doc_samples.py --check
 uv run --no-sync python -m pytest tests -m 'not live' -n auto -ra -p no:cacheprovider --cov
 ```
 
@@ -279,9 +280,10 @@ module-wide limit.
 ## Golden outputs
 
 `tests/cli/test_golden_outputs.py` compares outputs with files in `tests/golden/`:
-the `--help` text of every command (at width 100, without colour), and the JSON
+the `--help` text of every command (at width 100, without colour), the JSON
 report of a `check` run with controlled backends together with its terminal
-summary and its compact, CI-annotation and HTML renderings. The JSON report and
+summary and its compact, CI-annotation and HTML renderings, and the inspection of
+the demo paper that the [README image](#readme-image) shows. The JSON report and
 the run details inside the HTML are normalised first: paths, the version and
 measured times and resource figures become placeholders, so a golden changes only
 when the output does. The same report is validated against
@@ -302,14 +304,38 @@ regenerating: Click 8.5.1 began to give arguments a help record, which put a bar
 arguments. `tests/cli/test_cli_help.py` checks that case independently of the installed
 Click.
 
+## README image
+
+The README image, `docs/_static/hero-inspect.svg`, shows `fledge inspect paper` on
+`examples/demo-paper`: a short paper with three planted problems (a missing figure, a
+citation without a bibliography entry and an unfinished-text marker), so the run is
+blocked with two errors and a warning. `scripts/generate_doc_samples.py` copies the paper
+into a temporary folder named `paper`, inspects it offline with default settings at 88
+columns and draws the colored output as an SVG with Rich. The SVG changes with the Rich
+version, so regenerate it in the locked environment after changing the demo paper or the
+terminal report, together with its plain-text golden, and look at the image before
+committing:
+
+```sh
+uv run --no-sync python scripts/generate_doc_samples.py
+FLEDGE_UPDATE_GOLDEN=1 uv run --no-sync python -m pytest tests/cli/test_golden_outputs.py
+```
+
+CI's locked quality job runs the script with `--check`, which fails when the image is out
+of date. Every unit job compares the same inspection without color with
+`tests/golden/hero-inspect.txt`, whatever Rich version it installs. The SVG asks for the
+Fira Code font. GitHub shows the SVG as an image, which cannot load web fonts, so readers
+without Fira Code installed see a fallback monospace font: the columns stay aligned, but the
+border of the summary panel can show small gaps.
+
 ## Continuous integration
 
 The [Tests workflow](https://github.com/NicolasSchuler/fledge/actions/workflows/tests.yml)
 runs on pushes to `main`, pull requests, manual dispatch and weekly. Every run:
 
 - runs the [locked quality gate](#run-checks) on a fresh Ubuntu runner with Python 3.13:
-  Ruff, pyrefly, the strict Sphinx build and unit tests with branch coverage. It writes the
-  coverage report to the job summary;
+  Ruff, pyrefly, the strict Sphinx build, the [README image](#readme-image) check and unit
+  tests with branch coverage. It writes the coverage report to the job summary;
 - lints `install.sh` with ShellCheck;
 - builds the source archive and wheel, installs the wheel into a fresh
   environment, runs `fledge --version` from another directory, inspects the
