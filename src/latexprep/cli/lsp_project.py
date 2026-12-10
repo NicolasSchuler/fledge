@@ -19,6 +19,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from ..core.errors import PreparationError, RequestError
+from ..core.execution_records import read_execution_records
 from ..core.file_safety import read_regular_file
 from ..core.limits import MAX_SOURCE_BYTES
 from ..core.report import UNFINISHED_SCOPE, RedactedReport, Report, redact_report
@@ -38,6 +39,29 @@ _OPTIONS_HINT = (
     f"and {_SUGGEST} (true or false)."
 )
 _FAILURE_HINT = "Correct the project or its settings file, then save the file again."
+
+
+def _failure_hint(report: Report, root: Path) -> str:
+    """Return the next step after a check that could not run.
+
+    Without a settings file the checked folder is the one open in the editor, which
+    may hold far more than the paper; the hint then says how to choose the folder.
+
+    Args:
+        report: The report of the check, which records the settings file it used.
+        root: The project folder that was checked.
+
+    Returns:
+        The next step to suggest.
+    """
+    records = read_execution_records(report.execution)
+    if records.settings_source_recorded and records.config_path is None:
+        return (
+            f"No settings file applies, so the whole folder '{root.name}' was checked. "
+            "If the paper is only a part of it, put a fledge.toml beside the paper "
+            f"('fledge init' writes one). {_FAILURE_HINT}"
+        )
+    return _FAILURE_HINT
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -230,5 +254,5 @@ async def check_project(
         job_started = True
         await run_job(JobRequest(JobCommand.INSPECT, root, settings), None, report)
     except Exception as error:  # noqa: BLE001 - recorded as a job failure with its cause
-        record_job_failure(report, error, _FAILURE_HINT, job_started=job_started)
+        record_job_failure(report, error, _failure_hint(report, root), job_started=job_started)
     return ProjectCheck(redact_report(report), main, documents)

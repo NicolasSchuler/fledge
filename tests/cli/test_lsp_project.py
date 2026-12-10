@@ -164,6 +164,22 @@ class CheckProjectTests(AsyncProjectTestCase):
         check = await check_project(project, project / "main.tex", None)
         [rejected] = open_findings(check, "execution.request")
         self.assertIn("link", rejected.message.lower())
+        # The folder may be more than the paper: the next step says how to narrow it.
+        assert rejected.suggestion is not None
+        self.assertIn("whole folder 'project' was checked", rejected.suggestion)
+        self.assertIn("put a fledge.toml beside the paper", rejected.suggestion)
+
+    async def test_with_a_settings_file_the_next_step_does_not_ask_for_one(self):
+        project = self.write_project(
+            {"fledge.toml": "", "main.tex": ARTICLE, "figure.pdf": b"%PDF-1.4\n"}
+        )
+        (project / "link.pdf").symlink_to(project / "figure.pdf")
+        check = await check_project(project, project / "main.tex", None)
+        [rejected] = open_findings(check, "execution.request")
+        self.assertEqual(
+            rejected.suggestion,
+            "Correct the project or its settings file, then save the file again.",
+        )
 
     async def test_rejected_options_are_a_finding(self):
         project = self.write_project({"main.tex": ARTICLE})

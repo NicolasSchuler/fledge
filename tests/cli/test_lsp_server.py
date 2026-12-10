@@ -266,6 +266,24 @@ class ServerTests(AsyncProjectTestCase):
         await self.changed(server, main)
         self.assertEqual([published.uri for published in server.sent[4:]], [main.as_uri()])
 
+    async def test_saving_the_settings_file_checks_its_project(self):
+        project = self.write_project({"fledge.toml": "", "main.tex": MARKED})
+        settings, main = (project / "fledge.toml").as_uri(), (project / "main.tex").as_uri()
+        server = RecordingServer([])
+        await self.changed(server, project / "fledge.toml")
+        shown = server.diagnostics()
+        self.assertEqual(shown[settings], [])
+        self.assertEqual([found.code for found in shown[main]], ["TEX001"])
+        # A settings file that cannot be used is a mark on that file, and the marks of
+        # the check before it go.
+        self.write("project/fledge.toml", "max_pages = 'ten'\n")
+        await self.changed(server, project / "fledge.toml")
+        shown = server.diagnostics()
+        [rejected] = shown[settings]
+        self.assertIn("max_pages", rejected.message)
+        self.assertEqual(rejected.range.start.line, 0)
+        self.assertEqual(shown[main], [])
+
     async def test_a_document_keeps_the_address_the_editor_gave_it(self):
         project = self.write_project({"main.tex": MARKED}, name="a+b")
         address = f"file://{project}/main.tex"

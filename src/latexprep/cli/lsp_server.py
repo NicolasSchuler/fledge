@@ -244,6 +244,17 @@ def _did_save(ls: FledgeLanguageServer, params: types.DidSaveTextDocumentParams)
     ls.document_changed(params.text_document.uri)
 
 
+def _configuration_changed(
+    ls: FledgeLanguageServer, params: types.DidChangeConfigurationParams
+) -> None:
+    """Take note of nothing: the options of the server are those it started with.
+
+    Some editors, Helix among them, send their configuration again after the start.
+    Without a handler every such notification would be a warning on standard error.
+    """
+    del ls, params
+
+
 def _shutdown(ls: FledgeLanguageServer, *_arguments: object) -> None:
     """Stop checking when the editor asks the server to shut down."""
     ls.shutdown_requested()
@@ -263,6 +274,7 @@ def create_server() -> FledgeLanguageServer:
     server.feature(types.INITIALIZE)(_initialize)
     server.feature(types.TEXT_DOCUMENT_DID_OPEN)(_did_open)
     server.feature(types.TEXT_DOCUMENT_DID_SAVE)(_did_save)
+    server.feature(types.WORKSPACE_DID_CHANGE_CONFIGURATION)(_configuration_changed)
     server.feature(types.SHUTDOWN)(_shutdown)
     return server
 
