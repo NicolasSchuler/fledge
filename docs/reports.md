@@ -131,6 +131,7 @@ sizes are shown as such, including excluded archive metadata that was not import
 JSON stores these records in `package_contents`; HTML always includes the full
 table. Both include original source paths, final paths and selection reasons.
 
+(exit-codes)=
 ## Exit codes
 
 | Exit | Outcome | Bundle written? | Meaning |

@@ -64,6 +64,15 @@ The repository's **Settings → Pages → Build and deployment → Source** must
 workflow**, select `main`, and run it. The same page shows build and deployment
 status; the deployed site is at <https://nicolasschuler.github.io/fledge/>.
 
+The site always shows `main`, but released versions print its addresses, saved reports
+keep them, and the README links them, so keep page file names and anchors once anything
+outside the docs uses them. `test_published_documentation_urls_resolve` in
+`tests/architecture/test_docs.py` finds the addresses in `src/`, the README and the other
+files its docstring lists. Each page must exist, and each anchor must be an explicit MyST
+label on the line above its heading, such as `(build-failed)=` in `troubleshooting.md`,
+because a label keeps its anchor when the heading is reworded. Before code or the README
+links a section, give the section a label.
+
 ## Run checks
 
 From a checkout, run the same gate as the `quality` CI job: install `uv`, then
@@ -309,7 +318,9 @@ runs on pushes to `main`, pull requests, manual dispatch and weekly. Every run:
 
 - runs the [locked quality gate](#run-checks) on a fresh Ubuntu runner with Python 3.13:
   Ruff, pyrefly, the strict Sphinx build and unit tests with branch coverage. It writes the
-  coverage report to the job summary;
+  coverage report to the job summary. On a pull request it also keeps the built pages for
+  seven days as the `documentation-html` artifact, which reviewers download from the run's
+  summary page to read the change as it renders;
 - lints `install.sh` with ShellCheck;
 - builds the source archive and wheel, installs the wheel into a fresh
   environment, runs `fledge --version` from another directory, inspects the

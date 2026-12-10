@@ -8,6 +8,7 @@ import importlib.util
 import re
 import shlex
 import unittest
+from collections.abc import Iterable
 from typing import Any
 
 import click
@@ -26,6 +27,37 @@ from latexprep.workflow.config_loader import load_settings
 from tests import REPO_ROOT
 
 ROOT = REPO_ROOT
+
+# The published documentation site, and what test_published_documentation_urls_resolve reads.
+PUBLISHED_SITE = "https://nicolasschuler.github.io/fledge/"
+PUBLISHED_URL = re.compile(re.escape(PUBLISHED_SITE) + r"([\w./-]*)(?:#([\w-]+))?")
+README_IMAGE = re.compile(
+    r"https://raw\.githubusercontent\.com/NicolasSchuler/fledge/[^/\s\"'<>()]+/([^\s\"'<>()?#]+)"
+)
+EXPLICIT_LABEL = re.compile(r"^\(([^()\s]+)\)=$", re.MULTILINE)
+PUBLISHED_TEXT_FILES = (
+    "README.md",
+    "editors/vscode/README.md",
+    "editors/vscode/package.json",
+    "skills/fledge/SKILL.md",
+    "docs/_static/report.schema.json",
+    "install.sh",
+    "requirements.md",
+    "architecture.md",
+)
+FROZEN_PUBLISHED_PATHS = (
+    "",
+    "installation.html",
+    "quickstart.html",
+    "configuration.html",
+    "troubleshooting.html#build-failed",
+    "editor-integration.html",
+    "checks.html",
+    "_static/report.schema.json",
+)
+FROZEN_README_IMAGES = ("docs/_static/logo.png",)
+# Stands for an f-string part that is known only at run time; it ends any address.
+RUN_TIME_PART = "\x00"
 
 
 def _generator():
@@ -87,6 +119,45 @@ class DocumentationTests(unittest.TestCase):
         self.assertEqual(CONFIGURATION_GUIDE, declared + "configuration.html")
         self.assertEqual(EDITOR_GUIDE, declared + "editor-integration.html")
         self.assertTrue((ROOT / "docs" / "editor-integration.md").is_file())
+
+    def test_published_documentation_urls_resolve(self) -> None:
+        """Check that every documentation address that leaves the repository still resolves.
+
+        The site always shows main, while released versions print these addresses, saved
+        reports keep them, and the README of each tag and the PyPI page link them. They are
+        collected from the string literals and f-strings in src/, with the module constants
+        that hold an address filled in (DOCUMENTATION_URL, INSTALLATION_GUIDE, CHECKS_PAGE and
+        the like), and from README.md, the editor extension's README.md and package.json,
+        skills/fledge/SKILL.md, the report schema, install.sh, requirements.md, architecture.md
+        and the docs pages. A page ``<name>.html`` must exist as docs/<name>.md, any other path
+        must exist under docs/, and an anchor must be an explicit MyST label ``(anchor)=`` in
+        its page, so that rewording the heading cannot move it.
+
+        These addresses are frozen and checked even when nothing links them any more: the root,
+        installation.html, quickstart.html, configuration.html,
+        troubleshooting.html#build-failed, editor-integration.html, checks.html and
+        _static/report.schema.json. Every raw.githubusercontent.com image in README.md must
+        exist at its path in the repository. These images must never move, because the README
+        of each tag and the PyPI page keep loading them from the same path:
+        docs/_static/logo.png, and docs/_static/logo-256.png and docs/_static/hero-inspect.svg
+        once the README shows them.
+        """
+        collected = _published_documentation_urls()
+        self.assertIn(
+            f"{PUBLISHED_SITE}troubleshooting.html#build-failed",
+            {url for source, url in collected if source.startswith("src/")},
+            "the published URL test no longer fills in the f-strings in src/",
+        )
+        frozen = {
+            ("the frozen addresses", PUBLISHED_SITE + path) for path in FROZEN_PUBLISHED_PATHS
+        }
+        for source, url in sorted(collected | frozen):
+            with self.subTest(source=source, url=url):
+                self.assertIsNone(_published_url_problem(url), f"{source} publishes {url}")
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        for path in sorted({*README_IMAGE.findall(readme), *FROZEN_README_IMAGES}):
+            with self.subTest(image=path):
+                self.assertTrue((ROOT / path).is_file(), f"the README image {path} is missing")
 
     def test_check_catalogue_table_matches_registered_rules(self) -> None:
         generator = _generator()
@@ -260,6 +331,7 @@ class DocumentationTests(unittest.TestCase):
         doc_paths = [
             *(p for p in sorted((ROOT / "docs").glob("*.md")) if p.name != "changelog.md"),
             ROOT / "skills" / "fledge" / "SKILL.md",
+            ROOT / "README.md",
         ]
         checked = 0
         for path in doc_paths:
@@ -338,6 +410,139 @@ def _assert_settings_reference_covers_all_fields(
             if field_obj.name.startswith("_"):
                 continue
             test.assertIn(f"| `{field_obj.name}` |", reference)
+
+
+def _published_documentation_urls() -> set[tuple[str, str]]:
+    """Collect every address on the published site that the repository hands out.
+
+    Returns:
+        Pairs of the file that holds the address, relative to the repository, and the address,
+        without the punctuation of the sentence around it.
+    """
+    texts = _python_strings_with_documentation_urls()
+    names = [*PUBLISHED_TEXT_FILES, *(f"docs/{path.name}" for path in (ROOT / "docs").glob("*.md"))]
+    texts.extend((name, (ROOT / name).read_text(encoding="utf-8")) for name in names)
+    collected = set()
+    for source, text in texts:
+        for match in PUBLISHED_URL.finditer(text):
+            path, anchor = match.group(1).rstrip("."), match.group(2)
+            collected.add((source, PUBLISHED_SITE + path + (f"#{anchor}" if anchor else "")))
+    return collected
+
+
+def _python_strings_with_documentation_urls() -> list[tuple[str, str]]:
+    """Return every string literal and f-string in ``src/``, with documentation addresses.
+
+    An f-string part that names a module constant holding a documentation address, such as
+    ``{DOCUMENTATION_URL}``, becomes that address; any other part becomes ``RUN_TIME_PART``.
+
+    Returns:
+        Pairs of the file, relative to the repository, and the text of each string.
+    """
+    trees = {
+        path.relative_to(ROOT).as_posix(): ast.parse(path.read_text(encoding="utf-8"))
+        for path in sorted((ROOT / "src").rglob("*.py"))
+    }
+    addresses: dict[str, str] = {}
+    while True:  # a constant can be built on another one, as INSTALLATION_GUIDE is
+        found = _documentation_url_constants(trees.values(), addresses)
+        if found == addresses:
+            break
+        addresses = found
+    return [
+        (name, text)
+        for name, tree in trees.items()
+        for node in ast.walk(tree)
+        if (text := _string_text(node, addresses, RUN_TIME_PART)) is not None
+    ]
+
+
+def _documentation_url_constants(
+    trees: Iterable[ast.Module], known: dict[str, str]
+) -> dict[str, str]:
+    """Map each module constant whose value is a documentation address to that address.
+
+    Args:
+        trees: The parsed modules.
+        known: The constants found so far, which f-strings may name.
+
+    Returns:
+        Each constant, by name, that holds an address of ``PUBLISHED_SITE``.
+    """
+    found: dict[str, str] = {}
+    for tree in trees:
+        for node in tree.body:
+            if not isinstance(node, ast.Assign | ast.AnnAssign) or node.value is None:
+                continue
+            text = _string_text(node.value, known, None)
+            if text is None or not text.startswith(PUBLISHED_SITE):
+                continue
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for target in targets:
+                if isinstance(target, ast.Name):
+                    same = found.setdefault(target.id, text) == text
+                    assert same, f"{target.id} holds two documentation addresses in src/"
+    return found
+
+
+def _string_text(node: ast.AST, constants: dict[str, str], run_time: str | None) -> str | None:
+    """Return the text of a string literal or f-string, filling in the named constants.
+
+    Args:
+        node: Any syntax node.
+        constants: Text for the names an f-string part may hold.
+        run_time: What stands for any other f-string part; None gives up on such a string.
+
+    Returns:
+        The text, or None if ``node`` is no string or a part is unknown and ``run_time`` None.
+    """
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if not isinstance(node, ast.JoinedStr):
+        return None
+    parts = []
+    for part in node.values:
+        if isinstance(part, ast.Constant):
+            parts.append(str(part.value))
+        elif (
+            isinstance(part, ast.FormattedValue)
+            and isinstance(part.value, ast.Name)
+            and part.value.id in constants
+            and part.conversion == -1
+            and part.format_spec is None
+        ):
+            parts.append(constants[part.value.id])
+        elif run_time is None:
+            return None
+        else:
+            parts.append(run_time)
+    return "".join(parts)
+
+
+def _published_url_problem(url: str) -> str | None:
+    """Say what the docs lack for an address of the published site to resolve.
+
+    Args:
+        url: An address under ``PUBLISHED_SITE``, with or without an ``#anchor``.
+
+    Returns:
+        What is missing, or None when the page or file and the anchor exist.
+    """
+    path, _, anchor = url.removeprefix(PUBLISHED_SITE).partition("#")
+    if path and not path.endswith((".html", "/")):
+        if anchor:
+            return f"an anchor needs an HTML page, not {path}"
+        return None if (ROOT / "docs" / path).is_file() else f"docs/{path} is missing"
+    page = (
+        f"docs/{path.removesuffix('.html')}.md"
+        if path.endswith(".html")
+        else f"docs/{path}index.md"
+    )
+    if not (ROOT / page).is_file():
+        return f"{page} is missing"
+    if anchor and anchor not in EXPLICIT_LABEL.findall((ROOT / page).read_text(encoding="utf-8")):
+        return f"{page} lacks the label ({anchor})= above the heading"
+    return None
 
 
 def _valid_table_fields() -> dict[str, set[str]]:

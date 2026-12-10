@@ -105,6 +105,22 @@ class WorkflowSafeguardTests(unittest.TestCase):
         ):
             self.assertIn(f"uv run --no-sync {command}", quality)
 
+    def test_a_pull_request_keeps_the_strictly_built_documentation_for_a_week(self):
+        steps = jobs_of("tests.yml")["quality"].split("\n      - ")
+        release = (WORKFLOWS / "release.yml").read_text(encoding="utf-8")
+        (pinned,) = set(re.findall(r"actions/upload-artifact@[0-9a-f]{40}", release))
+        (build,) = [index for index, step in enumerate(steps) if "python -m sphinx -n -W" in step]
+        (upload,) = [
+            index for index, step in enumerate(steps) if "actions/upload-artifact@" in step
+        ]
+        self.assertGreater(upload, build)
+        self.assertIn('"$RUNNER_TEMP/docs-html"', steps[build])
+        self.assertIn(f"uses: {pinned} ", steps[upload])
+        self.assertIn("if: github.event_name == 'pull_request'", steps[upload])
+        self.assertIn("path: ${{ runner.temp }}/docs-html", steps[upload])
+        self.assertIn("if-no-files-found: error", steps[upload])
+        self.assertIn("retention-days: 7", steps[upload])
+
     def test_only_the_locked_quality_job_enforces_the_branch_coverage_gate(self):
         jobs = jobs_of("tests.yml")
         for name, job in jobs.items():
