@@ -87,7 +87,8 @@ class Rule:
             the check runs when enabled, such as ``("qpdf",)`` or ``("mutool",)``.
         tuning_settings: Companion ``(group, field_name)`` settings (``group`` is ``None``
             for top-level settings) that adjust how the check runs without activating it on
-            their own.
+            their own. The group is an option group of ``Settings``, which is not always
+            the TOML table; ``settings.setting_key`` spells the name a settings file uses.
     """
 
     code: str
