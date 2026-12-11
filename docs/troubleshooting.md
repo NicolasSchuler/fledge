@@ -38,10 +38,11 @@ explains any code, and [fix or accept a finding](findings.md) shows how to read 
 
 A file named by `\input`, `\includegraphics`, `\bibliography` or a similar
 command is not in the project, so the build fails too (`BLD009` "File not
-found"). Add the file, or correct the path in the source. Paths are
-case-sensitive on many submission systems, so `Fig.pdf` and `fig.pdf` are
-different files (`TEX007`). A name that the TeX installation supplies, such as
-`IEEEabrv`, is not reported; `fledge rule TEX005` lists the other exceptions.
+found"). Add the file, or correct the path in the source.
+
+Paths are case-sensitive on many submission systems, so `Fig.pdf` and `fig.pdf`
+are different files (`TEX007`). A name that the TeX installation supplies, such
+as `IEEEabrv`, is not reported; `fledge rule TEX005` lists the other exceptions.
 
 ### `BLD001`, `BLD002`, `BIB101`, `TEX004`: undefined citation or reference
 
@@ -99,30 +100,34 @@ the `.bbl` its build generated; see
 ### `PDF104`: fonts not embedded
 
 A font in the PDF is not embedded; this check runs when `require_embedded_fonts`
-is on, as in every preset. The finding names the font. Fonts missing from a
-figure are fixed by re-exporting that figure with embedded fonts (in matplotlib,
-for example, set `pdf.fonttype` to `42`). For the document itself, use fonts
-that pdfLaTeX embeds, such as Latin Modern via `\usepackage{lmodern}`.
+is on, as in every preset. The finding names the font.
+
+Fonts missing from a figure are fixed by re-exporting that figure with embedded
+fonts (in matplotlib, for example, set `pdf.fonttype` to `42`). For the document
+itself, use fonts that pdfLaTeX embeds, such as Latin Modern via
+`\usepackage{lmodern}`.
 
 ### `TEX001`, `PRV007`: TODO and private-note markers
 
 `TEX001` finds `TODO`, `FIXME`, `XXX` and `??` in the active text; `PRV007` finds
 private notes, such as reviewer correspondence or "do not submit", in comments.
-Both are warnings. Finish or remove the text. The comment removal of the `arxiv`
-preset keeps such notes unless they contain a marker such as `TODO`; see
-[the arXiv guide](venue-arxiv.md#what-the-preset-checks). To keep a deliberate
-marker, [mark it as reviewed](findings.md#mark-a-warning-as-reviewed).
+Both are warnings. Finish or remove the text.
+
+The comment removal of the `arxiv` preset keeps such notes unless they contain a
+marker such as `TODO`; see [the arXiv guide](venue-arxiv.md#what-the-preset-checks).
+To keep a deliberate marker, [mark it as reviewed](findings.md#mark-a-warning-as-reviewed).
 
 (tool-unavailable)=
 ### `build.execution_unavailable`, `pdf.inspection_unavailable`, `BLD202`: tool unavailable
 
 A required tool is missing, or the build sandbox cannot start. Fledge could not
 check the paper, so the run ends with exit code 4, not 3. One finding names
-every missing TeX tool with the install command for your system. Missing Poppler
-tools appear as `pdf.inspection_unavailable`, and a missing BibTeX or Biber as
-`BLD202`. Install them as described in [installation](installation.md#tools),
-and run Fledge outside any other sandbox. `fledge inspect` needs no external
-tools.
+every missing TeX tool with the install command for your system.
+
+Missing Poppler tools appear as `pdf.inspection_unavailable`, and a missing
+BibTeX or Biber as `BLD202`. Install them as described in
+[installation](installation.md#tools), and run Fledge outside any other sandbox.
+`fledge inspect` needs no external tools.
 
 (build-failed)=
 ## Build failed
