@@ -1,6 +1,6 @@
 # Fledge architecture
 
-Architecture based on [the requirements](requirements.md). The application uses Python with a CLI, a shared application core, and isolated tool execution. A later web interface calls the same job API; its deployment model remains open. The [workflow reference](docs/workflow-reference.md) describes the implemented subset and the [limitations](docs/limitations.md) page what it does not cover. The [module map](docs/modules.md) assigns every module of the `latexprep` subpackage hierarchy to one of its vertical layers and horizontally isolated slices and states its responsibility; [Code layout](#code-layout) below relates those layers to the components described here.
+Architecture based on [the requirements](requirements.md). The application uses Python with a CLI, a shared application core, and isolated tool execution. A later web interface calls the same job API; its deployment model remains open. [How Fledge works](docs/workflow.md) describes what each command does, and [What a pass does not cover](docs/limitations.md) the LaTeX that Fledge reads and what it does not check. The [module map](docs/modules.md) assigns every module of the `latexprep` subpackage hierarchy to one of its vertical layers and horizontally isolated slices and states its responsibility; [Code layout](#code-layout) below relates those layers to the components described here.
 
 ## Component diagram
 
