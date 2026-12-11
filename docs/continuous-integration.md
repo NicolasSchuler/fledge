@@ -121,20 +121,18 @@ Fledge's own workflows; a tool such as Dependabot can keep them current.
 
 ## Exit codes
 
-Fledge's exit code decides whether the job passes. The workflow above continues
-on 0, 1 and 2 and fails on everything else:
+Fledge's exit code decides whether the job passes. The
+[report guide](reports.md#exit-codes) explains every code; the workflow above
+continues on 0, 1 and 2 and fails on everything else:
 
-| Exit | Meaning | Job |
-| --- | --- | --- |
-| 0 | Everything in scope passed | Passes |
-| 1 | Passed with warnings that need review | Passes; the warnings stay visible as annotations |
-| 2 | Passed only because of exceptions you accepted in `fledge.toml` | Passes |
-| 3 | Blocked: the paper needs a fix | Fails |
-| 4 | Fledge could not check: a missing TeX package or tool, a time limit, an unreadable input or invalid settings | Fails; fix the runner or the workflow, not the paper |
-| 64, 70, 130 | Invalid command line, an internal error in Fledge, or interrupted | Fails |
+| Exit | Job |
+| --- | --- |
+| 0, 1, 2 | Passes; the warnings behind a 1 stay visible as annotations |
+| 3 | Fails; the paper needs a fix |
+| 4 | Fails; fix the runner or the workflow, such as a missing TeX package, not the paper |
+| 64, 70, 130 | Fails |
 
-To fail the job on warnings as well, change `-le 2` to `-le 0`. The
-[reports page](reports.md#exit-codes) explains every code.
+To fail the job on warnings as well, change `-le 2` to `-le 0`.
 
 ## Cost and other runners
 
@@ -143,9 +141,9 @@ repositories, a macOS minute costs more than a Linux minute; see
 [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions).
 Every run installs BasicTeX and its packages again, which adds to the minutes used.
 
-Fledge does not run on a native Windows runner (it requires POSIX APIs and a
-build sandbox). A Linux runner is the cheaper option; the next section shows
-how to switch.
+Fledge does not run on a native Windows runner; the
+[Windows section](installation.md#windows) of the installation guide says why. A
+Linux runner is the cheaper option; the next section shows how to switch.
 
 ## Linux runner
 
@@ -173,3 +171,5 @@ and "Install TeX packages" with these:
 Ubuntu splits TeX Live into packages such as `texlive-latex-extra` and
 `texlive-science`; add `texlive-xetex` or `texlive-luatex` for those engines. As
 on macOS, a LaTeX package the runner lacks is reported as a build failure.
+
+Next: [use Fledge from an AI agent](agents.md).
