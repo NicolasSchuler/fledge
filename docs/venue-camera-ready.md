@@ -113,14 +113,6 @@ wants every file in one folder. To combine presets, repeat `--preset`, such as
 | Bibliography | DOIs for articles/proceedings (`BIB104`), title capitalization (`BIB107`), fuzzy duplicates (`BIB108`), unescaped TeX specials (`BIB114`), author list syntax (`BIB115`), ISBN/ISSN checksums (`BIB116`), field hygiene (`BIB117`) and classic BibTeX ordering (`BIB118`) |
 | Prose & readability | Offline prose tools (`STY402`) and GNU `style` readability with long-sentence alerts (`STY403`), as warnings that never block; LanguageTool (`NET010`) only with `--online`; see [check your writing](prose-checks.md) |
 
-```{note}
-New after Fledge 0.4.0: the checks `PDF116`, `PDF221` to `PDF223`, `PDF226`, `MAN020`,
-`MAN021`, `PRV008` and `BIB114` to `BIB118`, the prose checks, and `MAN012`, `MAN014`
-and `MAN017` as warnings, with `MAN015` off.
-[Install the development version](installation.md#install-development-version)
-to use the preset as described here before the next release.
-```
-
 ## Polish with suggestions
 
 Suggestions never change the outcome, so they are safe to try on a final

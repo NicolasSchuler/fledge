@@ -51,13 +51,6 @@ venue's call for papers:
    `[source_transforms]`, which removes
    [private comments](venue-arxiv.md#comment-policy) from the copy.
 
-```{note}
-New after Fledge 0.4.0: `fledge init` names `identity_terms` first, and `PRV001`
-leaves out the settings file; Fledge 0.4.0 reports `fledge.toml` itself.
-[Install the development version](installation.md#install-development-version)
-to use this before the next release.
-```
-
 ## Check the paper
 
 ```sh
@@ -97,13 +90,6 @@ Upload `submission/manuscript.pdf`, the PDF rebuilt from the ZIP, or
 | Draft leftovers | The `draft` class option (`TEX102`), which replaces figures with boxes, and the `showframe` package (`TEX103`), which draws page frames |
 | PDF | Embedded fonts (`PDF104`) and no attachments (`PDF109`); rejecting Type 3 fonts (`PDF105`) is a commented-out line of the preset |
 | Layout | Layout manipulation such as negative spacing or shrunken margins (`MAN002`, warning) and floats: a caption on every figure and table (`MAN011`) and labels after their captions (`MAN013`) block; a missing label (`MAN012`) and a float the text never refers to (`MAN014`) are reported as warnings, through `[checks] advisory`; the order of first references (`MAN015`) is a commented-out line of the preset |
-
-```{note}
-New after Fledge 0.4.0: dead regions (`PRV008`), `MAN012` and `MAN014` as warnings,
-`MAN015` off, and reading a source file that is not UTF-8 (`TEX328`).
-[Install the development version](installation.md#install-development-version)
-to use the preset as described here before the next release.
-```
 
 `prepare` stops when it cannot write the `TEX204` setting into a main file that
 is not UTF-8 (`TEX328`).

@@ -12,11 +12,11 @@ Pick the route for your system:
 ## macOS installer
 
 The installer runs from a copy of Fledge's source. Clone a release tag (here
-`v0.4.0`; the [tags page](https://github.com/NicolasSchuler/fledge/tags) lists
+`v0.5.0`; the [tags page](https://github.com/NicolasSchuler/fledge/tags) lists
 the newest), then preview the plan and install:
 
 ```sh
-git clone --branch v0.4.0 https://github.com/NicolasSchuler/fledge.git
+git clone --branch v0.5.0 https://github.com/NicolasSchuler/fledge.git
 cd fledge
 bash install.sh --dry-run
 bash install.sh
@@ -60,8 +60,8 @@ environment active in your shell does not leak into builds.
 (install-with-pipx-or-uv)=
 ## Install with pipx or uv
 
-Install a release tag from GitHub with either tool. Both need Git and Python 3.11
-or later:
+Install Fledge from PyPI, where it is named `fledge-latex`, with either tool. Both
+need Python 3.11 or later:
 
 ::::{tab-set}
 :sync-group: installer
@@ -70,7 +70,7 @@ or later:
 :sync: pipx
 
 ```sh
-pipx install "git+https://github.com/NicolasSchuler/fledge.git@v0.4.0"
+pipx install fledge-latex
 ```
 
 :::
@@ -79,25 +79,22 @@ pipx install "git+https://github.com/NicolasSchuler/fledge.git@v0.4.0"
 :sync: uv
 
 ```sh
-uv tool install "git+https://github.com/NicolasSchuler/fledge.git@v0.4.0"
+uv tool install fledge-latex
 ```
 
 :::
 ::::
 
-Replace `v0.4.0` with the newest tag on the
-[tags page](https://github.com/NicolasSchuler/fledge/tags). If your shell does
-not find `fledge`, run `pipx ensurepath` or `uv tool update-shell` and open a new
-terminal.
+If your shell does not find `fledge`, run `pipx ensurepath` or
+`uv tool update-shell` and open a new terminal.
 
 On Linux, add the [Linux packages](#linux) next. With TeX and Poppler in place
 ([tools](#tools)), [check the installation](#check-the-installation) with
 `fledge doctor`.
 
 ```{warning}
-Fledge is not on PyPI yet; a release there, as `fledge-latex`, is planned. The
-PyPI package named `fledge` is an unrelated project, so `pip install fledge` does
-not install this tool.
+The PyPI package named `fledge` is an unrelated project, so `pip install fledge`
+does not install this tool. Fledge's package is `fledge-latex`.
 ```
 
 (linux)=
@@ -198,8 +195,8 @@ name yourself, quoted.
 
 These pages describe the `main` branch, which can be ahead of the newest release. A
 note that begins with "New after Fledge" marks what the newest release does not have
-yet. To use those features now, install `main` instead of a tag, here with the `lsp`
-extra for the [language server](editor-integration.md):
+yet. To use those features now, install `main` instead of the release, here with the
+`lsp` extra for the [language server](editor-integration.md). This needs Git:
 
 ::::{tab-set}
 :sync-group: installer
@@ -229,7 +226,7 @@ changes between releases: run the command again to get the newest changes.
 To go back to a release, use the command of [Install with pipx or uv](#install-with-pipx-or-uv)
 with `--force`. For the [macOS installer](#macos-installer), first
 [uninstall](upgrade.md#upgrade-macos-installer) a release you installed with it,
-then clone without `--branch v0.4.0`, which checks out `main`. Then
+then clone without `--branch v0.5.0`, which checks out `main`. Then
 [check the installation](#check-the-installation) with `fledge doctor`.
 
 ## Manual installation from source
@@ -262,11 +259,6 @@ tests and the [agent skill](agents.md).
   [Biber](workflow-reference.md#biber-on-macos)) and, for PDF analysis and
   comparison, Poppler's `pdfinfo`, `pdftotext`, `pdftoppm`, `pdffonts`,
   `pdfdetach` and `pdfimages`.
-
-```{note}
-New after Fledge 0.4.0: the language server. [Install the development version](#install-development-version)
-to use it before the next release.
-```
 
 Fledge finds these tools through your shell's `PATH`; the macOS installer's
 launcher saves the folders it detected instead. Builds run in a sandbox:

@@ -64,11 +64,6 @@ verdict: Blocked: 2 problems to fix. Start with TEX005 (Missing source dependenc
 
 % End generated sample
 
-```{note}
-New after Fledge 0.4.0: the wording of this output. [Install the development version](installation.md#install-development-version)
-to see the same output before the next release.
-```
-
 A result that follows from another comes right after it and carries
 `| caused by: CODE file:line |`. Checks that did not run, after a failed step or
 because the run was cancelled, are on lines that start with `not run:`.

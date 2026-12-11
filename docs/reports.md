@@ -7,13 +7,6 @@ build, PDF preservation and the fresh ZIP rebuild.
 
 ## Read the terminal summary
 
-```{note}
-New after Fledge 0.4.0: the wording of the samples, the `Next:` line after a
-passing `inspect`, `check` or `prepare`, and a Not checked line that follows the
-run's preset. [Install the development version](installation.md#install-development-version)
-to see the summary as described here before the next release.
-```
-
 This `prepare` run passed with one warning, a TODO marker. The submission was
 written, but the warning needs your decision:
 
@@ -435,11 +428,6 @@ fledge check paper --json-report report.json --html-report report.html
 output and what a report hides before you share it.
 
 ## Colors and progress
-
-```{note}
-New after Fledge 0.4.0: the colors described here. [Install the development version](installation.md#install-development-version)
-to see them before the next release.
-```
 
 Colors follow severity: red for errors, yellow for warnings, cyan for information
 and green for passes. Every status is also written out, so the report reads the

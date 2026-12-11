@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from .workflow.job_context import DocumentBackends, JobCommand, JobRequest
     from .workflow.job_runner import run_job
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
 __all__ = [
     "RULES",

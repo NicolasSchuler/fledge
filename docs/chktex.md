@@ -56,12 +56,6 @@ chktex's own controls work as usual:
   CmdLine { -n1 -n8 }
   ```
 
-```{note}
-New after Fledge 0.4.0: the `chktex_*` settings in `[manuscript_checks]`.
-[Install the development version](installation.md#install-development-version)
-to use them before the next release.
-```
-
 Your own `~/.chktexrc` is never read: chktex runs without your home folder, so every
 computer reports the same warnings for the same project.
 

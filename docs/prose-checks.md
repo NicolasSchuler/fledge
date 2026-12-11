@@ -4,13 +4,6 @@ Fledge can run prose tools over the text of your paper and list what they find
 at the file and line. Their findings are warnings that never block a run, so you
 can try them at any stage.
 
-```{note}
-New after Fledge 0.4.0: the prose checks (`STY402`, `STY403` and `NET010`), the
-`academic-prose` preset and the bundled `FledgeAcademic` Vale style.
-[Install the development version](installation.md#install-development-version)
-to use them before the next release.
-```
-
 ## Run the prose checks
 
 ```sh

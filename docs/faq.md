@@ -78,9 +78,9 @@ Not natively. Use WSL 2 with the Linux instructions;
 
 ## Is Fledge on PyPI?
 
-Not yet; a release there as `fledge-latex` is planned. Until then, install a
-release tag from GitHub; see [installation](installation.md#install-with-pipx-or-uv).
-The PyPI package named `fledge` is an unrelated project.
+Yes, as `fledge-latex`: `pipx install fledge-latex` installs the `fledge` command;
+see [installation](installation.md#install-with-pipx-or-uv). The PyPI package named
+`fledge` is an unrelated project.
 
 ## Where do I report a problem?
 

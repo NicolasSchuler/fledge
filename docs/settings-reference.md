@@ -14,13 +14,6 @@ limit, start with [configuration](configuration.md). The [check catalogue](check
 explains what each check looks for and how to fix its findings. The tables below are
 generated from Fledge's code, so they match this version of Fledge.
 
-```{note}
-New after Fledge 0.4.0: this page follows the development version, so it lists
-settings that 0.4.0 does not have, such as `[checks] advisory`, `missing_optional_tools`
-and the `[prose_checks]` table. [Install the development version](installation.md#install-development-version)
-to use them before the next release.
-```
-
 **Similar names, different checks.** A few settings look alike but belong to
 different checks. They are independent: set whichever applies, or both with
 different values.

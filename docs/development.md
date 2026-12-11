@@ -490,14 +490,18 @@ site that is down for a day usually needs nothing.
 
 ## Release to PyPI
 
-Fledge's distribution is named `fledge-latex`. Until its first upload to PyPI,
-the user documentation installs release tags from GitHub. The PyPI
+Fledge's distribution is named `fledge-latex`, and the user documentation installs it
+from PyPI (`pipx install fledge-latex`). The PyPI
 project named `fledge` is an unrelated project, which is why the distribution has
 a different name from the command. The `fledge` and `latex-prep` commands and the `latexprep` module are
 unchanged. The Release workflow uses PyPI trusted publishing (OpenID Connect), so
-no PyPI token is stored in GitHub.
+no PyPI token is stored in GitHub. The first upload is version 0.5.0. The tags before
+it were never uploaded, and their README installs from GitHub, which PyPI would keep
+showing: never publish a GitHub release from one of them.
 
 ### One-time setup
+
+Before the first upload, set up publishing once:
 
 1. On PyPI, sign in to the account that should own the project, which should have
    two-factor authentication enabled. Open the account menu, choose
@@ -519,13 +523,9 @@ no PyPI token is stored in GitHub.
 A pending publisher does not reserve the name, and the project does not exist
 until the first release uploads. Someone else could register `fledge-latex`
 first, so publish soon after registering. The first successful upload creates the
-project and turns the pending publisher into an ordinary one. Until then, the
-[installation guide](installation.md#install-with-pipx-or-uv), the README, the
-[CI recipe](continuous-integration.md) and the agent skill install a release tag
-from GitHub (`pipx install "git+https://github.com/NicolasSchuler/fledge.git@vX.Y.Z"`).
-The release commit of the first upload switches them to `pipx install fledge-latex`
-before the tag is created, not after the upload: PyPI shows the README of each
-upload as the project description and never changes it (step 2 below).
+project and turns the pending publisher into an ordinary one, which then belongs to
+the project: if the repository, the workflow or the environment is renamed, change it
+in the project's publishing settings on PyPI.
 
 ### Each release
 
@@ -540,24 +540,24 @@ upload as the project description and never changes it (step 2 below).
    banner goes with them, and a test fails while a note names a version other than
    `__version__`.
 2. In the same commit, update what the README and the docs install, so that the tag
-   and the PyPI page carry it. `tests/architecture/test_docs.py` fails while an
-   install line (`fledge.git@vX.Y.Z`, `--branch vX.Y.Z`) or a tag in backticks in
-   README.md, docs/ or the agent skill names another version than `__version__`.
-   In README.md:
+   and the PyPI page carry it. PyPI shows the README of each upload as the project
+   description and never changes it. `tests/architecture/test_docs.py` fails while an
+   install line (`fledge.git@vX.Y.Z`, `--branch vX.Y.Z`, `fledge-latex==X.Y.Z`) or a
+   tag in backticks in README.md, docs/ or the agent skill names another version than
+   `__version__`. In README.md:
 
    - the install line is `pipx install fledge-latex`, not a GitHub tag;
-   - the check count matches the release: 'more than 300 checks' for the first
-     upload;
-   - the logo and hero image URLs name the new tag instead of `main`, so the PyPI
-     page keeps the images of its own release (they load once the tag is pushed);
-   - the PyPI badges, `https://img.shields.io/pypi/v/fledge-latex` and
-     `https://img.shields.io/pypi/pyversions/fledge-latex`, replace the fixed Python
-     badge.
+   - the check count matches the release: 'more than 300 checks' since 0.5.0;
+   - the logo and hero image URLs name the new tag, so the PyPI page keeps the images
+     of its own release (they load once the tag is pushed);
+   - the version and Python badges are the PyPI badges,
+     `https://img.shields.io/pypi/v/fledge-latex` and
+     `https://img.shields.io/pypi/pyversions/fledge-latex`, not a fixed text.
 
-   Switch the installation guide, the CI recipe, the
-   [editor guide](editor-integration.md) (`pipx install "fledge-latex[lsp]"`) and
-   the agent skill to `fledge-latex` in the same commit. The macOS installer still
-   runs from a clone of a tag; its `git clone --branch vX.Y.Z` line names the new
+   The installation guide, the [editor guide](editor-integration.md)
+   (`"fledge-latex[lsp]"`) and the agent skill install `fledge-latex` from PyPI; the
+   CI recipe pins the new version (`fledge-latex==X.Y.Z`). The macOS installer still
+   runs from a clone of a tag; its `git clone --branch vX.Y.Z` lines name the new
    tag.
 3. Merge to `main` and wait for the Tests workflow to pass. Run the live jobs
    from the Actions tab when the release depends on them.

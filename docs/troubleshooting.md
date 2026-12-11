@@ -64,12 +64,6 @@ for several documents.
 (tex328-a-source-file-that-is-not-utf-8)=
 ### `TEX328`: a source file that is not UTF-8
 
-```{note}
-New after Fledge 0.4.0: `TEX328`. Fledge 0.4.0 cannot read such a file
-(`TEX301`). [Install the development version](installation.md#install-development-version)
-to use this before the next release.
-```
-
 A file in Latin-1 or another byte encoding is checked and shipped unchanged, but
 [never edited](checks.md#tex328), and its privacy scans stay incomplete. A
 `prepare` that would edit it, such as the `arxiv` preset's comment removal,
@@ -188,11 +182,6 @@ first lines of the main file, as most editors do, or `--engine` and the
 [engine setting](configuration.md#choose-the-tex-engine). `TEX014` reports a package the
 chosen engine cannot run, such as fontspec under pdfLaTeX, before any build, so
 `fledge inspect` finds it too.
-
-```{note}
-New after Fledge 0.4.0: `TEX014`. [Install the development version](installation.md#install-development-version)
-to use it before the next release.
-```
 
 Other packages are bound to one engine as well: bidi,
 xepersian and xeCJK need XeLaTeX, luatexja and luacode need LuaLaTeX, and ctex needs

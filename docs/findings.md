@@ -56,12 +56,6 @@ Diagnostic name: source.missing_dependency
 
 % End generated sample
 
-```{note}
-New after Fledge 0.4.0: the longer description and the `Applies to:`,
-`Reviewable:` and `Docs:` lines. [Install the development version](installation.md#install-development-version)
-to see them before the next release.
-```
-
 Two of its lines matter when you disagree: `Runs:` says whether `--ignore` can
 turn the check off, and `Reviewable:` says whether a written decision can accept
 it. The [check catalogue](checks.md) has the same text for every code.
@@ -121,11 +115,6 @@ The warning stays in the report with your reason beside it, and the run still
 ends with exit code 1. A suppression cannot waive an error.
 
 ### Report a check as a warning
-
-```{note}
-New after Fledge 0.4.0: `[checks] advisory`. [Install the development version](installation.md#install-development-version)
-to use it before the next release.
-```
 
 A check that you switch on, such as `require_float_labels`, blocks the run when
 it fails. List its code under `advisory`, and it is reported as a warning

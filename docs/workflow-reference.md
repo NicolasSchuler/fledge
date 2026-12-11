@@ -200,13 +200,6 @@ configured check's optional tool is missing,
 report shows the gap. Fledge never installs tools during a run. [Install Fledge](installation.md#optional-tool-notes)
 says where to install them and what some of them need.
 
-```{note}
-New after Fledge 0.4.0: most tools in this table, among them every prose tool with
-the bundled `FledgeAcademic` Vale style and the `academic-prose` preset, and
-`missing_optional_tools`. [Install the development version](installation.md#install-development-version)
-to use them before the next release.
-```
-
 % Begin generated optional-tools: run scripts/generate_check_docs.py; do not edit by hand.
 
 | Tool | Checks / transforms | Probed by `doctor` | Purpose |

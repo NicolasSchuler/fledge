@@ -148,12 +148,6 @@ Guide: [](configuration.md#start-from-a-preset).
 (command-lsp)=
 ## `fledge lsp`
 
-```{note}
-New after Fledge 0.4.0: the language server. [Install the development version](installation.md#install-development-version)
-to use it before the next release, then add its `lsp` extra as
-[installing the server](editor-integration.md#install-the-server) shows.
-```
-
 Start the language server that shows findings in your editor while you write.
 Guide: [](editor-integration.md).
 

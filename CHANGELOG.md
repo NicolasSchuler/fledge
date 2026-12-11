@@ -9,6 +9,55 @@ The version is defined once, as `__version__` in `src/latexprep/__init__.py`.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-11
+
+The first release on PyPI: install it with `pipx install fledge-latex` or
+`uv tool install fledge-latex`.
+
+### Highlights
+
+- **Findings in your editor.** `fledge lsp` is a language server: whenever you open or
+  save a file of the paper, it checks the paper as `fledge inspect` does and shows the
+  findings beside the source. The source includes a VS Code and Cursor extension, and
+  the documentation shows the setup for Helix and Emacs. Install the server with
+  `pipx install "fledge-latex[lsp]"`.
+- **Checks of your writing.** The new `academic-prose` preset runs the prose tools:
+  Vale with the bundled `FledgeAcademic` style and its 21 rules, Harper, Proselint,
+  typos and GNU style, and LanguageTool with `--online`. Their findings are warnings that
+  never block. `[checks] advisory` reports any check you switch on as a warning instead
+  of an error.
+- **Output that says what to do next.** Messages use plain words, a blocked run starts
+  with the problem that has a file and line, and a passing run names the next command.
+  `fledge rule`, the HTML report and the editor link each check to its own entry in the
+  check catalogue.
+- **313 checks, up from 239, and fewer false blocks.** New checks include `TEX014`, a
+  package the engine cannot run, and `TEX328`, a source file that is not UTF-8. Trials
+  on published papers and venue templates led to fixes that stop false blocks of IEEE,
+  ACM, LNCS, LIPIcs, JMLR and CVPR papers, above all under the review presets.
+- **Rebuilt documentation,** with a landing page, a tutorial that needs no TeX, a short
+  guide for each venue, a page with the help of every command, and a guide to fixing or
+  accepting a finding.
+
+### Upgrading
+
+- **Installed with pipx or uv from a GitHub tag?** Switch to the PyPI package once with
+  `pipx install --force fledge-latex` or `uv tool install --force fledge-latex`. After
+  that, `pipx upgrade fledge-latex` or `uv tool upgrade fledge-latex` upgrades it. The
+  macOS installer still runs from a clone of a tag: uninstall, then install from a
+  clone of `v0.5.0`.
+- **No setting was renamed, and JSON reports are still `schema_version` 3.** The names
+  that 0.3.0 replaced (`format`, `pdf_artwork` and `figure_artwork`) still work. JSON
+  reports gain fields such as `execution.check_selection.advisory`, and the JSON of
+  `fledge rule` and `fledge rules` gains `documentation_url`. The renamed settings and
+  the history of the report schema are listed in
+  [Upgrade Fledge](https://nicolasschuler.github.io/fledge/upgrade.html).
+- **The review presets block less.** `anonymous-review` and `camera-ready` report
+  `MAN012` and `MAN014` as warnings; set `advisory = []` under `[checks]` to make them
+  block again. They no longer switch on `MAN015`; set
+  `check_float_reference_order = true` under `[manuscript_checks]` to keep it.
+- **The terminal report is worded differently.** A script that reads it should read
+  the JSON report instead, whose outcomes and fields are unchanged.
+
 ### Added
 
 - **Every check has its own address, and Fledge's outputs link to it.** The check
@@ -114,10 +163,6 @@ The version is defined once, as `__version__` in `src/latexprep/__init__.py`.
   `docs/checks.md`, and the documentation keeps straight quotes, so rules about literal
   quotes and punctuation show the characters they mean. The guides now say that native
   Windows is not supported and WSL 2 is the route, and which commands need no TeX.
-- **The Release workflow tests the source archive before it uploads.** Besides
-  installing the wheel into a fresh environment, it unpacks the source archive and runs
-  `tests/test_docs.py` and `tests/test_packaging.py` from it
-  (`python scripts/release_checks.py sdist dist`), as the Tests workflow does.
 
 - **Files of the TeX installation named by `\bibliography` or `\includegraphics` are no
   longer missing.** `\bibliography{IEEEabrv,references}`, as IEEE's template asks, and
@@ -518,9 +563,9 @@ The version is defined once, as `__version__` in `src/latexprep/__init__.py`.
   pipx and uv commands are tabs. The deploy workflow installs the documentation tools
   from `uv.lock`.
 
-- **Sections about what the newest release lacks are marked.** They start with a note
-  "New after Fledge 0.4.0", and a banner links to installing the development version
-  from main while such notes exist.
+- **Between releases, sections about what the newest release lacks are marked.** They
+  start with a note such as "New after Fledge 0.4.0", and a banner links to installing
+  the development version from main while such notes exist. A release removes the notes.
 
 - **The documentation opens on a landing page** with the tagline, an example of a
   blocked run, a Start here path, the three commands and links by question. The sidebar
@@ -603,6 +648,11 @@ The version is defined once, as `__version__` in `src/latexprep/__init__.py`.
   "bundle" out of the user pages.
 
 ### Development
+
+- **The Release workflow tests the source archive before it uploads.** Besides
+  installing the wheel into a fresh environment, it unpacks the source archive and runs
+  `tests/architecture/test_docs.py` and `tests/architecture/test_packaging.py` from it
+  (`python scripts/release_checks.py sdist dist`), as the Tests workflow does.
 
 - **`scripts/release_checks.py version --tag` guards the README.** It refuses a README
   that installs from GitHub, says that Fledge is not on PyPI or that something comes in
@@ -1264,6 +1314,8 @@ the first release of `fledge-latex` is 0.3.0.
   stays untested (other distributions, WSL 2); the CI guide shows the steps for a
   Linux runner.
 
+[Unreleased]: https://github.com/NicolasSchuler/fledge/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/NicolasSchuler/fledge/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/NicolasSchuler/fledge/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/NicolasSchuler/fledge/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/NicolasSchuler/fledge/compare/v0.2.0...v0.3.0

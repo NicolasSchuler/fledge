@@ -64,11 +64,6 @@ Next: fledge inspect PATH, where PATH is your paper's folder or ZIP
 
 The `Next:` line suggests `fledge inspect` on your paper.
 
-```{note}
-New after Fledge 0.4.0: the `Next:` line after a pass. [Install the development version](installation.md#install-development-version)
-to see it before the next release.
-```
-
 To test another engine, or the settings of a project:
 
 ```sh

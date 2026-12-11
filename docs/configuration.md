@@ -57,14 +57,6 @@ placeholders for you to fill in.
 
 % End generated presets.
 
-```{note}
-New after Fledge 0.4.0: the `academic-prose` preset, the prose checks of the
-`camera-ready` preset, and the review presets' `[checks] advisory` lists. The
-`anonymous-review` and `camera-ready` presets of 0.4.0 still block on `MAN012`,
-`MAN014` and `MAN015`. [Install the development version](installation.md#install-development-version)
-to use the presets as described here before the next release.
-```
-
 To apply presets without writing a file, pass `--preset` to `inspect`, `check`,
 `prepare`, `bib check` or `pdf check`. Later presets win key by key:
 
@@ -103,12 +95,6 @@ submission, for example:
 - a package your engine cannot run;
 - invisible Unicode characters, draft or local URLs and private notes in comments.
 
-```{note}
-New after Fledge 0.4.0: several of these checks, `TEX014` to `TEX021`, `PKG009`
-and `PDF116`. [Install the development version](installation.md#install-development-version)
-to run them before the next release.
-```
-
 The [on-by-default list](checks.md#on-by-default) names each with its code. Three
 of them depend on what the venue runs itself; see
 [generated files](packaging.md#ship-generated-files). More checks of this kind are
@@ -116,11 +102,6 @@ opt-in, such as review line numbers and a shipped `.bbl`. The
 [opt-in list](checks.md#opt-in-checks) shows the setting that switches on each.
 
 ### Report a check without letting it block
-
-```{note}
-New after Fledge 0.4.0: `[checks] advisory`. [Install the development version](installation.md#install-development-version)
-to use it before the next release.
-```
 
 A check that you switch on, such as `require_float_labels`, blocks the run when it
 fails or cannot decide. List it under `advisory` to report it as a warning:

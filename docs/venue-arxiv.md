@@ -35,12 +35,6 @@ arXiv's current instructions:
    `convert_svg_to_pdf`, `optimize_pdf_figures` and `optimize_raster_figures`
    (`PKG203`) convert SVG figures, which arXiv does not, and shrink large ones.
 
-```{note}
-New after Fledge 0.4.0: `emit_arxiv_readme` and the figure preparation settings.
-[Install the development version](installation.md#install-development-version)
-to use these settings before the next release.
-```
-
 ## Check the paper
 
 ```sh
@@ -86,12 +80,6 @@ Fledge never rewrites a source file that is not UTF-8 (`TEX328`), so `prepare`
 stops with `TEX201` when it would remove comments there.
 [Convert the file](troubleshooting.md#tex328-a-source-file-that-is-not-utf-8),
 or set `"retain"` and remove the comments yourself.
-
-```{note}
-New after Fledge 0.4.0: reading a source file that is not UTF-8 (`TEX328`); Fledge
-0.4.0 reports it as unreadable (`TEX301`). [Install the development version](installation.md#install-development-version)
-to use this before the next release.
-```
 
 ## Upload a `.bbl` on purpose
 

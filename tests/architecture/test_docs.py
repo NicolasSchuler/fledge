@@ -77,8 +77,12 @@ FROZEN_README_IMAGES = (
 )
 # Where the tagline, the description in pyproject.toml, appears word for word.
 TAGLINE_FILES = ("README.md", "docs/index.md", "tests/golden/help/fledge.txt")
-# An install line that names a release tag, or a release tag in backticks.
-RELEASE_PIN = re.compile(r"(?:fledge\.git@|--branch\s+)(v\d+\.\d+\.\d+)\b|`(v\d+\.\d+\.\d+)`")
+# An install line that names a release tag, a release tag in backticks, or an install line
+# that pins a version of the package on PyPI, such as fledge-latex==1.2.3 in the CI recipe.
+RELEASE_PIN = re.compile(
+    r"(?:fledge\.git@|--branch\s+)(v\d+\.\d+\.\d+)\b|`(v\d+\.\d+\.\d+)`"
+    r"|fledge-latex(?:\[[\w,]+\])?==(\d+\.\d+\.\d+)\b"
+)
 # Mentions of an older release that are meant to stay, as (file, tag): none at present.
 # Add one only for a sentence about that release itself, never for an install line.
 HISTORICAL_TAG_MENTIONS: frozenset[tuple[str, str]] = frozenset()
@@ -282,11 +286,12 @@ class DocumentationTests(unittest.TestCase):
     def test_install_lines_and_tag_mentions_name_the_current_release(self) -> None:
         """Check that every pinned release in the README, the docs and the skill is current.
 
-        A pin is ``fledge.git@vX.Y.Z``, ``--branch vX.Y.Z`` or ``vX.Y.Z`` in backticks, and it
-        must name ``v`` followed by ``__version__``. That is the one version definition, which
-        the release commit raises together with these pins (docs/development.md, "Each
-        release"), so between releases it names the newest tag. The newest git tag itself is
-        not used: the source archive, which runs this test too, has no git history.
+        A pin is ``fledge.git@vX.Y.Z``, ``--branch vX.Y.Z``, ``vX.Y.Z`` in backticks or
+        ``fledge-latex==X.Y.Z``, and it must name ``__version__``. That is the one version
+        definition, which the release commit raises together with these pins
+        (docs/development.md, "Each release"), so between releases it names the newest tag.
+        The newest git tag itself is not used: the source archive, which runs this test too,
+        has no git history.
         """
         names = [
             "README.md",
@@ -294,7 +299,7 @@ class DocumentationTests(unittest.TestCase):
             *(f"docs/{path.name}" for path in sorted((ROOT / "docs").glob("*.md"))),
         ]
         pins = [
-            (name, match.group(1) or match.group(2))
+            (name, match.group(1) or match.group(2) or f"v{match.group(3)}")
             for name in names
             for match in RELEASE_PIN.finditer((ROOT / name).read_text(encoding="utf-8"))
         ]

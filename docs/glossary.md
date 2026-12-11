@@ -49,11 +49,6 @@ warning
   [`[checks] advisory`](configuration.md#report-a-check-without-letting-it-block)
   setting reports chosen checks as warnings instead of errors.
 
-  ```{note}
-  New after Fledge 0.4.0: `[checks] advisory`. [Install the development version](installation.md#install-development-version)
-  to use it before the next release.
-  ```
-
 suggestion
   Optional advice, such as a style convention, from a check that runs only when
   selected (`--select ALL --select STY`). Suggestions are listed in a section of

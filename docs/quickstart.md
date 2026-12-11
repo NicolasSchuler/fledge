@@ -61,12 +61,6 @@ Every command ends with a report. This is a blocked `inspect` of a demo paper:
 :language: text
 ```
 
-```{note}
-New after Fledge 0.4.0: this wording of the report and the `Next:` line after a
-pass. [Install the development version](installation.md#install-development-version)
-to see the same output before the next release.
-```
-
 - The first line gives the outcome and what was examined.
 - Each {term}`finding` starts with its code and severity. `Where:` names the file
   and line to open, and `Next:` says how to fix it.

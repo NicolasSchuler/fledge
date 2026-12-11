@@ -4,12 +4,6 @@ In this tutorial you write a small paper, check it with Fledge, break it the way
 real papers break and fix it again. It takes about five minutes and needs no TeX.
 [Install Fledge](installation.md) first, then paste each block into a terminal.
 
-```{note}
-New after Fledge 0.4.0: the wording of the output quoted on this page.
-[Install the development version](installation.md#install-development-version)
-to see the same output before the next release.
-```
-
 ## Create the sample paper
 
 The first line opens a new, empty temporary folder. The rest writes

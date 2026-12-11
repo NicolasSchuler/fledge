@@ -8,8 +8,7 @@ to act, and the [renamed settings](#upgrade-renamed-settings) and
 (upgrade-with-pipx-or-uv)=
 ## pipx or uv
 
-To upgrade, run the install command again with the newer tag from the
-[tags page](https://github.com/NicolasSchuler/fledge/tags) and `--force`:
+To upgrade to the newest release:
 
 ::::{tab-set}
 :sync-group: installer
@@ -18,7 +17,7 @@ To upgrade, run the install command again with the newer tag from the
 :sync: pipx
 
 ```sh
-pipx install --force "git+https://github.com/NicolasSchuler/fledge.git@v0.4.0"
+pipx upgrade fledge-latex
 ```
 
 :::
@@ -27,14 +26,40 @@ pipx install --force "git+https://github.com/NicolasSchuler/fledge.git@v0.4.0"
 :sync: uv
 
 ```sh
-uv tool install --force "git+https://github.com/NicolasSchuler/fledge.git@v0.4.0"
+uv tool upgrade fledge-latex
 ```
 
 :::
 ::::
 
-The [development version](installation.md#install-development-version) upgrades
-the same way: run its command again. To remove Fledge:
+Before version 0.5.0, Fledge was installed from a release tag on GitHub, and such an
+installation stays on its tag when you upgrade it. Install the release from PyPI over
+it with `--force`:
+
+::::{tab-set}
+:sync-group: installer
+
+:::{tab-item} pipx
+:sync: pipx
+
+```sh
+pipx install --force fledge-latex
+```
+
+:::
+
+:::{tab-item} uv
+:sync: uv
+
+```sh
+uv tool install --force fledge-latex
+```
+
+:::
+::::
+
+To upgrade the [development version](installation.md#install-development-version),
+run its install command again. To remove Fledge:
 
 ::::{tab-set}
 :sync-group: installer
