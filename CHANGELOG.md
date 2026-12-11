@@ -583,6 +583,16 @@ The version is defined once, as `__version__` in `src/latexprep/__init__.py`.
   Proselint, Hunspell, LanguageTool with `--online` and chktex, and takes in the
   prose-tool notes from the install page.
 
+- **Read the report, Report formats and Change the submitted copy.** Read the report
+  is a reading guide: the summary, a blocked report, what is in the submission and the
+  exit codes, with colors and progress last. A new Report formats page holds the JSON
+  report and its schema policy, redaction, the compact, HTML and CI formats, and `fledge
+  pdf check`. Change the submitted copy has one short section per edit, each saying when
+  to use it. Accepted exceptions and comparison tolerances moved to Fix or accept a
+  finding, the report schema history to Upgrade Fledge, how the output folder is written
+  to the technical reference, and the LaTeX that Fledge reads to What a pass does not
+  cover. The copy-text page shows a generated preview. Old addresses still resolve.
+
 ### Development
 
 - **`scripts/release_checks.py version --tag` guards the README.** It refuses a README
