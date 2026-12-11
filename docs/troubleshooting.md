@@ -1,26 +1,47 @@
 # Troubleshooting
 
 Start with the problem that the last line of the report names: one cause often
-produces several findings, and fixing it usually clears the rest. `fledge rule CODE` explains any
-code, and `--report FILE` saves the full JSON report of a blocked run.
+produces several findings, and fixing it usually clears the rest. `fledge rule CODE`
+explains any code, and [fix or accept a finding](findings.md) shows how to read one.
 
+## By symptom
+
+| Problem | Next step |
+| --- | --- |
+| Command not found | After `pipx install`, run `pipx ensurepath` and open a new terminal. With the installer, use `~/.local/bin/fledge`; with manual setup, activate the environment and try `python -m latexprep --help`. |
+| Installer refuses an existing destination | Choose a fresh `--prefix` and a `--bin-dir` without a `fledge` launcher, or [uninstall](installation.md#upgrade-or-uninstall) first. |
+| Blocked, exit code 3 | The paper needs a fix. Start with the finding that the last line names; see [fix or accept a finding](findings.md). |
+| A finding you think is wrong | See [when you disagree](findings.md#when-you-disagree): an ignore comment, `--ignore`, a suppression or an accepted exception. |
+| A tool or the sandbox is unavailable (exit 4) | See [tool unavailable](#tool-unavailable). |
+| Exit code 64 | Invalid command-line syntax; see `fledge COMMAND --help`. [Other exit codes](reports.md#exit-codes). |
+| `Error:` and `Hint:` on stderr (exit 4) | The command cannot run as given: an unusable `--output` or report path, a missing input, a `--main` that names no document (the message lists the ones found), an unknown selector or an invalid setting value. The two lines name the problem and the fix; nothing was built. With `--json`, the report holds them as an `execution.request` finding. |
+| `execution.internal` finding, or an `execution.task` finding with a `traceback` detail (exit 70) | A defect, not a problem with your paper. Rerun with `--debug` to print the traceback, and [report it](#getting-help). The other checks' results are still in the report. |
+| Unexpected configuration | Check `execution.config_path` and `execution.preset` in the JSON report; use `--config FILE` or `--isolated`. |
+| Unknown setting or selector | The request error suggests the closest valid name, such as `max_pages` for `max_page`, or the closest codes for a selector. See [choose checks](configuration.md#choose-checks) and `fledge rules`. |
+| Output already exists | Choose a new or empty folder outside the input, or add `--force` to replace an output that Fledge wrote there earlier. Any other existing folder or file is refused. See [output folders and reruns](workflow.md#output-folders-and-reruns). |
+| Isolation failure or Biber preparation failure | See [installation](installation.md#tools) and [Biber on macOS](workflow-reference.md#biber-on-macos). |
+| Build failed | See [build failed](#build-failed): the first `BLD009` finding and its next step, and `details.log_tail` in the JSON or HTML report for the last 60 lines of the TeX log. |
+| Missing or incomplete build trace | Resolve the reported build evidence. Preparation cannot choose package contents safely without a complete trace. |
+| A wanted extra file is omitted | List its source-relative path under [`[package] include`](configuration.md#package-contents). `--no-cleanup` does not retain unrelated files. |
+| `project.nonportable_filename` warning | A name that is not valid on every operating system was kept unchanged; rename it if the submission system rejects it. |
+| Time or resource limit | Try `--jobs 1` or raise the [limits](workflow-reference.md#execution-and-resource-limits). A Biber job on macOS needs about 250 MB of temporary space. |
+| Flattening or source edit blocked | Review the unsupported path or syntax finding; use `--layout preserve` if flattening is unnecessary. |
+| PDF comparison fails | Review the differences and the [preservation rules](preparation-options.md#preservation-and-explicit-exceptions). |
+| Online check skipped | The note is listed only with `--show-passed`. Enable the individual check and pass `--online`; selecting `NET` alone is not enough. |
+| An unexplained wait, skip or tool failure | Rerun with `--debug` (or `FLEDGE_DEBUG=1`) and read the [diagnostic log](#diagnostic-log) on stderr. |
+| Online checks cannot connect | Online checks connect directly and ignore proxy settings such as `HTTPS_PROXY`, so a network that allows only proxied access blocks them. Run them from a network with direct access, or leave them off. |
+
+(common-findings)=
 ## Common findings
 
 ### `TEX005`: missing dependency
 
 A file named by `\input`, `\includegraphics`, `\bibliography` or a similar
-command is not in the project. The build then fails too (`build.failed`,
-`BLD009` "File not found"). Add the file, or correct the path in the source.
-Paths are case-sensitive on many submission systems, so `Fig.pdf` and `fig.pdf`
-are different files (`TEX007`).
-
-Three kinds of name are not reported as missing. A bare name that the TeX
-installation supplies, such as `glyphtounicode`, `IEEEabrv` or `example-image`, is
-looked up there and is not shipped; without TeX installed it is an inconclusive
-warning instead. A `.bib` file is not needed when the `.bbl` named after the main
-file sits beside it, as in an arXiv upload. A file named only in a macro
-definition, option code or conditional of the project's own class or package file
-is an inconclusive warning, because that code may never run.
+command is not in the project, so the build fails too (`BLD009` "File not
+found"). Add the file, or correct the path in the source. Paths are
+case-sensitive on many submission systems, so `Fig.pdf` and `fig.pdf` are
+different files (`TEX007`). A name that the TeX installation supplies, such as
+`IEEEabrv`, is not reported; `fledge rule TEX005` lists the other exceptions.
 
 ### `BLD001`, `BLD002`, `BIB101`, `TEX004`: undefined citation or reference
 
@@ -29,14 +50,13 @@ Fledge's own source scan and point at the line. Correct the misspelled key, add
 the missing `\label` or bibliography entry, or declare the right `.bib` file,
 then rerun. [Your first submission](quickstart.md#4-read-the-result) shows an example.
 
+(tex324-ambiguous-main-file)=
 ### `TEX324`: ambiguous main file
 
-The finding is named `project.main_selection`. The project contains more than one
-file with `\documentclass`, such as a paper and its slides, and Fledge does not
-guess. A file that another candidate reads with a literal `\input` or `\include`,
-such as a `body.tex` that holds `\begin{document}`, belongs to that document and is
-not counted; a file that is not valid UTF-8 still counts and is reported as `TEX328`.
-Pass `--main main.tex`, set `main = "main.tex"` in `fledge.toml`, or configure
+The project contains more than one file with `\documentclass`, such as a paper
+and its slides, and Fledge does not guess. A file that another candidate reads
+with `\input` or `\include` is not counted. Pass `--main main.tex`, set
+`main = "main.tex"` in `fledge.toml`, or configure
 [independent packages](preparation-options.md#independent-manuscript-and-supplement-packages)
 for several documents.
 
@@ -45,30 +65,18 @@ for several documents.
 
 ```{note}
 New after Fledge 0.4.0: `TEX328`. Fledge 0.4.0 cannot read such a file
-(`TEX301`), so the checks of its text are inconclusive. [Install the development version](installation.md#install-development-version)
+(`TEX301`). [Install the development version](installation.md#install-development-version)
 to use this before the next release.
 ```
 
-A file in Latin-1 or another byte encoding, as older papers and papers with
-`\usepackage[latin1]{inputenc}` have. Fledge reads its commands, so files, references,
-packages, floats and metadata are checked as usual, and the file is packaged as it is,
-byte for byte. What it cannot do is change the file, so a `prepare` that asks for
-comment removal, input merging, flat layout, a citation-key rename or the `TEX204`
-setting is blocked. The `arxiv` preset asks for comment removal and the
-`anonymous-review` preset for `TEX204`, so `prepare` under either stops on such a
-file, while `inspect` and `check` go on. The privacy scans of its text (`PRV001`,
-`PRV003`–`PRV006`) stay incomplete, because a name or a note in another encoding
-could be missed. `TEX328` names the file and the line of the first byte that is not
-UTF-8. To get the edits and the scans, convert a copy, for example with
-`iconv -f cp1252 -t utf-8 main.tex > main-utf8.tex` (Windows-1252 covers Latin-1 and is
-how Fledge reads the file), and replace `\usepackage[latin1]{inputenc}` by
-`\usepackage[utf8]{inputenc}` or remove it.
+A file in Latin-1 or another byte encoding is checked and shipped unchanged, but
+[never edited](checks.md#tex328), and its privacy scans stay incomplete. A
+`prepare` that would edit it, such as the `arxiv` preset's comment removal,
+stops. Convert a copy, then switch `inputenc` to `utf8`:
 
-Two kinds of file are not read at all and are reported as `TEX301`: text with NUL
-bytes, such as UTF-16, and text that may be in Shift-JIS, GBK or Big5, where a
-backslash or a brace can be the second byte of a character. The second kind includes
-the rare Western file in which every accented letter stands in front of a letter or a
-brace, such as an English paper whose only such byte is in `\label{sec:Poincaré}`.
+```sh
+iconv -f cp1252 -t utf-8 main.tex > main-utf8.tex
+```
 
 ### `BIB102`: unused bibliography entries
 
@@ -80,32 +88,13 @@ While a citation error is present, `BIB102` can be a side effect of it.
 
 ### `TEX009`: generated bibliography not shipped
 
-The paper uses BibTeX or Biber, but no generated `main.bbl` sits beside the main
-file. A service that compiles without running BibTeX or Biber then shows empty
-citations. Most services, arXiv among them, run the tool themselves when no
-`.bbl` is uploaded, so by default this is a not-applicable note, listed only with
-`--show-passed`, that does not change the outcome.
-
-If your venue does not run BibTeX or Biber, set
-`[submission_checks] venue_runs_bibliography_tools = false`. The note then
-becomes a warning, and `prepare` ships the `.bbl` its verified build generated,
-also with `--layout flat` (see [generated files](preparation-options.md#generated-files)).
-For `check`, build locally and keep the generated `main.bbl` next to `main.tex`.
-With BibTeX you can instead inline the bibliography with
-`source_transforms.inline_bibliography`. A `.bbl` from Biber must match the
-biblatex version of the compiling service.
-
-`BIB109` (`submission_checks.check_bbl_coverage`) checks that the shipped `.bbl`
-contains every cited key. A missing key is an error: rebuild the bibliography
-after your last citation change. Without a shipped `.bbl`, `BIB109` is
-inconclusive and defers to `TEX009`.
-
-`BIB110` compares the format version on the second line of a shipped biblatex
-`.bbl` with `submission_checks.biblatex_bbl_format_version`. biblatex rejects a
-`.bbl` written in another format, so a mismatch is an error. Look up the TeX
-Live release in the service's current instructions, then build with that
-release's biblatex; TeX Live 2026, for example, writes format `3.3`. The
-`arxiv` preset contains this setting as a commented placeholder.
+No generated `main.bbl` sits beside the main file. Most services, arXiv among
+them, run BibTeX or Biber themselves, so by default this is a note that does not
+change the outcome. If your venue does not, set
+`[submission_checks] venue_runs_bibliography_tools = false`, and `prepare` ships
+the `.bbl` its build generated; see
+[generated files](preparation-options.md#generated-files).
+[`BIB109`](checks.md#bib109) and [`BIB110`](checks.md#bib110) check a shipped `.bbl`.
 
 ### `PDF104`: fonts not embedded
 
@@ -119,31 +108,21 @@ that pdfLaTeX embeds, such as Latin Modern via `\usepackage{lmodern}`.
 
 `TEX001` finds `TODO`, `FIXME`, `XXX` and `??` in the active text; `PRV007` finds
 private notes, such as reviewer correspondence or "do not submit", in comments.
-Both are warnings. Finish or remove the text.
+Both are warnings. Finish or remove the text. The comment removal of the `arxiv`
+preset keeps such notes unless they contain a marker such as `TODO`; see
+[the arXiv guide](venue-arxiv.md#what-the-preset-checks). To keep a deliberate
+marker, [mark it as reviewed](findings.md#mark-a-warning-as-reviewed).
 
-`source_transforms.comment_policy = "private"`, which the `arxiv` preset sets,
-removes only comments that contain `TODO`, `FIXME`, `XXX`, `private`, `internal`,
-`confidential` or `note to self`. It keeps a comment such as "Reviewer 2 wants
-this shortened" or "do not submit", so the notes `PRV007` reports can remain in
-the prepared copy. To drop every comment from the prepared copy, set
-`comment_policy = "all"`; comment blocks that carry a license notice or a
-formatter directive are kept either way. Otherwise, delete or rewrite the
-reported comments in your sources. A deliberate marker can be accepted with a
-[suppression](preparation-options.md#preservation-and-explicit-exceptions).
-
+(tool-unavailable)=
 ### `build.execution_unavailable`, `pdf.inspection_unavailable`, `BLD202`: tool unavailable
 
 A required tool is missing, or the build sandbox cannot start. Fledge could not
-check the paper, so the run ends with outcome `error` and exit code 4, not with
-the exit code 3 of a paper that needs a fix. When TeX itself is missing, one finding names every missing
-tool among `latexmk` and the engine and gives the install command for your
-system, such as `brew install --cask basictex` on macOS. Missing Poppler tools
-appear as `pdf.inspection_unavailable`, and a missing BibTeX or Biber as
-`BLD202`. Install the tools as described in [installation](installation.md#tools).
-If you run Fledge inside another sandbox, run it outside. `fledge inspect` needs
-no external tools and still works meanwhile. Without TeX it cannot ask the TeX
-installation for files that a bare name such as `example-image` may mean, so it
-reports each such name as an inconclusive `TEX005` warning instead of a missing file.
+check the paper, so the run ends with exit code 4, not 3. One finding names
+every missing TeX tool with the install command for your system. Missing Poppler
+tools appear as `pdf.inspection_unavailable`, and a missing BibTeX or Biber as
+`BLD202`. Install them as described in [installation](installation.md#tools),
+and run Fledge outside any other sandbox. `fledge inspect` needs no external
+tools.
 
 (build-failed)=
 ## Build failed
@@ -182,6 +161,7 @@ install. A copy in your personal TeX tree (`TEXMFHOME`, such as `~/Library/texmf
 `~/texmf`) or in `TEXMFLOCAL` is invisible to Fledge's builds, as it would be to the
 receiving service: put the file into the project instead.
 
+(a-missing-font)=
 ### A missing font
 
 `Font tcrm1000 at 600 not found` means TeX has only a METAFONT source for the font, and
@@ -238,34 +218,7 @@ On Linux, Bubblewrap runs only tools installed under the system prefixes (`/usr`
 executables must be installed under the supported system prefixes". Install them system-wide,
 for example TeX Live under `/usr/local/texlive`, which is under `/usr`.
 
-### `fledge` is not found after `pipx install`
-
-pipx puts commands in `~/.local/bin`. Run `pipx ensurepath`, then open a new terminal.
-
-## By symptom
-
-| Problem | Next step |
-| --- | --- |
-| Command not found | With the installer, use `~/.local/bin/fledge`; with manual setup, activate the environment and try `python -m latexprep --help`. |
-| Installer refuses an existing destination | Choose a fresh `--prefix` and a `--bin-dir` without a `fledge` launcher, or [uninstall](installation.md#upgrade-or-uninstall) first. |
-| Exit code 64 | Invalid command-line syntax; see `fledge COMMAND --help`. [Other exit codes](reports.md#exit-codes). |
-| `Error:` and `Hint:` on stderr (exit 4) | The command cannot run as given: an unusable `--output` or report path, a missing input, a `--main` that names no document (the message lists the ones found), an unknown selector or an invalid setting value. The two lines name the problem and the fix; nothing was built. With `--json`, the report holds them as an `execution.request` finding. |
-| `execution.internal` finding, or an `execution.task` finding with a `traceback` detail (exit 70) | A defect, not a problem with your paper. Keep the command and the JSON report when reporting it, and rerun with `--debug` to print the traceback. The other checks' results are still in the report. |
-| Unexpected configuration | Check `execution.config_path` and `execution.preset` in the JSON report; use `--config FILE` or `--isolated`. |
-| Unknown setting or selector | The request error suggests the closest valid name, such as `max_pages` for `max_page`, or the closest codes for a selector. See [choose checks](configuration.md#choose-checks) and `fledge rules`. |
-| Output already exists | Choose a new or empty folder outside the input, or add `--force` to replace an output that Fledge wrote there earlier. Any other existing folder or file is refused. See [output folders and reruns](workflow.md#output-folders-and-reruns). |
-| Isolation failure or Biber preparation failure | See [installation](installation.md#tools) and [Biber on macOS](workflow-reference.md#biber-on-macos). |
-| Build failed | See [build failed](#build-failed): the first `BLD009` finding and its next step, and `details.log_tail` in the JSON or HTML report for the last 60 lines of the TeX log. |
-| Missing or incomplete build trace | Resolve the reported build evidence. Preparation cannot choose package contents safely without a complete trace. |
-| A wanted extra file is omitted | List its source-relative path under [`[package] include`](configuration.md#package-contents). `--no-cleanup` does not retain unrelated files. |
-| `project.nonportable_filename` warning | A name that is not valid on every operating system was kept unchanged; rename it if the submission system rejects it. |
-| Time or resource limit | Try `--jobs 1` or raise the [limits](workflow-reference.md#execution-and-resource-limits). A Biber job on macOS needs about 250 MB of temporary space. |
-| Flattening or source edit blocked | Review the unsupported path or syntax finding; use `--layout preserve` if flattening is unnecessary. |
-| PDF comparison fails | Review the differences and the [preservation rules](preparation-options.md#preservation-and-explicit-exceptions). |
-| Online check skipped | The note is listed only with `--show-passed`. Enable the individual check and pass `--online`; selecting `NET` alone is not enough. |
-| An unexplained wait, skip or tool failure | Rerun with `--debug` (or `FLEDGE_DEBUG=1`) and read the [diagnostic log](#diagnostic-log) on stderr. |
-| Online checks cannot connect | Online checks connect directly and ignore proxy settings such as `HTTPS_PROXY`, so a network that allows only proxied access blocks them. Run them from a network with direct access, or leave them off. |
-
+(diagnostic-log)=
 ## Diagnostic log
 
 `--debug`, or `FLEDGE_DEBUG=1` in the environment, makes any command print log lines
@@ -299,13 +252,31 @@ Lines show this machine's home directory as `~` and its temporary directory as
 `<tmp>`; credential-shaped text and terminal control characters are removed, and the
 traceback that `--debug` prints for a defect gets the same treatment. Still, read the
 log before sharing it. Without the option Fledge prints no log
-lines at all. When you embed Fledge as a library, the `latexprep` logger has only a
-`NullHandler`; attach your own handler to receive the records.
+lines at all.
 
+(getting-help)=
 ## Getting help
 
-Keep the exact command, the Fledge and tool versions (recorded in the JSON
-report's `tools`), the effective settings and the relevant findings. Add the
-[diagnostic log](#diagnostic-log) of a rerun with `--debug` when the problem is a
-wait, a skipped check or a tool failure. Read diagnostics before sharing them;
-Fledge sends nothing automatically.
+Search the [issues on GitHub](https://github.com/NicolasSchuler/fledge/issues) first;
+your problem may already have an answer. To report one, open a
+[new issue](https://github.com/NicolasSchuler/fledge/issues/new/choose) and fill in
+the bug report form: the output of `fledge --version`, your operating system, the
+exact command, and what happened compared with what you expected.
+
+To attach the results of a run, repeat the command with `--diagnostics`:
+
+```sh
+fledge check paper --diagnostics fledge-diagnostics.zip
+```
+
+The ZIP holds the redacted JSON and HTML reports, the list of stages and the
+diffs of proposed edits. It holds no source files and no PDF, and it is not a
+submission. The reports still name your files, quote parts of your sources and
+list your settings, including any `identity_terms`, so read the ZIP before you
+attach it.
+
+For a wait, a skipped check or a tool failure, add the
+[diagnostic log](#diagnostic-log) of a rerun with `--debug`. Fledge sends nothing
+automatically.
+
+Next: [frequently asked questions](faq.md).

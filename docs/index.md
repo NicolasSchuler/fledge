@@ -73,6 +73,7 @@ venue-camera-ready
 :maxdepth: 2
 :caption: Guides
 
+findings
 reports
 configuration
 preparation-options

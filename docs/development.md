@@ -695,8 +695,10 @@ library configures nothing: `latexprep/__init__.py` gives the package logger a
 command when `--debug` or `FLEDGE_DEBUG=1` asks for it
 ({download}`cli/diagnostic_logging.py <../src/latexprep/cli/diagnostic_logging.py>`). That handler
 prints the time since start, the module name and the message, replaces the home and
-temporary directories as reports do, and leaves stdout to the report. See the
-[diagnostic log](troubleshooting.md#diagnostic-log) for the user's side.
+temporary directories as reports do, and leaves stdout to the report. A program that
+embeds Fledge as a library and wants the records attaches its own handler to the
+`latexprep` logger. See the [diagnostic log](troubleshooting.md#diagnostic-log) for the
+user's side.
 
 Option dataclasses validate in `__post_init__` with the kit in
 {download}`core/options/option_config.py <../src/latexprep/core/options/option_config.py>`, which also
