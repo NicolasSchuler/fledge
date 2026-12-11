@@ -11,11 +11,11 @@ read the final PDF yourself.
 ## Run it
 
 ```sh
-fledge init paper --preset anonymous-review   # writes paper/fledge.toml to edit
+fledge init paper --preset anonymous-review
 ```
 
-Then open `paper/fledge.toml` and list every term that would identify the
-authors. Nothing is searched until you do:
+This writes `paper/fledge.toml`. Open it and list every term that would identify
+the authors. Nothing is searched until you do:
 
 ```toml
 [submission_checks]
@@ -31,9 +31,13 @@ table. Include grant numbers, project names and repository URLs that point to
 you. Then build, check and prepare:
 
 ```sh
-fledge check paper --main main.tex
-fledge prepare paper --main main.tex -o review-submission
+fledge check paper
+fledge prepare paper -o review-submission
 ```
+
+When the project holds one document, `fledge init` has named its main file in
+`paper/fledge.toml`, so neither command needs `--main`; for a project with
+several documents, see [`TEX324`](troubleshooting.md#tex324-ambiguous-main-file).
 
 Upload `review-submission/manuscript.pdf`, the PDF rebuilt from the prepared
 sources, or `submission.zip` when the venue asks for sources.

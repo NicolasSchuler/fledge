@@ -23,7 +23,7 @@ the warning needs a human decision.
 
 ```text
 Passed with warnings — selected preparation checks, visual/text preservation and fresh ZIP rebuild
-0 errors, 1 warning, 0 inconclusive, 4 not applicable, 26 passed results
+0 errors, 1 warning, 0 inconclusive, 4 not applicable, 25 passed results
 Document: main.tex
 Settings: defaults (no settings file)
 

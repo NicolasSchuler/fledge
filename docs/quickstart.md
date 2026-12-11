@@ -15,11 +15,16 @@ that check.
 
 ## 2. Inspect the sources
 
-Replace the path and the root filename:
+Replace the path with your project folder:
 
 ```sh
-fledge inspect /path/to/paper --main main.tex
+fledge inspect /path/to/paper
 ```
+
+Fledge finds the main file itself when the folder holds one document; for a
+folder with several, such as a paper and its slides, add `--main main.tex` to
+each command, as [`TEX324`](troubleshooting.md#tex324-ambiguous-main-file)
+explains.
 
 `inspect` reads your sources and bibliography in seconds without compiling, so
 it needs no TeX and finds missing files, undefined citations and leftover TODO
@@ -36,7 +41,7 @@ release than the one Overleaf uses.
 ## 3. Prepare your project
 
 ```sh
-fledge prepare /path/to/paper --main main.tex --output /path/to/submission
+fledge prepare /path/to/paper --output /path/to/submission
 ```
 
 The output folder must be new or empty and must lie outside the project. Fledge
@@ -139,7 +144,7 @@ is going. Presets are starting points for an `arxiv` upload, an
 ```sh
 fledge init --list
 fledge init /path/to/paper --preset arxiv
-fledge prepare /path/to/paper --main main.tex --output /path/to/submission-2
+fledge prepare /path/to/paper --output /path/to/submission-2
 ```
 
 `fledge init` writes a commented `fledge.toml` into the project; edit its

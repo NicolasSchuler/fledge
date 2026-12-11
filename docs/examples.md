@@ -42,11 +42,11 @@ fledge bib check "$demo_dir/paper" --main main.tex --isolated --offline
 ```
 
 Both commands should exit with code 0 and outcome `passed`. `inspect` also
-records a `TEX009` not-applicable note because the demo has no generated `.bbl`;
-it does not change the outcome. Add `--show-passed` to list the individual
-results and notes. They inspect sources and bibliography only; no
-build or bundle is verified. `--isolated` ignores any configuration file, and
-`--offline` prevents network requests.
+records not-applicable notes, which do not change the outcome: `TEX009`, for
+example, notes that the demo has no generated `.bbl`. Add `--show-passed` to
+list the individual results and notes. They inspect sources and bibliography
+only; no build or bundle is verified. `--isolated` ignores any configuration
+file, and `--offline` prevents network requests.
 
 ## Save a report
 
