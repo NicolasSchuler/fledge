@@ -81,6 +81,7 @@ class RunOptionsAndJvmTests(unittest.TestCase):
         self.assertIn("-jar", argv)
         self.assertEqual(argv[-4:], ["--json", "-l", "en-US", "prose.txt"])
 
+    @unittest.skipUnless(sys.platform == "darwin", "Seatbelt profiles are macOS-only")
     def test_seatbelt_jvm_mode_grants_opendirectoryd_only_when_requested(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp).resolve()

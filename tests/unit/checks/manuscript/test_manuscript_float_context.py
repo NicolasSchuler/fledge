@@ -17,6 +17,16 @@ from latexprep.tex.tex_lexer import scan_source_commands
 from latexprep.tex.tex_spans import definition_spans, macro_definitions
 from tests.support import ProjectTestCase, clean_case
 
+# The definition reader is timed on a count of bodiless definitions and on four times that
+# count: a linear reader takes about four times as long, one that rescans the text after
+# every definition about sixteen times. A fixed time limit fails under coverage tracing on
+# a shared CI machine; the ratio does not.
+DEFINITION_GROWTH_COUNT = 4_000
+GROWTH_INPUT_FACTOR = 4
+MAX_GROWTH_FACTOR = 8.0
+# Measurements below this are clock noise, so a fast reading is not judged on them.
+MIN_MEASURED_SECONDS = 0.05
+
 FLOATS = ManuscriptCheckOptions(
     require_float_captions=True,
     require_float_labels=True,
@@ -154,12 +164,27 @@ class FloatContextTests(ProjectTestCase):
         )
         self.assertEqual(results["float_references"].status, "failed")
 
+    def definition_seconds(self, count: int) -> float:
+        r"""Return the least processor time of three readings of ``count`` bodiless ``\def``.
+
+        Args:
+            count: How many ``\def\x`` without a body the text has.
+
+        Returns:
+            The processor time of the fastest reading, in seconds.
+        """
+        text = "\\def\\x " * count
+        best = float("inf")
+        for _ in range(3):
+            started = time.process_time()
+            self.assertEqual(macro_definitions(text, scan_source_commands(text)), [])
+            best = min(best, time.process_time() - started)
+        return best
+
     def test_reading_definitions_stays_linear(self) -> None:
-        text = "\\def\\x " * 50_000
-        started = time.monotonic()
-        definitions = macro_definitions(text, scan_source_commands(text))
-        self.assertEqual(definitions, [])
-        self.assertLess(time.monotonic() - started, 5)
+        small = self.definition_seconds(DEFINITION_GROWTH_COUNT)
+        large = self.definition_seconds(GROWTH_INPUT_FACTOR * DEFINITION_GROWTH_COUNT)
+        self.assertLess(large, MAX_GROWTH_FACTOR * max(small, MIN_MEASURED_SECONDS))
 
     def test_many_floats_and_many_unread_references_stay_fast(self) -> None:
         # Review: every float was matched against every reference that was not read, which
