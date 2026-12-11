@@ -225,9 +225,9 @@ from the JSON report. An internal error still writes the report, as an
 ## The JSON report
 
 `prepare` writes `report.json` with a successful output; `--json-report FILE` (also
-spelled `--report`) saves the same JSON for any run, including a blocked one. This excerpt is from the
-blocked run in [your first submission](quickstart.md#4-read-the-result), with most
-findings, settings and tool details removed:
+spelled `--report`) saves the same JSON for any run, including a blocked one. This excerpt is from a
+blocked `prepare` whose citation key `knuth1948` is misspelled, with most findings,
+settings and tool details removed:
 
 ```json
 {

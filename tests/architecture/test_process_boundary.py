@@ -3,8 +3,9 @@
 Most command-line tests call ``latexprep.cli.app.main`` inside the test process. These start
 ``python -m latexprep`` as a child process, as a shell, a script or a CI job does, and
 observe only what such a caller observes: the exit status, standard output and standard
-error. No test here needs TeX, Poppler or a network: every report run passes ``--offline``,
-and ``--isolated`` or ``--config`` decides which settings apply.
+error. No test here needs a network: every report run is offline. Only the live run of the
+example page needs TeX and Poppler; the other report runs pass ``--isolated`` or ``--config``,
+or run in a temporary folder without settings, which decide the settings that apply.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import stat
 import subprocess
 import sys
@@ -23,16 +25,15 @@ import tempfile
 import unittest
 from collections.abc import Mapping, Sequence
 from contextlib import redirect_stdout
-from itertools import pairwise
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from tests import SOURCE_ROOT
 from tests.support import (
     AsyncProjectTestCase,
     ProjectTestCase,
     directory_contents,
-    write_project,
+    live_test,
 )
 
 REPOSITORY = SOURCE_ROOT.parent
@@ -70,8 +71,32 @@ DEFECT_SCRIPT = (
     "with mock.patch('latexprep.cli.app.run_job', side_effect=RuntimeError('injected defect')):\n"
     "    sys.exit(cli.main(sys.argv[1:]))\n"
 )
-# A fenced ``sh`` block of a Markdown page.
-SHELL_BLOCK = re.compile(r"^```sh\n(.*?)^```$", re.DOTALL | re.MULTILINE)
+# A fenced ``sh`` or ``text`` block of a Markdown page, with the MyST comment line above it.
+PAGE_BLOCK = re.compile(
+    r"^(?:% (?P<comment>[^\n]*)\n)?```(?P<language>sh|text)\n(?P<body>.*?)^```$",
+    re.DOTALL | re.MULTILINE,
+)
+# The MyST comment above a shell block of the example page that edits files: the test runs
+# it with ``sh -e``. The comment ``% expect exit N`` gives the exit code of the fledge
+# commands in the block below it, which is 0 without one.
+RUN_COMMENT = "run"
+EXPECTED_EXIT_COMMENT = re.compile(r"expect exit ([0-9]+)")
+# The first line of the example page, which opens a new temporary folder; the test runs the
+# page in a temporary folder of its own instead.
+NEW_FOLDER_LINE = 'cd "$(mktemp -d)"\n'
+# The commands that build the paper and so need TeX; only the live run of the page runs them.
+TEX_COMMANDS = frozenset({"check", "prepare"})
+# The commands of the example page that end with a report.
+REPORT_COMMANDS = frozenset({"inspect", "check", "prepare"})
+# The outcome of a report command that exits with each code (docs/reports.md, "Exit codes").
+OUTCOME_OF_EXIT = {0: "passed", 1: "passed_with_advisories", 2: "accepted_exceptions", 3: "blocked"}
+# The terminal width of the output that the example page quotes, that of the README image.
+QUOTED_OUTPUT_COLUMNS = "88"
+# A quoted line made of this alone stands for lines left out; inside a line, it stands for
+# the folder the page runs in, which differs from run to run.
+OMISSION = "…"
+# The heading of a finding in the terminal report, such as "BIB101  Source citation coverage".
+FINDING_HEADING = re.compile(r"^([A-Z]{3}[0-9]{3})  ", re.MULTILINE)
 # A Select Graphic Rendition sequence, which sets colours and text attributes.
 GRAPHIC_RENDITION = re.compile(rb"\x1b\[([0-9;]*)m")
 
@@ -124,7 +149,7 @@ def run_fledge(
 
 
 def here_document(page: str, delimiter: str) -> str:
-    """Return the body of the quoted here-document ``<<'DELIMITER'`` in ``page``.
+    """Return the body of the first quoted here-document ``<<'DELIMITER'`` in ``page``.
 
     The body is returned as ``cat`` writes it.
 
@@ -144,22 +169,44 @@ def here_document(page: str, delimiter: str) -> str:
     return match.group(1)
 
 
-def fledge_command_lines(page: str) -> list[str]:
-    """Return each ``fledge`` command in the ``sh`` blocks of ``page``.
+def command_lines(script: str) -> list[str]:
+    """Return the lines of the shell script ``script``, each continuation joined to its line."""
+    return script.replace("\\\n", "").splitlines()
 
-    Continuation lines are joined before the commands are picked out.
+
+def shown_output(stdout: bytes, folder: Path) -> str:
+    """Return ``stdout`` as a page quotes it, to compare with :func:`quoted_output`.
+
+    Lines lose their trailing blanks, the output loses its leading and trailing blank lines,
+    and ``folder`` is written as ``OMISSION``.
     """
-    return [
-        line
-        for block in SHELL_BLOCK.findall(page)
-        for line in block.replace("\\\n", "").splitlines()
-        if line.startswith("fledge ")
-    ]
+    text = stdout.decode("utf-8").replace(str(folder), OMISSION).strip("\n")
+    return "".join(f"{line.rstrip()}\n" for line in text.splitlines())
 
 
-def prints_json(words: Sequence[str]) -> bool:
-    """Return whether the command line ``words`` asks for the JSON report on stdout."""
-    return "--json" in words or ("--output-format", "json") in pairwise(words)
+def quoted_output(quoted: str) -> re.Pattern[str]:
+    """Return the pattern of every output that the quoted output ``quoted`` may stand for.
+
+    Each quoted line matches itself, and a line that is only ``OMISSION`` matches any number
+    of lines. Match the whole output, so a quote that does not start or end with an omission
+    shows the first or the last line.
+    """
+    return re.compile(
+        "".join(
+            r"(?:[^\n]*\n)*?" if line == OMISSION else f"{re.escape(line)}\n"
+            for line in quoted.splitlines()
+        )
+    )
+
+
+class CommandOutput(NamedTuple):
+    """What one ``fledge`` command of a page printed, for the text block below it to quote."""
+
+    line: str
+    text: str
+    """The terminal output as :func:`shown_output` returns it."""
+    report: dict[str, Any] | None
+    """The JSON report of a report command, otherwise ``None``."""
 
 
 def colour_parameters(output: bytes) -> set[int]:
@@ -577,57 +624,173 @@ class LanguageServerWithoutEditorTests(ProjectTestCase):
 
 
 class OfflineExamplePageTests(unittest.TestCase):
-    """docs/examples.md works as written: its files, its commands and what it says they do."""
+    """docs/examples.md works as written: run from top to bottom, it prints what it quotes."""
 
-    def test_the_offline_example_runs_as_the_page_says(self) -> None:
-        """Check that the offline example runs as the page says.
+    def test_the_tutorial_runs_as_the_page_says(self) -> None:
+        """Check that the tutorial runs as the page says, leaving out its TeX commands.
 
-        docs/examples.md: in a fresh directory, ``inspect`` and ``bib check`` of the demo exit
-        with 0 and outcome ``passed``; the saved report passes too, holds the ``TEX009``
-        not-applicable note and is the JSON printed on stdout; every other command on the page,
-        including the inspection of examples/nested-paper, exits with 0.
+        docs/examples.md, run block by block in one new folder: each shell block marked
+        ``% run`` succeeds under ``sh -e``; each ``fledge`` command exits with 0, or with the
+        code of the ``% expect exit N`` comment above its block, and a report command reports
+        the outcome of that code. The text block below each command block quotes the output
+        of its last command, and a quoted report shows every unresolved finding, so the broken
+        sample is blocked by exactly the findings the page quotes. ``TEX_COMMANDS`` are left
+        out, so this runs without TeX.
         """
-        page = EXAMPLE_PAGE.read_text(encoding="utf-8")
-        commands = fledge_command_lines(page)
-        self.assertGreater(len(commands), 3, "no fledge commands found; is the pattern stale?")
-        with tempfile.TemporaryDirectory(prefix="fledge-examples-") as temporary:
-            demo = Path(temporary).resolve()
-            files = {"main.tex": here_document(page, "TEX")}
-            files["references.bib"] = here_document(page, "BIB")
-            write_project(demo / "paper", files)
-            for line in commands:
-                with self.subTest(line):
-                    self.run_documented_command(line, demo)
-            saved = json.loads((demo / "inspection.json").read_text(encoding="utf-8"))
-        self.assertEqual(saved["outcome"], "passed")
-        notes = {(finding["code"], finding["status"]) for finding in saved["findings"]}
-        self.assertIn(("TEX009", "not_applicable"), notes)
+        runs = self.run_page(tex=False)
+        self.assertIn(("inspect", "blocked"), runs, "the tutorial shows no blocked inspection")
 
-    def run_documented_command(self, line: str, demo: Path) -> None:
-        """Run one command of the page from the source root, with ``$demo_dir`` set to ``demo``.
+    @live_test("Set FLEDGE_RUN_INTEGRATION=1 to run the TeX commands of docs/examples.md")
+    @unittest.skipUnless(shutil.which("latexmk"), "the TeX commands of docs/examples.md need TeX")
+    def test_the_tutorial_with_its_tex_commands_runs_as_the_page_says(self) -> None:
+        """Check that the tutorial runs as the page says with real TeX, ``prepare`` included."""
+        runs = self.run_page(tex=True)
+        self.assertIn(("prepare", "passed"), runs, "the tutorial prepares no submission")
 
-        The command must exit with 0, and an ``inspect`` or ``bib`` command must report
-        ``passed``, in the file that ``--report`` names too. A report command that prints the
-        terminal summary is repeated with ``--json`` to read its outcome.
+    def run_page(self, *, tex: bool) -> list[tuple[str, str | None]]:
+        """Run docs/examples.md block by block in a new temporary folder, as a reader does.
 
         Args:
-            line: A ``fledge`` command line of the page.
-            demo: The directory that ``$demo_dir`` stands for.
+            tex: Whether to run ``TEX_COMMANDS`` too.
+
+        Returns:
+            The subcommand of each ``fledge`` command that ran, with the outcome of its report,
+            or ``None`` for a command that writes no report.
         """
-        expanded = line.replace("$demo_dir", str(demo))
-        self.assertNotIn("$", expanded, "the page uses a shell variable this test does not set")
-        words = shlex.split(expanded)
-        completed = run_fledge(words[1:], cwd=REPOSITORY)
-        self.assertEqual(completed.returncode, 0, completed.stderr)
-        if words[1] not in {"inspect", "bib"}:
-            return
-        if not prints_json(words):
-            completed = run_fledge([*words[1:], "--json", "--quiet"], cwd=REPOSITORY)
-        report = json.loads(completed.stdout)
-        self.assertEqual(report["outcome"], "passed")
-        if "--report" in words:
-            saved = Path(words[words.index("--report") + 1])
-            self.assertEqual(json.loads(saved.read_text(encoding="utf-8")), report)
+        page = EXAMPLE_PAGE.read_text(encoding="utf-8")
+        blocks = list(PAGE_BLOCK.finditer(page))
+        scripts = [block["body"] for block in blocks if block["language"] == "sh"]
+        self.assertTrue(scripts, "no shell blocks found; is the pattern stale?")
+        self.assertTrue(scripts[0].startswith(NEW_FOLDER_LINE), "the page starts in no new folder")
+        runs: list[tuple[str, str | None]] = []
+        # What the last command block printed, until the text block below it quotes it.
+        unquoted: CommandOutput | None = None
+        with tempfile.TemporaryDirectory(prefix="fledge-examples-") as temporary:
+            folder = Path(temporary).resolve()
+            for block in blocks:
+                if block["language"] == "text":
+                    if unquoted is not None:
+                        self.assert_quotes(block["body"], unquoted)
+                    unquoted = None
+                    continue
+                self.assertIsNone(unquoted, "the page quotes no output below a command block")
+                comment, script = block["comment"] or "", block["body"]
+                if comment == RUN_COMMENT:
+                    self.run_script(script, folder)
+                else:
+                    unquoted = self.run_commands(comment, script, folder, runs, tex=tex)
+        self.assertIsNone(unquoted, "the page quotes no output below its last command block")
+        return runs
+
+    def run_script(self, script: str, folder: Path) -> None:
+        """Run a shell block of the page that edits files with ``sh -e`` in ``folder``.
+
+        The block must succeed. It runs no ``fledge`` command: those belong in a block of
+        their own, which :meth:`run_commands` checks. The line that opens a new folder is left
+        out, because the test has opened ``folder``.
+        """
+        self.assertNotIn("fledge ", script, "a `% run` block runs no fledge command")
+        completed = subprocess.run(
+            ["sh", "-e", "-c", script.removeprefix(NEW_FOLDER_LINE)],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            cwd=folder,
+            timeout=TIMEOUT_SECONDS,
+            check=False,
+        )
+        self.assertEqual(completed.returncode, 0, f"{script}\n{completed.stderr!r}")
+
+    def run_commands(
+        self,
+        comment: str,
+        script: str,
+        folder: Path,
+        runs: list[tuple[str, str | None]],
+        *,
+        tex: bool,
+    ) -> CommandOutput | None:
+        """Run a shell block of ``fledge`` commands in ``folder``, each as one command line.
+
+        Args:
+            comment: The MyST comment above the block, ``expect exit N`` or empty.
+            script: The body of the block, which holds only ``fledge`` commands.
+            folder: The folder the page runs in.
+            runs: Gains the subcommand of each command that ran and its outcome.
+            tex: Whether to run ``TEX_COMMANDS`` too.
+
+        Returns:
+            What the last command printed, or ``None`` when it needs TeX and ``tex`` is false.
+        """
+        expected = EXPECTED_EXIT_COMMENT.fullmatch(comment)
+        self.assertTrue(expected or not comment, f"unknown comment % {comment}")
+        lines = command_lines(script)
+        self.assertTrue(
+            all(line.startswith("fledge ") for line in lines),
+            f"mark a block that edits files `% {RUN_COMMENT}`:\n{script}",
+        )
+        output = None
+        for words in map(shlex.split, lines):
+            output = None
+            if words[1] not in TEX_COMMANDS or tex:
+                exit_code = int(expected[1]) if expected else 0
+                output = self.run_documented_command(words, folder, exit_code)
+                runs.append((words[1], None if output.report is None else output.report["outcome"]))
+        return output
+
+    def run_documented_command(
+        self, words: list[str], folder: Path, exit_code: int
+    ) -> CommandOutput:
+        """Run one ``fledge`` command of the page in ``folder``, in a terminal as wide as quoted.
+
+        The command must exit with ``exit_code``. A report command also saves its JSON report
+        next to the paper, which leaves its terminal output as it is, and must report the
+        outcome of ``exit_code``.
+
+        Args:
+            words: The command line of the page, split into words.
+            folder: The folder the page runs in.
+            exit_code: The exit code the page expects.
+
+        Returns:
+            What the command printed, and the JSON report of a report command.
+        """
+        line = shlex.join(words)
+        self.assertNotIn("$", line, "the page uses a shell variable this test does not set")
+        arguments: list[str | Path] = list(words[1:])
+        saved = None
+        if words[1] in REPORT_COMMANDS:
+            saved = Path(tempfile.mkdtemp(prefix="report-", dir=folder)) / "report.json"
+            arguments += ["--report", saved]
+        completed = run_fledge(
+            arguments, cwd=folder, environment=child_environment(COLUMNS=QUOTED_OUTPUT_COLUMNS)
+        )
+        output = shown_output(completed.stdout, folder)
+        self.assertEqual(completed.returncode, exit_code, f"{line} printed:\n{output}")
+        report = None
+        if saved is not None:
+            report = json.loads(saved.read_text(encoding="utf-8"))
+            self.assertEqual(report["outcome"], OUTCOME_OF_EXIT[exit_code], line)
+        return CommandOutput(line, output, report)
+
+    def assert_quotes(self, quoted: str, output: CommandOutput) -> None:
+        """Assert that ``quoted``, a text block of the page, shows ``output``.
+
+        The quote matches the terminal output line by line, with omissions where it has an
+        ``OMISSION`` line, and a quoted report shows every finding that failed or could not
+        decide, by code.
+        """
+        self.assertIsNotNone(
+            quoted_output(quoted).fullmatch(output.text),
+            f"The page quotes this output of {output.line}:\n{quoted}\n"
+            f"but it printed:\n{output.text}",
+        )
+        if output.report is not None:
+            unresolved = {
+                finding["code"] or finding["rule"]
+                for finding in output.report["findings"]
+                if finding["status"] in {"failed", "inconclusive"}
+            }
+            self.assertEqual(set(FINDING_HEADING.findall(quoted)), unresolved, output.line)
 
 
 class WheelCheckTests(unittest.TestCase):
