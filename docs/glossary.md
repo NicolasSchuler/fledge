@@ -25,17 +25,22 @@ rule
   `bibliography.citation_coverage`.
 
 severity
-  How much a finding matters: `error` blocks a release, `warning` is an
-  advisory, `info` is informational and `suggestion` is optional style advice.
+  How much a finding matters: `error` blocks a release, `warning` needs your
+  review but does not block, `info` is informational and `suggestion` is optional
+  style advice.
 
 status
   What happened: `failed` (a problem was found), `inconclusive` (Fledge could not
   decide), `skipped` (it did not run), `not_applicable` (nothing to examine) or
   `passed`.
 
-advisory
-  A warning that does not block a release, such as a TODO marker. A run whose
-  only problems are advisories ends `passed_with_advisories` with exit code 1.
+warning
+  A finding of severity `warning`, which needs your review but does not block a
+  release, such as a TODO marker. A run whose only open findings are warnings
+  ends *Passed with warnings* (outcome `passed_with_advisories` in JSON) with
+  exit code 1. Report counts list a warning that reached no decision as
+  inconclusive. The `[checks] advisory` setting reports chosen checks as
+  warnings instead of errors.
 
 suggestion
   Optional advice, such as a style convention, from a check that runs only when
@@ -58,7 +63,7 @@ internal error
   The outcome `internal_error`: a defect in Fledge stopped the run. Exit code 70;
   report it with the command and the JSON report.
 
-incomplete
+inconclusive
   A check that ran but could not reach a decision (status `inconclusive`), for
   example because a tool is missing or the source uses an unsupported macro. It
   is never counted as a pass, and in a required check it blocks. The JSON
@@ -76,8 +81,8 @@ accepted exception
   in the report, and the outcome is `accepted_exceptions` with exit code 2.
 
 suppression
-  A reviewed decision in `[[reporting.suppressions]]` that annotates an
-  advisory at a specific location. It cannot waive an error.
+  A reviewed decision in `[[reporting.suppressions]]` that annotates a
+  warning at a specific location. It cannot waive an error.
 
 preset
   A shipped starting configuration (`arxiv`, `anonymous-review` or

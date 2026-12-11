@@ -186,7 +186,7 @@ class ReviewTests(unittest.TestCase):
                 self.assertEqual(has_unaccepted_blockers([error], accept), incomplete)
                 for finding, options, label in (
                     (error, accept, "Accepted exception: Reviewed size"),
-                    (advisory, suppress, "Suppressed advisory: Reviewed overlay"),
+                    (advisory, suppress, "Suppressed warning: Reviewed overlay"),
                 ):
                     reviewed = reviewed_findings([finding], options)
                     if incomplete:
@@ -272,7 +272,7 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(reviewed.status, "failed")
         self.assertEqual(reviewed.severity, "warning")
         self.assertEqual(reviewed.message, finding.message)
-        self.assertIn("Suppressed advisory: Intentional example", review_marker(reviewed))
+        self.assertIn("Suppressed warning: Intentional example", review_marker(reviewed))
         self.assertNotIn("review", finding.details)
         error = replace(finding, severity="error")
         self.assertTrue(has_unaccepted_blockers([error], options))

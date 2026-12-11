@@ -40,13 +40,13 @@ An explicit BibTeX or Biber backend makes that tool required
 and selects a tiny bibliography fixture. With the default automatic strategy,
 the doctor also compiles a tiny cited document through BibTeX and another
 through biblatex and Biber, each when its tool is installed. A missing tool or a
-failing fixture is an advisory, because papers that do not use that backend do
+failing fixture is a warning, because papers that do not use that backend do
 not need it. The Biber fixture takes longest, often 15 to 35 seconds on macOS,
 where Biber first needs a prepared copy (see
 [Biber on macOS](workflow-reference.md#biber-on-macos)). If formatting is
 enabled, the built-in source is formatted through `tex-fmt`.
 
-Only enabled additional measurements, source transforms and optional linters cause advisory
+Only enabled additional measurements, source transforms and optional linters cause
 probes of their tools, specifically `qpdf`, MuPDF (`mutool`), `pdftohtml`, Ghostscript
 (`gs`), `verapdf`, `tex-fmt`, `chktex` (when `CHK001` is selected), `biber` (when
 `validate_biber_datamodel` is enabled), `texcount` (when manuscript word limits are set),
@@ -57,7 +57,7 @@ tools (`verapdf`, `languagetool`), `doctor` resolves the real OpenJDK runtime di
 relying on macOS's `/usr/bin/java` stub. These probes establish installation and version
 availability only. They do not exercise
 those measurements or prove support for the manuscript's PDF structures.
-Missing optional tools produce advisories in `doctor`; missing required tools
+Missing optional tools produce warnings in `doctor`; missing required tools
 fail the diagnostic with exit code 4. Either finding names the package that
 provides the tool and how to install it.
 
@@ -73,7 +73,7 @@ that your custom classes, fonts, bibliography packages or actual manuscript will
 build. Use `fledge check path/to/paper` for project-specific evidence.
 
 The normal [exit codes](reports.md#exit-codes) apply: `0` passed, `1` passed with
-advisories, `4` a failed diagnostic (a missing or unusable required tool, a sandbox
+warnings, `4` a failed diagnostic (a missing or unusable required tool, a sandbox
 that cannot start, a failing built-in fixture, a time or resource limit) or an
 invalid request, `70` an internal error, and `130` cancelled. The doctor never
 ends with `3`, which means that a paper needs a fix, because it does not examine

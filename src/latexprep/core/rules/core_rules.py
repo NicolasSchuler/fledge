@@ -98,7 +98,7 @@ RULES = (
             "tests.unit.tex.test_source_resolution.ShippedBibliographyTests.test_the_bbl_of_another_main_file_does_not_stand_in",
             "tests.unit.tex.test_source_resolution.PackageCodeReferenceTests.test_a_missing_figure_of_the_documents_own_files_still_fails",
         ),
-        fix="Include the missing dependency or correct the literal file path.",
+        fix="Add the missing file to the project, or correct its name in the source.",
         mandatory=True,
     ),
     Rule(

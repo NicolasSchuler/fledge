@@ -18,10 +18,7 @@ RULES = (
             "tests.unit.checks.bibliography.test_bibliography_checks.BibliographyCheckTests.test_dynamic_and_incomplete_coverage_is_inconclusive",
             "tests.unit.checks.bibliography.test_bibliography_checks.BibliographyCheckTests.test_all_roots_keeps_citation_resolution_per_document",
         ),
-        fix=(
-            "Correct the citation key or declared bibliography resource, then compile to verify "
-            "the rendered citations. Resolve reported source uncertainty before claiming coverage."
-        ),
+        fix="Correct the citation key, or add an entry with this key to the bibliography file.",
         triggers=(
             SettingTrigger(
                 group="bibliography_checks", fields=(("check_citation_coverage", False),)
@@ -46,8 +43,10 @@ RULES = (
             "tests.unit.checks.bibliography.test_bibliography_checks.BibliographyCheckTests.test_all_roots_unions_usage_without_importing_other_resources",
         ),
         fix=(
-            "Review each candidate against all intended documents, filters and bibliography "
-            "backend behavior before considering removal. This check never prunes a bibliography."
+            "Before you remove an entry, check that no other document cites it and that no "
+            "bibliography filter or cross-reference uses it. This check removes nothing; to "
+            "leave uncited entries out of the submission, set "
+            "bibliography_transform.cited_only = true."
         ),
         reviewable=True,
         triggers=(

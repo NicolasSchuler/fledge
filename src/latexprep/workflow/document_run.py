@@ -80,7 +80,7 @@ async def run_document(context: JobContext, report: Report) -> VerifiedPackage |
         The package when it is ready to publish, otherwise ``None``.
     """
     request = context.request
-    context.emit("Importing a separate project snapshot")
+    context.emit("Copying your project")
     imported = await import_input(context, report)
     reference = None
     if request.reference_pdf:
@@ -404,7 +404,7 @@ class DocumentRun:
             The staging copy, or ``None`` when the report is blocked.
         """
         context, settings, report = self.context, self.settings, self.report
-        context.emit("Planning and applying selected transformations in staging")
+        context.emit("Applying the selected changes to a copy of the sources")
         snapshot = self._analysis_snapshot()
         dependencies = set(baseline.recorder_project_inputs)
         analysis = self.completed[TaskName.SOURCE_CHECKS].value
@@ -516,7 +516,7 @@ class DocumentRun:
                 prepared,
             )
         ):
-            context.emit("Staging changed nothing: the baseline build is reused")
+            context.emit("The sources did not change; reusing the baseline build")
             self.report.stages.append(
                 {
                     "name": TRANSFORMED.label,
@@ -570,7 +570,7 @@ class DocumentRun:
         staged = await self._transformed_build(prepared, main)
         if staged is None:
             return None
-        context.emit("Selecting the transformed document's inputs for submission")
+        context.emit("Choosing the files the submission needs")
         shipment = context.work / "shipment"
         evidence = build_evidence(staged, self.retained, self._shipped_suffixes())
         selected = await context.thread_operation(

@@ -91,12 +91,13 @@ instead of blocking.
 
 ## Report formats
 
-The default terminal report puts blocking failures first, then incomplete checks
+The default terminal report puts blocking failures first, then inconclusive checks
 and warnings. Each finding shows its code, name, location, observed issue and
 next step. Passed results and scope notes are counted but listed only with
 `--show-passed` in terminal, compact and CI output; JSON and HTML always list
-them. Terminal and compact output add an `Evidence:` excerpt: the first
-three recorded items and a count of the rest. A terminal report with more than
+them. Terminal, compact, CI and HTML output add an `Evidence:` excerpt: the first
+three recorded items and a count of the rest. The excerpt is left out when it only
+repeats the message or the finding's location. A terminal report with more than
 20 changes summarizes them by kind unless `--diff` is given; compact output
 always summarizes, and JSON lists every change. Colors are decoration only.
 Every format except JSON uses the same order, shows a finding repeated in
@@ -244,7 +245,7 @@ The scanner tolerates ordinary TeX that is not a dependency. An unmatched `[`
 template classes using `\if@…` do not make the dependency graph uncertain; only a
 file reference inside an executed `\if…\fi` block does. An extensionless graphics
 reference that matches several files is resolved in TeX's lookup order, and
-`TEX008` names the selected file as an advisory. `\color` and `\textcolor` are
+`TEX008` names the selected file as a warning. `\color` and `\textcolor` are
 not `TEX002` editing commands. `TODO` and label scans skip local `.sty` and
 `.cls` files.
 

@@ -104,9 +104,37 @@ class ProjectLookupTests(unittest.TestCase):
         self.assertEqual(
             [item.rule for item in findings], ["source.missing_dependency", "source.case_mismatch"]
         )
-        self.assertIn("looked for nothing.tex, nothing", findings[0].message)
+        self.assertIn("looked for nothing.tex, nothing.", findings[0].message)
         self.assertIn("Body.TEX", findings[1].suggestion)
         self.assertEqual(uncertainties, [])
+
+    def test_a_missing_file_names_its_command_and_counts_the_names_it_does_not_list(self) -> None:
+        findings: list[Finding] = []
+        sink = GraphFindings(findings, [])
+        figure = reference(r"\includegraphics{figures/speed}")
+        resolve_reference(figure, LookupScope(), self.tree({}), sink)
+        candidates = findings[0].details["candidates"]
+        assert isinstance(candidates, list)
+        tried = list(dict.fromkeys(candidates))
+        self.assertGreater(len(tried), MAX_LISTED_PATHS)
+        self.assertEqual(
+            findings[0].message,
+            "\\includegraphics names 'figures/speed', but the project has no such file. "
+            f"Fledge looked for {listed_names(tried)}.",
+        )
+        self.assertTrue(findings[0].message.endswith(f"(+{len(tried) - MAX_LISTED_PATHS} more)."))
+        self.assertEqual(
+            findings[0].suggestion,
+            "Add the file to the project or correct the name in \\includegraphics.",
+        )
+        findings.clear()
+        chapter = reference(r"\input{sections/gone.tex}")
+        resolve_reference(chapter, LookupScope(), self.tree({}), sink)
+        self.assertEqual(
+            findings[0].message,
+            "\\input names 'sections/gone.tex', but the project has no such file. "
+            "Fledge looked for sections/gone.tex.",
+        )
 
     def test_a_toolchain_class_outside_the_project_is_left_to_the_toolchain(self) -> None:
         findings: list[Finding] = []
@@ -286,7 +314,7 @@ class PackageCodeReferenceTests(ProjectTestCase):
         merged = found["venue-logo"]
         self.assertEqual((merged.status, merged.severity), ("inconclusive", "warning"))
         self.assertEqual(merged.path, "venue.cls")
-        self.assertIn("runs only if", merged.message)
+        self.assertIn("needed only if that code runs", merged.message)
         self.assertEqual(merged.details["occurrences"], 3)
         self.assertFalse(has_blockers(graph.findings))
 

@@ -54,7 +54,7 @@ earlier step failed or the run was cancelled), and a last line starting with
 `verdict:` that names the problem to start with:
 
 ```text
-TEX005 error/failed sections/intro.tex:12 | Missing source dependencies: Literal dependency 'fig/plot' is missing from the project. | evidence: … | next: Include the missing dependency or correct the literal file path.
+TEX005 error/failed sections/intro.tex:12 | Missing source dependencies: \includegraphics names 'fig/plot', but the project has no such file. Fledge looked for … | next: Add the file to the project or correct the name in \includegraphics.
 build.failed error/failed main.tex [baseline] | caused by: TEX005 sections/intro.tex:12 | Build failed: Build tool exited with status 12.
 verdict: Blocked: 1 problem to fix. Start with TEX005 (Missing source dependencies) at sections/intro.tex:12.
 ```

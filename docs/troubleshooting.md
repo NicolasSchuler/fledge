@@ -1,7 +1,7 @@
 # Troubleshooting
 
-Start with the first error in the report: one cause often produces several
-findings, and fixing it usually clears the rest. `fledge rule CODE` explains any
+Start with the problem that the last line of the report names: one cause often
+produces several findings, and fixing it usually clears the rest. `fledge rule CODE` explains any
 code, and `--report FILE` saves the full JSON report of a blocked run.
 
 ## Common findings
@@ -66,7 +66,7 @@ brace, such as an English paper whose only such byte is in `\label{sec:Poincaré
 
 ### `BIB102`: unused bibliography entries
 
-These entries are never cited. This is an advisory: Fledge never removes
+These entries are never cited. This is a warning: Fledge never removes
 entries on its own. If the entries are intentional, add `\nocite{key}` or ignore
 the check with `--ignore BIB102`. To ship only cited entries, opt in to
 `cited_only` under [bibliography transformations](preparation-options.md#bibliography-and-source-transformations).
@@ -113,7 +113,7 @@ that pdfLaTeX embeds, such as Latin Modern via `\usepackage{lmodern}`.
 
 `TEX001` finds `TODO`, `FIXME`, `XXX` and `??` in the active text; `PRV007` finds
 private notes, such as reviewer correspondence or "do not submit", in comments.
-Both are advisories. Finish or remove the text.
+Both are warnings. Finish or remove the text.
 
 `source_transforms.comment_policy = "private"`, which the `arxiv` preset sets,
 removes only comments that contain `TODO`, `FIXME`, `XXX`, `private`, `internal`,

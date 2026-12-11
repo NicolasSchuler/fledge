@@ -199,7 +199,7 @@ class AnalysedSourceCacheIsolationTests(ProjectTestCase):
         }
         self.assertNotIn("externalpkg.sty", entry_b.graph.installed_package_copies)
         self.assertEqual(set(missing_b), {"external_macros", "pkg_only_internal_dep"})
-        self.assertIn("from the TeX installation", missing_b["external_macros"].message)
+        self.assertIn("nor the TeX installation", missing_b["external_macros"].message)
 
     def test_installed_inputs_snapshots_caller_dict_and_metadata_vocab_matches(self) -> None:
         from latexprep.core.options.manuscript_check_options import METADATA_FIELD_NAMES

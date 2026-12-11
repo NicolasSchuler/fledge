@@ -67,9 +67,9 @@ a{color:inherit}
 </head>
 <body>
 <header>
-<h1>Passed with advisories</h1>
+<h1>Passed with warnings</h1>
 <p>selected source, bibliography, privacy, isolated build and PDF checks</p>
-<p class="counts">0 errors, 1 warning, 1 incomplete, 3 not applicable, 3 passed results</p>
+<p class="counts">0 errors, 1 warning, 1 inconclusive, 3 not applicable, 3 passed results</p>
 <p class="verdict">Passed with 1 warning to review.</p>
 <p>Results cover the stated checks. Review decisions retain the original evidence; they do not prove compliance or supply missing verification.</p>
 <p>Document: main.tex</p>
@@ -80,10 +80,9 @@ a{color:inherit}
 <h3>BIB102 — Apparently uncited bibliography entries</h3>
 <p>warning / failed</p>
 <p class="location">references.bib:2 [bibliography coverage and fields]</p>
-<p>1 of 2 entries have no scanned use: unused2020</p>
-<p>Evidence: references.bib:2</p>
+<p>1 of 2 bibliography entries is not cited in the paper: unused2020.</p>
 <p>
-<strong>Next action:</strong> Review each candidate against all intended documents, filters and bibliography backend behavior before considering removal. This check never prunes a bibliography.</p>
+<strong>Next action:</strong> Before you remove an entry, check that no other document cites it and that no bibliography filter or cross-reference uses it. This check removes nothing; to leave uncited entries out of the submission, set bibliography_transform.cited_only = true.</p>
 <details>
 <summary>Recorded evidence</summary>
 <pre>{

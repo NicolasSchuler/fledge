@@ -1,11 +1,11 @@
 """One display view per finding, shared by every report renderer.
 
-Titles, locations, status labels, evidence excerpts, stage de-duplication, ordering,
-default visibility and which result follows from which are derived here once, and so
-are the report-wide lines (result counts, change counts, check selection, the settings
-in effect and the closing verdict). Renderers only escape the text for their medium:
-terminal, compact, HTML or CI annotations. Views are built only from a
-``RedactedReport``.
+Titles, locations, status labels, evidence excerpts (from ``finding_evidence``), stage
+de-duplication, ordering, default visibility and which result follows from which are
+derived here once, and so are the report-wide lines (result counts, change counts, check
+selection, the settings in effect and the closing verdict). Renderers only escape the
+text for their medium: terminal, compact, HTML or CI annotations. Views are built only
+from a ``RedactedReport``.
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ from ..core.report import Outcome, RedactedReport, ReportCommand
 from ..core.rules.rules import BY_NAME
 from ..tex.citation_graph import NO_MAIN_SOURCE
 from ..workflow import TASK_DETAIL, blocked_prerequisites, cancelled_task, review_marker
+from .finding_evidence import evidence_excerpt, finding_place
 from .operational_titles import OPERATIONAL_TITLES, build_stage_title
 
 
@@ -70,6 +71,9 @@ CANCELLED_AFTER_PUBLICATION = (
 )
 
 _STATUS_LABELS = {"skipped": "not checked", "not_applicable": "not applicable"}
+# Outcome titles that differ from the identifier read aloud: a run with open warnings is
+# titled with the word its counts and verdict use. JSON keeps the identifier.
+_OUTCOME_TITLES = {Outcome.PASSED_WITH_ADVISORIES: "Passed with warnings"}
 
 
 # Findings that disclose what leaves the machine. They are passed notices, but a reader
@@ -98,106 +102,6 @@ def size_label(value: object) -> str:
     raise AssertionError("size unit missing")
 
 
-# Checkers keep their evidence in these detail lists behind a generic message.
-_EVIDENCE_KEYS = (
-    "matches",
-    DetailKey.VIOLATIONS,
-    "missing",
-    "entries",
-    DetailKey.CHANGED_PAGES,
-    DetailKey.DIFFERING_PAGES,
-    "nonembedded",
-    "below_minimum",
-    "candidates",
-    "issues",
-)
-_EVIDENCE_PAGE_KEYS = frozenset({DetailKey.CHANGED_PAGES, DetailKey.DIFFERING_PAGES})
-_EVIDENCE_ITEMS = 3
-_EVIDENCE_LABEL_CHARS = 120
-_EVIDENCE_NAME_KEYS = ("name", "key", "reference", "label", "doi", DetailKey.REASON)
-
-
-def _clipped(text: str, limit: int) -> str:
-    """Shorten ``text`` to ``limit`` characters, ending in an ellipsis when it was cut."""
-    return text if len(text) <= limit else text[: limit - 1] + "…"
-
-
-def _evidence_label(item: object, *, pages: bool) -> str | None:
-    """Name one evidence item in a few words.
-
-    A mapping is named by its file and line and its page, by its reason and page when it
-    has no file, or else by the first of ``_EVIDENCE_NAME_KEYS`` it holds.
-
-    Args:
-        item: The evidence item: a number, a text or a mapping.
-        pages: Whether a number is a page number.
-
-    Returns:
-        The label, clipped to ``_EVIDENCE_LABEL_CHARS`` characters, or ``None`` when the item
-        names nothing.
-    """
-    label: object = None
-    if isinstance(item, bool):
-        return None
-    if isinstance(item, int):
-        label = f"page {item}" if pages else str(item)
-    elif isinstance(item, str):
-        label = item
-    elif isinstance(item, Mapping):
-        location = next(
-            (item[key] for key in (DetailKey.PATH, "file") if isinstance(item.get(key), str)), ""
-        )
-        if location and type(item.get(DetailKey.LINE)) is int:
-            location = f"{location}:{item[DetailKey.LINE]}"
-        if type(item.get(DetailKey.PAGE)) is int:
-            page = f"page {item[DetailKey.PAGE]}"
-            reason = item.get(DetailKey.REASON)
-            if location:
-                location = f"{location} ({page})"
-            elif isinstance(reason, str) and reason:
-                # Without a file, the reason is the only thing that says what the page shows.
-                suffix = f" ({page})"
-                location = _clipped(reason, _EVIDENCE_LABEL_CHARS - len(suffix)) + suffix
-            else:
-                location = page
-        label = location or next(
-            (item[key] for key in _EVIDENCE_NAME_KEYS if isinstance(item.get(key), str)), ""
-        )
-    if not isinstance(label, str) or not label:
-        return None
-    return _clipped(label, _EVIDENCE_LABEL_CHARS)
-
-
-def evidence_excerpt(finding: Finding) -> str:
-    """Excerpt the recorded evidence of an unresolved finding, for display only.
-
-    Only the first few items of the first populated list among a fixed set of
-    detail keys are summarized; the caller must sanitize the text for its medium.
-
-    Returns:
-        The distinct item labels joined by commas, with a count of the items left out,
-        or an empty string for a passed finding or one without such evidence.
-    """
-    if finding.status == "passed":
-        return ""
-    for key in _EVIDENCE_KEYS:
-        items = finding.details.get(key)
-        if not isinstance(items, (list, tuple)) or not items:
-            continue
-        hidden = 0
-        count = finding.details.get(DetailKey.VIOLATION_COUNT)
-        if key == DetailKey.VIOLATIONS and type(count) is int and count > len(items):
-            hidden = count - len(items)
-        labels = [_evidence_label(item, pages=key in _EVIDENCE_PAGE_KEYS) for item in items]
-        shown = list(dict.fromkeys(label for label in labels if label is not None))[
-            :_EVIDENCE_ITEMS
-        ]
-        if shown:
-            hidden += sum(label not in shown for label in labels)
-            return ", ".join(shown) + (f" (+{hidden} more)" if hidden else "")
-    return ""
-
-
 def _title(finding: Finding) -> str:
     """Return the rule's title: the catalogue's, an operational result's or a readable name."""
     definition = BY_NAME.get(finding.rule)
@@ -208,12 +112,6 @@ def _title(finding: Finding) -> str:
     if finding.is_build_follow_on:
         return build_stage_title(finding.rule.partition(".")[2])
     return finding.rule.replace("_", " ").replace(".", " / ")
-
-
-def _place(finding: Finding) -> str:
-    """Name the file and line of a finding, or ``project`` when it has no file."""
-    place = finding.path or "project"
-    return f"{place}:{finding.line}" if finding.line is not None else place
 
 
 def _location(finding: Finding, stages: tuple[str, ...], project: str = "project") -> str:
@@ -376,6 +274,11 @@ def _plural(count: int, noun: str) -> str:
     return f"{count} {noun}{'s' if count != 1 else ''}"
 
 
+def outcome_title(outcome: Outcome) -> str:
+    """Title an outcome as the terminal and HTML reports open: ``Passed with warnings``."""
+    return _OUTCOME_TITLES.get(outcome, outcome.replace("_", " ").capitalize())
+
+
 def _count_group(finding: Finding) -> str:
     """Name the one group of the result counts that ``finding`` belongs to."""
     if finding.status == "passed":
@@ -386,16 +289,18 @@ def _count_group(finding: Finding) -> str:
         return "not_applicable"
     if finding.status == "failed":
         return {"error": "error", "warning": "warning"}.get(finding.severity, "note")
-    return "incomplete"
+    return "inconclusive"
 
 
 def result_counts(report: RedactedReport) -> str:
     """Tally the results in one line, each in exactly one group.
 
-    Errors, warnings and notes are failed checks; incomplete results reached no decision,
-    whatever their severity; informational scope notes count as not applicable. Notes
-    and suggestions are named only when there are any. Identical copies from different
-    stages count once.
+    Errors, warnings and notes are failed checks; inconclusive results reached no
+    decision, whatever their severity; informational scope notes count as not applicable.
+    Notes and suggestions are named only when there are any. Identical copies from
+    different stages count once. The count is named like the status ``inconclusive``
+    that each such result shows, and not like the JSON field ``incomplete``, which also
+    marks failed results.
     """
     findings = [entry.finding for entry in merge_stage_copies(report.findings)]
     counts = Counter(_count_group(item) for item in findings)
@@ -403,7 +308,7 @@ def result_counts(report: RedactedReport) -> str:
     if counts["note"]:
         parts.append(_plural(counts["note"], "note"))
     parts += [
-        f"{counts['incomplete']} incomplete",
+        f"{counts['inconclusive']} inconclusive",
         f"{counts['not_applicable']} not applicable",
         _plural(counts["passed"], "passed result"),
     ]
@@ -534,7 +439,7 @@ class FindingView:
     @property
     def place(self) -> str:
         """The file and line of the finding, or ``project``."""
-        return _place(self.finding)
+        return finding_place(self.finding)
 
 
 # The closing lines TeX writes after the error that stopped it; they restate that error.
@@ -874,6 +779,19 @@ def _problems(views: Sequence[FindingView]) -> list[FindingView]:
     return [view for view in views if not view.cause and view.finding.is_blocking]
 
 
+def first_problem(views: Sequence[FindingView]) -> FindingView | None:
+    """Pick the open blocking problem to start with, or ``None`` when there is none.
+
+    The most urgent wins and, among equally urgent ones, the first that names a file: a
+    missing citation at ``sections/results.tex:5`` (``BIB101``) is chosen over the build
+    log's undefined-citation error (``BLD001``), which names only the project.
+    """
+    problems = _problems(views)
+    if not problems:
+        return None
+    return min(problems, key=lambda view: (_priority(view.finding), not view.finding.path))
+
+
 def _published(report: RedactedReport) -> str:
     """Describe the artifacts that this run actually wrote."""
     if report.submission_written:
@@ -909,9 +827,9 @@ def cancellation_line(report: RedactedReport) -> str:
 def _blocked_verdict(report: RedactedReport, views: Sequence[FindingView]) -> str:
     """Count the problems of a blocked run and name the one to start with."""
     problems = _problems(views)
-    if not problems:
+    first = first_problem(views)
+    if first is None:
         return f"Blocked: a required check did not pass.{_published(report)}"
-    first = problems[0]
     return (
         f"Blocked: {_plural(len(problems), 'problem')} to fix. Start with {first.code} "
         f"({first.title}) at {first.place}.{_published(report)}"
@@ -930,6 +848,25 @@ def _error_verdict(report: RedactedReport, views: Sequence[FindingView]) -> str:
     return f"Could not check: {reason}.{_published(report)}"
 
 
+def _review_verdict(views: Sequence[FindingView], written: str) -> str:
+    """Name the open warnings of a passed run, grouped like the counts line groups them.
+
+    A warning that failed counts as a warning and one that reached no decision as an
+    inconclusive result, so the verdict never names more warnings than the counts do.
+    """
+    groups = Counter(
+        _count_group(view.finding)
+        for view in views
+        if not view.cause and view.finding.severity == "warning" and view.finding.status != "passed"
+    )
+    parts = [
+        _plural(groups[group], noun)
+        for group, noun in (("warning", "warning"), ("inconclusive", "inconclusive result"))
+        if groups[group]
+    ]
+    return f"Passed with {' and '.join(parts) or 'warnings'} to review.{written}"
+
+
 def verdict_line(report: RedactedReport, views: Sequence[FindingView]) -> str:
     """Write the one line that closes a report: the result and where to start.
 
@@ -941,10 +878,6 @@ def verdict_line(report: RedactedReport, views: Sequence[FindingView]) -> str:
         The verdict, such as ``Blocked: 2 problems to fix. Start with TEX005 (Missing
         source dependencies) at sections/figs.tex:2. Nothing was published.``
     """
-    open_warnings = sum(
-        not view.cause and view.finding.severity == "warning" and view.finding.status != "passed"
-        for view in views
-    )
     written = _published(report)
     match report.outcome:
         case Outcome.BLOCKED:
@@ -961,7 +894,7 @@ def verdict_line(report: RedactedReport, views: Sequence[FindingView]) -> str:
         case Outcome.PLANNED:
             return "Planned: a dry run; nothing was verified or written."
         case Outcome.PASSED_WITH_ADVISORIES:
-            return f"Passed with {_plural(open_warnings, 'warning')} to review.{written}"
+            return _review_verdict(views, written)
         case Outcome.ACCEPTED_EXCEPTIONS:
             return f"Passed because of accepted exceptions in your settings.{written}"
         case _:

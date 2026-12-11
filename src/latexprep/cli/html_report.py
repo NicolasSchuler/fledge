@@ -26,6 +26,7 @@ from .finding_view import (
     FindingView,
     finding_views,
     not_run_summaries,
+    outcome_title,
     result_counts,
     size_label,
     suggestion_views,
@@ -304,7 +305,7 @@ def render_redacted_html(
         "style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'\">",
         f"<title>{escape_html(_page_title(report))}</title>"
         f"<style>{load_stylesheet()}</style></head><body>",
-        f"<header><h1>{escape_html(report.outcome.replace('_', ' ').capitalize())}</h1>",
+        f"<header><h1>{escape_html(outcome_title(report.outcome))}</h1>",
         f"<p>{escape_html(report.scope)}</p>",
         f'<p class="counts">{escape_html(result_counts(report))}</p>',
         f'<p class="verdict">{escape_html(verdict_line(report, views))}</p>',
