@@ -281,51 +281,13 @@ never installs tools during a run.
 (optional-tool-notes)=
 ## Notes on optional tools
 
-```{note}
-New after Fledge 0.4.0: the prose tools, the bundled `FledgeAcademic` Vale style
-and `verapdf`. [Install the development version](#install-development-version)
-to use them before the next release.
-```
-
-- **Where to install them.** Install optional tools under a system or Homebrew prefix,
-  such as `/opt/homebrew`, `/usr/local`, `/usr` or `/Applications`, not in your
-  home folder (`~/.local/bin`, `pipx` or `~/.venv`): the sandbox never runs
-  programs from there. Install `proselint` with `brew install proselint` or your
-  system's package manager. Ubuntu has no `tex-fmt` package; to use it, put a
-  [release binary](https://github.com/WGUNDERWOOD/tex-fmt/releases) into a
-  system folder such as `/usr/local/bin`.
-- **Hunspell dictionaries.** Homebrew's `hunspell` comes without dictionaries.
-  Put `en_US.dic` and `en_US.aff`, and the `en_GB` pair if needed, into
-  `~/Library/Spelling` or `/Library/Spelling`. Fledge uses matching pairs from
-  `~/Library/Spelling`, `~/.local/share/hunspell` or
-  `prose_checks.hunspell_dictionary_paths`.
-- **Vale styles.** Fledge runs Vale offline (`--no-global`, never `vale sync`).
-  It uses pure-YAML styles such as `write-good` and `Google` from a project
-  `.vale.ini`, `prose_checks.vale_styles_path` or `~/.local/share/vale/styles`,
-  and refuses styles that use Tengo `script:` rules.
-- **The bundled `FledgeAcademic` style.** The `academic-prose` and `camera-ready`
-  presets load it with `vale_styles = ["Vale", "FledgeAcademic"]`. It suggests
-  shorter forms for wordy and redundant phrases, hidden verbs (`HiddenVerbs`),
-  phrasal verbs and idioms. It flags promotional words (`Hype`), intensifiers,
-  stacked hedges and negatives, and sentences that open with "There is" or with a
-  bare "This", "That" or "It" (`BarePronoun`). It also catches "significant" with
-  no statistic in the sentence, a float named by its position or with a lowercase
-  numbered label, and bracketed placeholders such as `[citation needed]`. Four
-  rules flag patterns common in machine-written prose: `EpigramContrast`,
-  `CopulaInflation`, `NegatedParallel` and `SuperficialAnalysis`. `Placeholder`
-  and `Positional` report at Vale's `warning` level, the others at `suggestion`.
-  To switch a rule off, name it in `vale_rule_levels`. A project list replaces the
-  preset's, so keep the preset's entry too:
-  `vale_rule_levels = [["Vale.Repetition", "NO"], ["FledgeAcademic.BarePronoun", "NO"]]`.
-  Most rules are adapted from MIT-licensed Vale packages, which
-  `src/latexprep/vale_styles/FledgeAcademic/NOTICE` credits. The style is tested
-  with Vale 3.30, and `BarePronoun` needs Vale 3.20 or later.
-- **Java tools (`verapdf`, `languagetool`).** Install an OpenJDK package, such as
-  `brew install openjdk` on macOS or `openjdk-21-jre-headless` on Debian and
-  Ubuntu. Fledge starts the Java runtime directly, without macOS's
-  `/usr/bin/java` stub. For the online LanguageTool Plus check (`NET010`), set
-  `FLEDGE_LANGUAGETOOL_USERNAME` and `FLEDGE_LANGUAGETOOL_API_KEY` in your shell
-  environment, never in `fledge.toml`.
+Install optional tools under a system or Homebrew prefix, such as `/opt/homebrew`,
+`/usr/local`, `/usr` or `/Applications`: the sandbox cannot start a tool installed
+with `pipx` or into a virtual environment, and on Linux no program in your home
+folder. Ubuntu has no `tex-fmt` package, so put a
+[release binary](https://github.com/WGUNDERWOOD/tex-fmt/releases) into
+`/usr/local/bin`. [Check your writing](prose-checks.md#install-the-prose-tools)
+covers the prose tools, their dictionaries and styles, and Java.
 
 ## Upgrade or uninstall
 

@@ -66,6 +66,7 @@ quickstart
 venue-arxiv
 venue-anonymous-review
 venue-camera-ready
+prose-checks
 ```
 
 ```{toctree}
@@ -78,7 +79,6 @@ reports
 configuration
 preparation-options
 submission-text
-chktex
 ```
 
 ```{toctree}

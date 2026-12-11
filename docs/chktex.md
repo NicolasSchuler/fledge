@@ -43,12 +43,12 @@ chktex's own controls work as usual:
 - `% chktex 2` at the end of a line silences warning 2 on that line, and `% chktex-file 2`
   silences it in the whole file. `% fledge: ignore CHK001` silences every chktex suggestion
   on its line, as for any other suggestion.
-- Declarative overrides in `[manuscript_checks]` inside `fledge.toml` layer cleanly
-  on top of any project `.chktexrc` without raw flags: `chktex_disable_warnings`
-  (warning numbers `1`–`49`, emitted as `-nN`), `chktex_enable_warnings` (`-wN`),
-  `chktex_check_preamble` (`true` -> `-H1`, `false` -> `-H0`, omitted preserves
-  ChkTeX/`.chktexrc`), `chktex_ignore_inline_suppressions` (`-I0`), and
-  `chktex_quote_style` (`"logical"` / `"traditional"`).
+- Settings in `[manuscript_checks]` of `fledge.toml` adjust chktex on top of a
+  project `.chktexrc`: `chktex_disable_warnings` (warning numbers `1`–`49`, passed
+  as `-nN`), `chktex_enable_warnings` (`-wN`), `chktex_check_preamble` (`true`
+  passes `-H1`, `false` passes `-H0`, and leaving it out keeps the choice of chktex
+  or `.chktexrc`), `chktex_ignore_inline_suppressions` (`-I0`) and
+  `chktex_quote_style` (`"logical"` or `"traditional"`).
 - A `.chktexrc` beside the main file, where you would run chktex yourself, is read after
   chktex's built-in settings. For example, to switch two warnings off for the project:
 
@@ -56,18 +56,30 @@ chktex's own controls work as usual:
   CmdLine { -n1 -n8 }
   ```
 
+```{note}
+New after Fledge 0.4.0: the `chktex_*` settings in `[manuscript_checks]`.
+[Install the development version](installation.md#install-development-version)
+to use them before the next release.
+```
+
 Your own `~/.chktexrc` is never read: chktex runs without your home folder, so every
 computer reports the same warnings for the same project.
 
 Fledge reads a project `.chktexrc` before chktex does, and refuses it, with a suggestion at
 the line concerned, when it could make chktex read another file, write a file or stop
-before it checks. `CmdLine` may hold only options that choose warnings or set the output
-format, each written on its own: `-wN`, `-eN`, `-mN` and `-nN` (N a warning number or
-`all`), `-L`, `-H`, `-x`, `-I`, `-q`, `-r`, `-b`, `-t`, `-v`, `-f` and `-s`. Fledge refuses
-`-l` (another configuration file), `-S`, `-o`, `-p`, `-V`, `-d`, `-g`, `-h`, `-i` and `-W`;
-folders outside the project in `TeXInputs`; unknown settings and syntax errors; and text
-that chktex could read differently from Fledge, such as control characters, lines longer
-than 1000 characters or a byte-order mark.
+before it checks.
+
+:::{dropdown} What a project .chktexrc may hold
+
+`CmdLine` may hold only options that choose warnings or set the output format, each
+written on its own: `-wN`, `-eN`, `-mN` and `-nN` (N a warning number or `all`), `-L`,
+`-H`, `-x`, `-I`, `-q`, `-r`, `-b`, `-t`, `-v`, `-f` and `-s`.
+
+Fledge refuses `-l` (another configuration file), `-S`, `-o`, `-p`, `-V`, `-d`, `-g`,
+`-h`, `-i` and `-W`; folders outside the project in `TeXInputs`; unknown settings and
+syntax errors; and text that chktex could read differently from Fledge, such as control
+characters, lines longer than 1000 characters or a byte-order mark.
+:::
 
 ## How it runs, and its limits
 
@@ -93,4 +105,4 @@ than 1000 characters or a byte-order mark.
   comment, or switch the warning off in `[manuscript_checks]` (`chktex_disable_warnings`)
   or `.chktexrc`.
 
-Next: [see findings in your editor](editor-integration.md).
+Next: [fix or accept a finding](findings.md).
