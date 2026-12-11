@@ -1,183 +1,116 @@
 # Your first submission
 
-## 1. Install
+This page takes your own paper from the first check to a ZIP you can upload, in
+three commands. It assumes that Fledge is [installed](installation.md) and that
+[`fledge doctor`](doctor.md) passes. To learn the steps on a sample paper first,
+[try the tutorial](examples.md).
 
-| System | What to install |
-| --- | --- |
-| macOS | Run `bash install.sh` from a clone of Fledge and confirm the plan; it also sets up TeX and Poppler |
-| Linux | Fledge with pipx or uv, plus TeX, Poppler and Bubblewrap, the build sandbox, from your distribution's packages |
-| Windows | The Linux route inside WSL 2 |
+In the commands, `paper` stands for your project folder, or a ZIP of it exported
+from Overleaf, and `submission` for a new folder outside it.
 
-The [installation guide](installation.md) gives the commands for each system and the
-launcher path. Then run `fledge doctor`, which exercises the installed tools with
-a tiny built-in document; see the [doctor guide](doctor.md) for the scope of
-that check.
-
-## 2. Inspect the sources
-
-Replace the path with your project folder:
+## 1. Inspect the sources
 
 ```sh
-fledge inspect /path/to/paper
+fledge inspect paper
 ```
 
-Fledge finds the main file itself when the folder holds one document; for a
-folder with several, such as a paper and its slides, add `--main main.tex` to
-each command, as [`TEX324`](troubleshooting.md#tex324-ambiguous-main-file)
-explains.
+`inspect` reads your sources and bibliography without compiling, so it takes
+seconds and needs no TeX. It finds missing files, undefined citations and
+leftover TODO markers. Without TeX it cannot tell whether a bare name such as
+`example-image` is a file of the TeX installation, so it reports a
+{term}`warning` instead of deciding.
 
-`inspect` reads your sources and bibliography in seconds without compiling, so
-it needs no TeX and finds missing files, undefined citations and leftover TODO
-markers before the first build. Without TeX it cannot tell whether a bare name
-such as `example-image` is a file of the TeX installation, and reports it as a
-warning instead of deciding. It cannot see build or PDF problems; the next
-step adds them. Fix what it reports, or move on when it passes.
+Fledge finds the main file itself. If the folder holds several documents, such
+as a paper and its slides, add `--main main.tex` to each command, as
+[`TEX324`](troubleshooting.md#tex324-ambiguous-main-file) explains.
 
-The input can also be a ZIP of the project. From Overleaf, download the
-project's source as a ZIP and pass that file instead of the folder. Fledge
-compiles with your local TeX installation, which may be a different TeX Live
-release than the one Overleaf uses.
+If the run is {term}`blocked`, [read the result](#4-read-the-result), fix what it
+reports and run the command again.
 
-## 3. Prepare your project
+## 2. Check the build
 
 ```sh
-fledge prepare /path/to/paper --output /path/to/submission
+fledge check paper
 ```
 
-The output folder must be new or empty and must lie outside the project. Fledge
-never overwrites an earlier result: to rerun into the same folder, add `--force`,
-which replaces only an output that Fledge wrote there itself, and only once the
-new run has passed. The same rules apply to report and preview paths. Add
-`--layout flat` if the venue wants all files in one folder.
+`check` adds what needs TeX: it builds the PDF in a {term}`sandbox` and checks
+the TeX log and the PDF. It writes no ZIP. Fledge compiles with your local TeX
+installation, which may be a different TeX Live release than the one Overleaf
+uses.
 
-A successful run writes:
+## 3. Prepare the ZIP
 
-- `sources/`: the prepared project files;
-- `submission.zip`: those files, without a wrapper directory;
-- `manuscript.pdf`: the PDF rebuilt from that ZIP;
-- `report.json`: findings, changes and verification results.
+```sh
+fledge prepare paper --output submission
+```
 
-Your original project is never changed, and unrelated files are left out of the
-copy. To ship a file the build never reads, list it under
+`prepare` runs the same checks, then writes the ZIP. The {term}`baseline build`
+shows which files the paper uses, so unrelated drafts, images and data stay out.
+Fledge then rebuilds the PDF from the ZIP in a fresh folder and compares its
+pages and text with the baseline. All of this happens in a {term}`snapshot`, so
+your project is never changed.
+
+To ship a file that the build never reads, list it under
 [`[package] include`](configuration.md#package-contents).
-The terminal summarizes the included files, renames and compressed size. Add
-`--show-files` for the full inventory, or `--html-report review.html` to keep a
-report with file details and visual PDF differences when a comparison changes.
 
 ## 4. Read the result
 
-A passing run ends like this (the package summary is shortened):
+Every command ends with a report. This is a blocked `inspect` of a demo paper:
 
-```text
-Passed — selected preparation checks, visual/text preservation and fresh ZIP rebuild
-0 errors, 0 warnings, 0 inconclusive, 4 not applicable, 25 passed results
-Document: main.tex
-Settings: defaults (no settings file)
-No problems found.
-…
-Artifacts
-  sources: /private/tmp/submission/sources
-  archive: /private/tmp/submission/submission.zip
-  pdf: /private/tmp/submission/manuscript.pdf
-  report: /private/tmp/submission/report.json
-
-Not checked (needs your settings): anonymity, page limit, ZIP size limit, forbidden packages, strict font embedding, image resolution and other opt-in checks. Set the ones you need in fledge.toml (choose a preset with fledge init --list, then start from it with fledge init --preset NAME); see https://nicolasschuler.github.io/fledge/configuration.html
-
-Passed: no problems found within this command's scope. The submission was written.
-Next: upload /private/tmp/submission/submission.zip to your venue
+```{literalinclude} ../tests/golden/hero-inspect.txt
+:language: text
 ```
-
-The `Not checked` line lists opt-in checks that did not run; a
-[preset](#5-add-a-preset-for-your-venue) switches on the useful ones. The `Next`
-line says what to do now: upload the ZIP. After a passing `inspect` or `check`,
-it names the next command instead.
 
 ```{note}
-New after Fledge 0.4.0: the `Next:` line and this wording of the `Not checked` line.
-[Install the development version](installation.md#install-development-version)
-to see this output before the next release.
+New after Fledge 0.4.0: this wording of the report and the `Next:` line after a
+pass. [Install the development version](installation.md#install-development-version)
+to see the same output before the next release.
 ```
 
-Not-applicable results are notes about checks outside this run's scope. One of
-them, `TEX009`, records that no generated `main.bbl` is shipped, which matters
-only for a service that compiles without running BibTeX or Biber. Add
-`--show-passed` to list these notes.
+- The first line gives the outcome and what was examined.
+- Each {term}`finding` starts with its code and severity. `Where:` names the file
+  and line to open, and `Next:` says how to fix it.
+- `Explain a check:` names `fledge rule` with the code of the first problem. Run
+  it to read what the check looks at and how to fix its findings.
+- The last line says where to start: the first problem with a file and line.
 
-A blocked run lists what to fix, errors first. Here the citation key
-`knuth1948` is misspelled (output shortened):
-
-```text
-Blocked — selected source, bibliography, privacy, isolated build and PDF checks
-3 errors, 2 warnings, 1 inconclusive, 6 not applicable, 5 passed results
-Document: main.tex
-…
-BIB101  Source citation coverage  [ERROR / failed]
-  Where: main.tex: sections/results.tex:5 [bibliography coverage and fields]
-  Citation key 'knuth1948' has no entry in references/library.bib.
-  Next: Correct the citation key, or add an entry with this key to the bibliography file.
-…
-3 checks did not run because baseline build failed: baseline PDF inspection, baseline configured PDF checks, select preparation inputs
-
-Blocked: 4 problems to fix. Start with BIB101 (Source citation coverage) at sections/results.tex:5. Nothing was published.
-```
-
-The last line says where to start: the problem that names a file and line. The
-fix is to correct the key to `knuth1984` in `sections/results.tex` and run the
-command again. The other findings in this run (`BLD001` undefined citation,
-`BLD002` undefined references, `BLD019` empty bibliography, the baseline build
-that did not succeed) have the same cause and disappear with it, as does the
-`BIB102` warning that the entry is not cited. Checks that depend on a successful
-build are listed as not run rather than passed. One mistake often produces
-several findings, so fix the one that names the cause and rerun before working
-down the list.
+Fix that problem and run the command again before you work down the list: one
+mistake often causes several findings. An error blocks the run, while a warning
+needs your review but does not block.
 [Troubleshooting](troubleshooting.md#common-findings) explains the findings new
-users meet most often, and `fledge rule BIB101` explains any code.
+users meet most often.
 
-A blocked run writes no output directory and exits with code 3. Add
-`--report /path/to/report.json` to keep its full report. In `report.json`, read
-`outcome` first, then each entry in `findings`: its `code`, `severity`, `status`,
-`path`, `line`, `message` and `next_step`. Exit code 4 means something else:
+A blocked run writes no submission and exits with code 3. Exit code 4 means that
 Fledge could not check the paper, for example because a tool is missing, so the
-fix is on your computer rather than in the paper.
-The [report guide](reports.md) explains every outcome and why a run that
-passed with warnings exits with code 1.
+fix is on your computer rather than in the paper. [Exit codes](reports.md#exit-codes)
+lists every code. To keep a run's full report, add `--report report.json`;
+[the JSON report](reports.md#the-json-report) explains its fields.
 
-## 5. Add a preset for your venue
+A passing run ends with `Passed`. Its `Next:` line names the next command, or
+after `prepare` the ZIP to upload. Its `Not checked` line names the
+{term}`opt-in` checks that need your settings, such as a page limit.
 
-Once the basic run passes, switch on the checks that matter for where the paper
-is going. Presets are starting points for an `arxiv` upload, an
-`anonymous-review` submission or a `camera-ready` version:
+## 5. Upload the ZIP
 
-```sh
-fledge init --list
-fledge init /path/to/paper --preset arxiv
-fledge prepare /path/to/paper --output /path/to/submission-2
-```
+After a passing `prepare`, the `submission` folder holds:
 
-`fledge init` writes a commented `fledge.toml` into the project; edit its
-placeholders, such as a page limit, with your venue's current values. To try a
-preset without writing a file, pass `--preset arxiv` to `inspect`, `check` or
-`prepare`. See [start from a preset](configuration.md#start-from-a-preset) and the
-venue guides for [arXiv](venue-arxiv.md), [anonymous review](venue-anonymous-review.md)
-and the [camera-ready version](venue-camera-ready.md).
+- `submission.zip`: the file to upload, without a wrapper folder;
+- `manuscript.pdf`: the PDF rebuilt from that ZIP, to look through before you
+  upload;
+- `sources/`: the same files, unpacked;
+- `report.json`: the findings, changes and verification results.
 
-## Faster checks while you write
-
-`fledge inspect` stays the quickest check while you edit. `fledge check` adds
-the isolated build and PDF checks without packaging, and `prepare --dry-run`
-previews requested changes without writing a bundle.
-
-## Copy the abstract into a submission form
+Fledge never overwrites an earlier result. To prepare into the same folder again
+after you change the paper, add `--force`:
 
 ```sh
-fledge submission-text /path/to/paper --field abstract
+fledge prepare paper --output submission --force
 ```
 
-This exports one line with supported LaTeX formatting removed. Omit `--field`
-to preview the title, abstract and keywords with any interpretation issues.
-Unknown macros and complex notation require review before export; see
-[submission text](submission-text.md).
+`--force` replaces only an output that Fledge wrote there itself, and only once
+the new run has passed.
 
-Next: get ready for your venue: [arXiv](venue-arxiv.md),
+Next: get ready for your {term}`venue`, where a {term}`preset` switches on the
+checks that matter there: [arXiv](venue-arxiv.md),
 [double-blind review](venue-anonymous-review.md) or the
 [camera-ready version](venue-camera-ready.md).
