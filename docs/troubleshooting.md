@@ -22,9 +22,9 @@ explains any code, and [fix or accept a finding](findings.md) shows how to read 
 | Isolation failure or Biber preparation failure | See [installation](installation.md#tools) and [Biber on macOS](workflow-reference.md#biber-on-macos). |
 | Build failed | See [build failed](#build-failed): the first `BLD009` finding and its next step, and `details.log_tail` in the JSON or HTML report for the last 60 lines of the TeX log. |
 | Missing or incomplete build trace | Resolve the reported build evidence. Preparation cannot choose package contents safely without a complete trace. |
-| A wanted extra file is omitted | List its source-relative path under [`[package] include`](configuration.md#package-contents). `--no-cleanup` does not retain unrelated files. |
+| A wanted extra file is omitted | List its source-relative path under [`[package] include`](packaging.md#ship-extra-files). `--no-cleanup` does not retain unrelated files. |
 | `project.nonportable_filename` warning | A name that is not valid on every operating system was kept unchanged; rename it if the submission system rejects it. |
-| Time or resource limit | Try `--jobs 1` or raise the [limits](workflow-reference.md#execution-and-resource-limits). A Biber job on macOS needs about 250 MB of temporary space. |
+| Time or resource limit | Try `--jobs 1` or raise the [limits](workflow-reference.md#size-time-and-memory-limits). A Biber job on macOS needs about 250 MB of temporary space. |
 | Flattening or source edit blocked | Review the unsupported path or syntax finding; use `--layout preserve` if flattening is unnecessary. |
 | PDF comparison fails | Review the differences and the [preservation rules](preparation-options.md#preservation-and-explicit-exceptions). |
 | Online check skipped | The note is listed only with `--show-passed`. Enable the individual check and pass `--online`; selecting `NET` alone is not enough. |
@@ -58,7 +58,7 @@ The project contains more than one file with `\documentclass`, such as a paper
 and its slides, and Fledge does not guess. A file that another candidate reads
 with `\input` or `\include` is not counted. Pass `--main main.tex`, set
 `main = "main.tex"` in `fledge.toml`, or configure
-[independent packages](preparation-options.md#independent-manuscript-and-supplement-packages)
+[separate packages](packaging.md#ship-several-documents)
 for several documents.
 
 (tex328-a-source-file-that-is-not-utf-8)=
@@ -89,13 +89,9 @@ While a citation error is present, `BIB102` can be a side effect of it.
 
 ### `TEX009`: generated bibliography not shipped
 
-No generated `main.bbl` sits beside the main file. Most services, arXiv among
-them, run BibTeX or Biber themselves, so by default this is a note that does not
-change the outcome. If your venue does not, set
-`[submission_checks] venue_runs_bibliography_tools = false`, and `prepare` ships
-the `.bbl` its build generated; see
-[generated files](preparation-options.md#generated-files).
-[`BIB109`](checks.md#bib109) and [`BIB110`](checks.md#bib110) check a shipped `.bbl`.
+No generated `main.bbl` sits beside the main file. By default this note does not
+change the outcome; [should you ship the `.bbl`?](packaging.md#ship-the-bbl) says
+when your venue needs one.
 
 ### `PDF104`: fonts not embedded
 

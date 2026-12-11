@@ -91,7 +91,7 @@ A file that matches none of these is not checked.
 server checks the folder you opened in the editor. That is right when you opened the
 paper's folder, but a repository that holds more than the paper is then checked as a
 whole, and Fledge refuses a folder that contains a symbolic link, such as a Python
-`.venv`, or more files than [`max_files`](configuration.md#size-time-and-memory-limits)
+`.venv`, or more files than [`max_files`](workflow-reference.md#size-time-and-memory-limits)
 allows.
 
 The settings are those that `fledge inspect FOLDER` would use for that folder, with one
