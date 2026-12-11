@@ -19,6 +19,12 @@ check
   One test Fledge can run, identified by its code. Checks are
   [on by default, opt-in, suggestions or always enforced](checks.md).
 
+opt-in
+  A check that runs only when you ask for it, with a setting such as a page limit
+  or with a {term}`preset`. Fledge never invents a limit: you enter the value your
+  {term}`venue` sets. A run names the opt-in checks it left out on its
+  `Not checked` line.
+
 rule
   The catalogue entry that describes a check: its code, title, scope and typical
   fix. In JSON, a finding's `rule` field holds its descriptive name, such as
@@ -78,6 +84,12 @@ inconclusive
   field is broader: it marks any result, including a confirmed failure, whose
   evidence was partial, so it cannot be waived.
 
+not applicable
+  The status (`not_applicable`) of a check that found nothing to examine, such as
+  a URL check in a bibliography without URLs. The summary counts these results,
+  together with the other {term}`scope notes <scope note>`, as *not applicable*.
+  They never change the outcome; `--show-passed` lists them.
+
 scope note
   An `info` finding that is `skipped` or `not_applicable`. It states what was
   not examined, such as an online check without network permission. It is
@@ -99,9 +111,28 @@ preset
   Apply one with `--preset NAME` or copy it with `fledge init --preset NAME`. A
   preset is not a venue policy.
 
+venue
+  Where you submit the paper: a conference, a journal or a preprint server such
+  as arXiv. Fledge does not know a venue's current rules. A {term}`preset`
+  switches on generic checks for a kind of submission, and you enter the venue's
+  limits, such as its page limit, from its instructions.
+
+snapshot
+  The private copy of your project folder or ZIP that a run works on, so your own
+  files are never changed. Fledge leaves out operating-system and version-control
+  metadata such as `.DS_Store` and `.git`. A link, or a file name that points
+  outside the project, stops the run.
+
+sandbox
+  The restricted environment in which Fledge runs TeX and every other external
+  tool: no network access, no shell escape and no programs from your home folder.
+  It is `sandbox-exec` on macOS and Bubblewrap on Linux. When the sandbox cannot
+  start, nothing runs without it, and the run ends with exit code 4.
+
 baseline build
-  The isolated build of your unchanged project. It provides the reference PDF
-  and the build trace that decides which files the package needs.
+  The build of your unchanged project in the {term}`sandbox`. It provides the
+  reference PDF that later builds are compared with, and the build trace that
+  decides which files the package needs.
 
 preservation
   The requirement that the prepared copy and the rebuilt ZIP produce the same
