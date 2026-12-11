@@ -21,6 +21,25 @@ and the `[prose_checks]` table. [Install the development version](installation.m
 to use them before the next release.
 ```
 
+**Similar names, different checks.** A few settings look alike but belong to
+different checks. They are independent: set whichever applies, or both with
+different values.
+
+- **`min_stroke_width_pt`** exists in two places. Under `[pdf_checks]` it enables
+  `PDF213`, which reads the stroke width that MuPDF reports for each drawn stroke and
+  scales it by the placement transform, but only where that transform is uniform;
+  hairlines and nonuniform transforms are not measured. Under
+  `[rendered_pdf_artwork]` and `[included_figure_artwork]` it enables `PDF309`, which
+  measures the thickness of each straight segment perpendicular to its direction after
+  a full affine transform, so it also catches a figure that was stretched in one
+  direction (curves and text still need a uniform transform). `rendered_pdf_artwork`
+  applies it to the final PDF and `included_figure_artwork` to each included PDF
+  figure.
+- **`require_embedded_fonts`** is a top-level setting that requires every font in the
+  final PDF to be embedded (`PDF104`). **`require_embedded_figure_fonts`**, under
+  `[pdf_checks]`, applies the same requirement to each PDF figure you include
+  (`PDF212`).
+
 % Begin generated settings: run scripts/generate_check_docs.py; do not edit by hand.
 
 The top-level settings come first, then the 18 configuration tables in alphabetical order, then the 9 record schemas of nested tables. Former setting names that still work: `figure_artwork` (now `included_figure_artwork`), `format` (now `apply_formatting`), `pdf_artwork` (now `rendered_pdf_artwork`).
