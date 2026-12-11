@@ -437,7 +437,7 @@ configuring both is an error.
 
 **Template references.** In `submission_checks.template_references`, the
 right-hand path resolves from the configuration file's directory and the
-left-hand path names a file in the bundle, followed through flattening. Equality
+left-hand path names a file of the project, followed through flattening. Equality
 with the supplied file does not establish authenticity, age or compatibility.
 
 **Manuscript scope.** Manuscript checks follow literal source structures without

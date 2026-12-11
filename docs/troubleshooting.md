@@ -159,8 +159,8 @@ sudo tlmgr install <package>
 
 On Debian or Ubuntu, `apt-file search acmart-custom.cls` names the `texlive-*` package to
 install. A copy in your personal TeX tree (`TEXMFHOME`, such as `~/Library/texmf` or
-`~/texmf`) or in `TEXMFLOCAL` is invisible to Fledge's builds, as it would be to the
-receiving service: put the file into the project instead.
+`~/texmf`) or in `TEXMFLOCAL` is invisible to Fledge's builds, as it would be when the
+venue compiles your paper: put the file into the project instead.
 
 (a-missing-font)=
 ### A missing font
@@ -204,7 +204,7 @@ would have changed.
 
 minted, the svg package, TikZ externalization and similar packages run external programs,
 which Fledge's builds cannot. For minted, build once locally with `-shell-escape`, using
-the TeX Live release of the receiving service, and keep the `_minted` folder in the project;
+the TeX Live release that the venue compiles with, and keep the `_minted` folder in the project;
 Fledge then uses the cached highlighting. Convert SVG figures to PDF yourself
 (`rsvg-convert -f pdf -o figure.pdf figure.svg`) and EPS figures with
 `epstopdf figure.eps`, then include the PDF files. An EPS or PS figure without its

@@ -2,7 +2,7 @@
 
 `fledge prepare` turns your project into a submission ZIP that is proven to
 rebuild the same PDF. It works on a separate copy and never edits your files.
-It releases the ZIP only when every required step succeeds.
+It writes the ZIP only when every required step succeeds.
 
 ## The steps
 
@@ -15,7 +15,7 @@ your project ──copy──▶ snapshot ──build──▶ baseline PDF
                           │
                      submission.zip ──extract fresh──build──▶ archive PDF ──compare
                           │
-                   publish output only if every required step passed
+                   write output only if every required step passed
 ```
 
 1. **Snapshot.** Fledge imports the folder or ZIP into a private workspace. It
@@ -58,7 +58,7 @@ your project ──copy──▶ snapshot ──build──▶ baseline PDF
 | --- | --- |
 | `fledge inspect INPUT` | Source and bibliography checks on the snapshot; no build, so no TeX needed |
 | `fledge check INPUT` | Those checks plus the baseline build and PDF checks |
-| `fledge prepare INPUT --dry-run` | `check` plus a preview of requested changes; no bundle (add `--diff` to see each edit) |
+| `fledge prepare INPUT --dry-run` | `check` plus a preview of requested changes; no submission ZIP (add `--diff` to see each edit) |
 | `fledge prepare INPUT --output DIR` | Every step above |
 | `fledge bib check INPUT` | Bibliography checks only |
 | `fledge fmt INPUT --check` | Read-only `tex-fmt` formatting check |

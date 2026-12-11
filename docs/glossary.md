@@ -31,7 +31,7 @@ rule
   `bibliography.citation_coverage`.
 
 severity
-  How much a finding matters: `error` blocks a release, `warning` needs your
+  How much a finding matters: `error` blocks the run, `warning` needs your
   review but does not block, `info` is informational and `suggestion` is optional
   style advice.
 
@@ -41,8 +41,8 @@ status
   `passed`.
 
 warning
-  A finding of severity `warning`, which needs your review but does not block a
-  release, such as a TODO marker. A run whose only open findings are warnings
+  A finding of severity `warning`, which needs your review but does not block the
+  run, such as a TODO marker. A run whose only open findings are warnings
   ends *Passed with warnings* (outcome `passed_with_advisories` in JSON) with
   exit code 1. Report counts list a warning that reached no decision as
   inconclusive. The
@@ -62,13 +62,13 @@ suggestion
 
 blocked
   The outcome when the paper needs a fix: a required check failed, or its
-  evidence is incomplete because of the sources. A blocked `prepare` publishes
+  evidence is incomplete because of the sources. A blocked `prepare` writes
   no output; exit code 3.
 
 error (outcome)
   The outcome when Fledge could not check the paper: a missing or unusable tool,
   a sandbox that cannot start, a time or resource limit, an unreadable input,
-  no single main file or invalid settings. Nothing is published; exit code 4.
+  no single main file or invalid settings. `prepare` writes no output; exit code 4.
   Fix the setup or the command, not the paper.
 
 internal error

@@ -1,4 +1,4 @@
-"""Guard the locked quality gate and deploy, live runs, scheduled alert and pre-release tests.
+"""Guard the locked quality gate and deploy, live runs, alert, link check and release tests.
 
 CI was red for three weeks without anyone noticing, and the release workflow once built and
 published without running a test. Each test reads the workflow files or ``pyproject.toml`` and
@@ -50,7 +50,7 @@ def needs_of(job: str) -> set[str]:
 
 @unittest.skipUnless(WORKFLOWS.is_dir(), "the workflow files are not part of the source archive")
 class WorkflowSafeguardTests(unittest.TestCase):
-    """What the Tests, Release and Deploy documentation workflows must keep doing."""
+    """What the Tests, Release, Deploy documentation and Link check workflows must keep doing."""
 
     def test_the_release_builds_only_after_its_tests_pass_and_publishes_only_after_the_build(self):
         jobs = jobs_of("release.yml")
@@ -132,6 +132,26 @@ class WorkflowSafeguardTests(unittest.TestCase):
         # A lock-only update, such as a newer Furo, must redeploy the site too.
         triggers = (WORKFLOWS / "docs.yml").read_text(encoding="utf-8").split("\njobs:\n")[0]
         self.assertIn('      - "uv.lock"\n', triggers)
+
+    def test_the_link_check_runs_weekly_or_by_hand_from_the_lock_and_blocks_nothing(self):
+        # External sites change without a commit here: on a push or a pull request, a site that
+        # is down would block unrelated work, so the link check runs on a schedule or by hand.
+        workflow = (WORKFLOWS / "linkcheck.yml").read_text(encoding="utf-8")
+        triggers = re.search(r"(?m)^on:\n((?:(?:  .*)?\n)*)", workflow)
+        assert triggers is not None, "linkcheck.yml has no on: block"
+        self.assertEqual(
+            re.findall(r"(?m)^  ([a-z_]+):", triggers.group(1)), ["schedule", "workflow_dispatch"]
+        )
+        self.assertIn("\npermissions:\n  contents: read\n", workflow)
+        (job,) = jobs_of("linkcheck.yml").values()
+        self.assertRegex(job, r"(?m)^    timeout-minutes: \d+$")
+        self.assertIn("uv sync --locked --python 3.13 --extra docs", job)
+        self.assertIn("uv run --no-sync python -m sphinx -b linkcheck", job)
+        actions = re.findall(r"uses: (\S+)", job)
+        self.assertTrue(actions)
+        for action in actions:
+            with self.subTest(action=action):
+                self.assertRegex(action, r"@[0-9a-f]{40}$")
 
     def test_only_the_locked_quality_job_enforces_the_branch_coverage_gate(self):
         jobs = jobs_of("tests.yml")
