@@ -332,7 +332,7 @@ are exercised by {download}`ProjectTests <../tests/unit/workspace/test_project.p
 
 Those cleanup tests cover the preliminary debris pass. Preparation's mandatory
 dependency selection is a separate stage, described under
-[package contents](configuration.md#package-contents); `--no-cleanup` disables
+[how Fledge selects the files](packaging.md#how-fledge-selects-the-files); `--no-cleanup` disables
 only the preliminary pass.
 
 ### Formatting evidence

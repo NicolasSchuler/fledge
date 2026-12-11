@@ -141,6 +141,9 @@ either value is left unchanged.
 
 ## Generated files
 
+[Choose what goes into the ZIP](packaging.md#ship-generated-files) is the full
+explanation of generated files.
+
 A build writes some of its content with external tools and reads it back on a later
 pass: the bibliography (`<main>.bbl`, written by BibTeX or Biber), the index (`.ind`,
 by makeindex), the glossary lists (`.gls`, `.acr` and `.sls`, by makeglossaries) and
@@ -181,6 +184,9 @@ TeX Live 2023 and earlier print the file name in place of the figure without an 
 
 ## Independent manuscript and supplement packages
 
+[Choose what goes into the ZIP](packaging.md#ship-several-documents) is the full
+explanation of separate packages.
+
 ```toml
 [workflow]
 baseline_runs = 2
@@ -208,7 +214,7 @@ final package. Omitting `include` makes every imported file in that document's
 source directory a candidate. Dependency selection retains the needed inputs;
 list additional files in `[package] include` using
 paths relative to that document's source directory. Those paths follow any flat
-filename mapping. See [package contents](configuration.md#package-contents).
+filename mapping. See [ship a file the build never reads](packaging.md#ship-extra-files).
 Reference PDF paths resolve relative to the settings file. Use either `main` or
 `workflow.documents`, never both. All selected packages must verify before any
 are released:
