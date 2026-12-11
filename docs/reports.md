@@ -8,8 +8,9 @@ build, PDF preservation and the fresh ZIP rebuild.
 ## The terminal summary
 
 ```{note}
-New after Fledge 0.4.0: the colors described here, the `Next:` line after a passing
-`inspect`, `check` or `prepare`, and a Not checked line that follows the run's preset.
+New after Fledge 0.4.0: the wording of the samples, the colors described here,
+the `Next:` line after a passing `inspect`, `check` or `prepare`, and a Not
+checked line that follows the run's preset.
 [Install the development version](installation.md#install-development-version)
 to see the summary as described here before the next release.
 ```
@@ -25,12 +26,21 @@ time on stderr. Redirected output uses plain stage lines; `--quiet` suppresses
 progress. `NO_COLOR` disables color. JSON, compact and selected submission-text
 fields remain suitable for scripts.
 
-This run passed with one warning, a TODO marker: the bundle was written, but
-the warning needs a human decision.
+This `prepare` run passed with one warning, a TODO marker: the bundle was
+written, but the warning needs a human decision.
+
+```sh
+fledge prepare paper --output submission
+```
+
+% Begin generated sample: prepare-warning
 
 ```text
-Passed with warnings — selected preparation checks, visual/text preservation and fresh ZIP rebuild
-0 errors, 1 warning, 0 inconclusive, 4 not applicable, 25 passed results
+╭──────────────────────────────────────────────────────────────────────────────────────╮
+│ Passed with warnings — selected preparation checks, visual/text preservation and     │
+│ fresh ZIP rebuild                                                                    │
+│ 0 errors, 1 warning, 0 inconclusive, 4 not applicable, 25 passed results             │
+╰──────────────────────────────────────────────────────────────────────────────────────╯
 Document: main.tex
 Settings: defaults (no settings file)
 
@@ -39,19 +49,34 @@ TEX001  Unfinished text markers  [WARNING / failed]
   Possible unfinished editing or placeholder text: 'TODO'.
   Next: Finish or remove the marked draft text after reviewing its context.
 
-Artifacts
-  sources: /private/tmp/submission/sources
-  archive: /private/tmp/submission/submission.zip
-  pdf: /private/tmp/submission/manuscript.pdf
-  report: /private/tmp/submission/report.json
+Package contents — main.tex [verified]
+  4 included, 0 excluded; uncompressed: 905 B; compressed entries: 623 B
+  ZIP: 1.3 KiB; ZIP overhead: 758 B
+  Largest compressed entries:
+    217 B: main.tex
+    183 B: sections/results.tex
+    122 B: appendix/results.tex
+  Use --show-files for every file and inclusion reason.
 
-Not checked (needs your settings): anonymity, page limit, ZIP size limit, forbidden packages, strict font embedding, image resolution and other opt-in checks. Set the ones you need in fledge.toml (choose a preset with fledge init --list, then start from it with fledge init --preset NAME); see https://nicolasschuler.github.io/fledge/configuration.html
+Artifacts
+  sources: submission/sources
+  archive: submission/submission.zip
+  pdf: submission/manuscript.pdf
+  report: submission/report.json
+
+Not checked (needs your settings): anonymity, page limit, ZIP size limit, forbidden
+packages, strict font embedding, image resolution and other opt-in checks. Set the ones
+you need in fledge.toml (choose a preset with fledge init --list, then start from it
+with fledge init --preset NAME); see
+https://nicolasschuler.github.io/fledge/configuration.html
 
 Explain a check: fledge rule TEX001
 
 Passed with 1 warning to review. The submission was written.
-Next: upload /private/tmp/submission/submission.zip to your venue
+Next: upload submission/submission.zip to your venue
 ```
+
+% End generated sample
 
 The first line gives the outcome and scope, the second the counts, which count
 every result once: errors and warnings are checks that failed, *inconclusive*
@@ -62,8 +87,8 @@ settings file the run used, as a path you can open from the current directory,
 and the preset, or says that the defaults applied. Each finding then shows its
 code and title, `[SEVERITY / status]`, where it is, what was observed and the
 next step. Passed results and scope notes are counted but listed only with
-`--show-passed`. The example above omits the terminal's decorative borders and
-file summary.
+`--show-passed`. The Package contents block summarizes the ZIP, as
+[What is in the submission?](#what-is-in-the-submission) explains.
 
 The verdict is the last line, except after a passing `inspect`, `check` or
 `prepare` run (not a dry run), where a `Next:` line follows it. `inspect`
@@ -77,26 +102,76 @@ input and the options that decided the result: `--main`, `--config`,
 A blocked report starts with what to fix. One mistake often produces several
 findings: a missing figure stops the build, so the build fails, leaves no PDF,
 and TeX reports the missing file again. Each such result is listed under the
-finding that caused it, so the problems to fix stand out:
+finding that caused it, so the problems to fix stand out. `fledge check` on the
+demo paper of the [home page](index.md) builds it and stops at its missing figure:
+
+```sh
+fledge check paper
+```
+
+% Begin generated sample: check-blocked
 
 ```text
+╭─────────────────────────────────────────────────────────────────────────────────╮
+│ Blocked — selected source, bibliography, privacy, isolated build and PDF checks │
+│ 6 errors, 1 warning, 4 inconclusive, 6 not applicable, 4 passed results         │
+╰─────────────────────────────────────────────────────────────────────────────────╯
+Document: main.tex
+Settings: defaults (no settings file)
+
 TEX005  Missing source dependencies  [ERROR / failed]
-  Where: sections/figs.tex:2
-  \includegraphics names 'figures/plot', but the project has no such file. Fledge looked for ...
+  Where: sections/results.tex:4
+  \includegraphics names 'figures/speed', but the project has no such file. Fledge
+  looked for figures/speed.pdf, figures/speed.png, figures/speed.jpg, figures/speed.mps,
+  figures/speed.jpeg (+11 more).
   Next: Add the file to the project or correct the name in \includegraphics.
   Follow-on results, which usually clear once this is fixed:
     BLD009  TeX errors in build log  [ERROR / failed]
-      sections/figs.tex:2 [baseline]: ./sections/figs.tex:2: LaTeX Error: File `figures/plot' not found.
+      sections/results.tex:4 [baseline]: ./sections/results.tex:4: LaTeX Error: File
+      `figures/speed' not found.
     build.failed  Build failed  [ERROR / failed]
       main.tex [baseline]: Build tool exited with status 12.
-    ...
+    build.missing_pdf  No PDF produced  [ERROR / failed]
+      main.tex [baseline]: No complete new PDF was produced.
+    BLD009  TeX errors in build log  [ERROR / failed]
+      sections/results.tex:4 [baseline]: ./sections/results.tex:4:  ==> Fatal error
+      occurred, no output PDF file produced!
+    build.baseline  Baseline build did not succeed  [ERROR / inconclusive]
+      project [baseline]: Required baseline build did not succeed
+    BLD001  Undefined citations in build log  [WARNING / inconclusive]
+      project (reported input line 2; file unresolved) [baseline]: Citation resolution
+      was not checked for 'wright1906', 'missing2025': the build stopped on a TeX error
+      (BLD009) before the bibliography was resolved.
+    BLD002  Undefined references in build log  [WARNING / inconclusive]
+      project (reported input line 3; file unresolved) [baseline]: Reference resolution
+      was not checked for 'sec:results', 'fig:speed': the build stopped on a TeX error
+      (BLD009) before labels were resolved.
+    build.submission_dependencies  Build dependency evidence incomplete  [WARNING /
+    inconclusive]
+      main.tex [baseline]: Build dependency evidence is incomplete for submission
+      packaging.
 
 BIB101  Source citation coverage  [ERROR / failed]
-  Where: sections/results.tex:5 [bibliography coverage and fields]
-  Citation key 'knuth1948' has no entry in references/library.bib.
-...
-Blocked: 2 problems to fix. Start with TEX005 (Missing source dependencies) at sections/figs.tex:2.
+  Where: sections/results.tex:2 [bibliography coverage and fields]
+  Citation key 'missing2025' has no entry in refs.bib.
+  Next: Correct the citation key, or add an entry with this key to the bibliography
+  file.
+
+TEX001  Unfinished text markers  [WARNING / failed]
+  Where: sections/results.tex:7
+  Possible unfinished editing or placeholder text: 'TODO'.
+  Next: Finish or remove the marked draft text after reviewing its context.
+
+2 checks did not run because baseline build failed: baseline PDF inspection, baseline
+configured PDF checks
+
+Explain a check: fledge rule TEX005
+
+Blocked: 2 problems to fix. Start with TEX005 (Missing source dependencies) at
+sections/results.tex:4.
 ```
+
+% End generated sample
 
 A result follows from another when it names the same problem at the same file
 and line, when it is the aftermath of a failed build (the build failed, left no
@@ -108,8 +183,8 @@ results come before inconclusive ones. Results without a code, such as
 
 The verdict counts the problems to fix and names the one to start with: the most
 urgent, and among equally urgent ones the first that names a file. A citation
-key missing at `sections/results.tex:5` (`BIB101`) is therefore chosen over the
-build log's undefined-citation error (`BLD001`), which names only the project. The
+key missing in a source file (`BIB101`) is therefore chosen over the build log's
+undefined-citation error (`BLD001`), which names only the project. The
 `Explain a check` line names the same code.
 
 When a failed step prevents later checks, one line per failed step names the
@@ -125,10 +200,14 @@ output only; JSON reports list the same areas in `execution.not_checked`.
 A request that cannot run, such as a missing input, an invalid setting or an
 unusable output path, prints two lines on stderr and nothing on stdout:
 
+% Begin generated sample: missing-input
+
 ```text
 Error: Input does not exist: paper
 Hint: Pass the path of the paper's LaTeX source folder or ZIP file; check the spelling and the current directory.
 ```
+
+% End generated sample
 
 An interrupted run (Ctrl-C) prints one line on stderr, such as `Cancelled during
 baseline build; nothing was published.` The JSON report keeps every detail of

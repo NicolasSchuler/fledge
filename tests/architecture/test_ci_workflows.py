@@ -147,17 +147,28 @@ class WorkflowSafeguardTests(unittest.TestCase):
                 else:
                     self.assertEqual(gated, [])
 
-    def test_only_the_locked_quality_job_compares_the_readme_image_with_the_demo_paper(self):
+    def test_the_readme_image_and_the_tex_samples_are_each_compared_in_one_job(self):
         # Rich draws the SVG, and only the quality job pins Rich; under a floating Rich the
-        # image would differ without anything being wrong.
-        check = "run: uv run --no-sync python scripts/generate_doc_samples.py --check"
+        # image would differ without anything being wrong. The documentation samples that
+        # run TeX follow the TeX distribution, so only live-macos compares them, and
+        # --with-tex leaves the image out there.
+        checks = {
+            ("tests.yml", "quality"): (
+                "run: uv run --no-sync python scripts/generate_doc_samples.py --check\n"
+            ),
+            ("tests.yml", "live-macos"): (
+                "run: python scripts/generate_doc_samples.py --check --with-tex\n"
+            ),
+        }
         for workflow in sorted(path.name for path in WORKFLOWS.glob("*.yml")):
             for name, job in jobs_of(workflow).items():
                 with self.subTest(workflow=workflow, job=name):
-                    if (workflow, name) == ("tests.yml", "quality"):
-                        self.assertIn(check, job)
-                    else:
+                    check = checks.get((workflow, name))
+                    if check is None:
                         self.assertNotIn("generate_doc_samples.py", job)
+                    else:
+                        self.assertEqual(job.count("generate_doc_samples.py"), 1)
+                        self.assertIn(check, job)
 
     def test_all_supported_python_versions_run_on_floating_dependencies(self):
         unit = jobs_of("tests.yml")["unit"]

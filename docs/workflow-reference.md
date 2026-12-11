@@ -311,10 +311,29 @@ and labels the statuses `skipped` and `not_applicable` as `not checked` and
 Compact output writes one plain line per finding with no table, ANSI styling or
 hard wrapping; embedded newlines are escaped. Progress goes to stderr, and
 `--quiet` suppresses it. `--json` is an alias for `--output-format json` and
-writes only JSON to stdout.
+writes only JSON to stdout. On the demo paper of the [home page](index.md):
+
+```sh
+fledge inspect paper --output-format compact
+```
+
+% Begin generated sample: inspect-compact
 
 ```text
-TEX001 warning/failed main.tex:3 | Unfinished text markers: Possible unfinished editing or placeholder text: 'TODO'. | next: Finish or remove the marked draft text after reviewing its context.
+blocked | 2 errors, 1 warning, 0 inconclusive, 3 not applicable, 2 passed results | scope: source and bibliography checks; compilation and PDF checks not run
+document: main.tex
+settings: defaults (no settings file)
+TEX005 error/failed sections/results.tex:4 | Missing source dependencies: \includegraphics names 'figures/speed', but the project has no such file. Fledge looked for figures/speed.pdf, figures/speed.png, figures/speed.jpg, figures/speed.mps, figures/speed.jpeg (+11 more). | next: Add the file to the project or correct the name in \includegraphics.
+BIB101 error/failed sections/results.tex:2 [bibliography coverage and fields] | Source citation coverage: Citation key 'missing2025' has no entry in refs.bib. | next: Correct the citation key, or add an entry with this key to the bibliography file.
+TEX001 warning/failed sections/results.tex:7 | Unfinished text markers: Possible unfinished editing or placeholder text: 'TODO'. | next: Finish or remove the marked draft text after reviewing its context.
+verdict: Blocked: 2 problems to fix. Start with TEX005 (Missing source dependencies) at sections/results.tex:4.
+```
+
+% End generated sample
+
+```{note}
+New after Fledge 0.4.0: the wording of this output. [Install the development version](installation.md#install-development-version)
+to see the same output before the next release.
 ```
 
 `--html-report FILE` writes an escaped offline report with recorded-region

@@ -349,14 +349,46 @@ Fira Code font. GitHub shows the SVG as an image, which cannot load web fonts, s
 without Fira Code installed see a fallback monospace font: the columns stay aligned, but the
 border of the summary panel can show small gaps.
 
+## Generated samples
+
+The documentation quotes Fledge's output only from generated blocks, golden files and
+pages that a test runs, such as the [tutorial](examples.md). The same script fills each
+block that starts with a `% Begin generated sample: NAME` line and ends with a
+`% End generated sample` line in `docs/*.md`. Its `SAMPLES` list gives each sample's page,
+command, paper and expected exit code. A sample runs this checkout in a new folder under
+`/tmp`, without color at 88 columns, and quotes the output with that folder left out of
+every path, so a `prepare` run shows `submission/submission.zip`. The doctor's sample
+writes `…` for each tool version.
+
+Samples that need no TeX, such as `fledge rule TEX005` and the compact inspection of the
+demo paper, are regenerated with the README image. Every unit job compares them with
+their pages, and so does the quality job's `--check`. The samples that run TeX, the
+`check`, `prepare` and `doctor` runs, follow the TeX distribution. Regenerate them with
+`--with-tex` on a Mac with MacTeX and Homebrew's Poppler:
+
+```sh
+uv run --no-sync python scripts/generate_doc_samples.py
+uv run --no-sync python scripts/generate_doc_samples.py --with-tex
+```
+
+Only the weekly and manual `live-macos` job compares them, with `--check --with-tex`,
+because its BasicTeX is the same TeX Live release; when the check fails, the job log shows
+the difference. They use the default settings, under which no check needs an optional tool
+such as qpdf or MuPDF, so their counts do not depend on which of those are installed;
+`test_no_check_that_is_on_by_default_needs_an_optional_tool` keeps it so.
+
+To quote a new sample, add it to `SAMPLES`, put an empty block where the page shows it and
+run the script.
+
 ## Continuous integration
 
 The [Tests workflow](https://github.com/NicolasSchuler/fledge/actions/workflows/tests.yml)
 runs on pushes to `main`, pull requests, manual dispatch and weekly. Every run:
 
 - runs the [locked quality gate](#run-checks) on a fresh Ubuntu runner with Python 3.13:
-  Ruff, pyrefly, the strict Sphinx build, the [README image](#readme-image) check and unit
-  tests with branch coverage. It writes the coverage report to the job summary. On a pull
+  Ruff, pyrefly, the strict Sphinx build, the check of the [README image](#readme-image)
+  and of the [generated samples](#generated-samples) that need no TeX, and unit tests
+  with branch coverage. It writes the coverage report to the job summary. On a pull
   request it also keeps the built pages for seven days as the `documentation-html`
   artifact, which reviewers download from the run's summary page to read the change as it
   renders;
@@ -394,7 +426,8 @@ JSON report to `FLEDGE_TEST_ARTIFACT_DIR`; the job uploads that directory as an
 artifact.
 
 - `live-macos` installs BasicTeX, Poppler, `tex-fmt` and Biber and also runs the
-  macOS sandbox tests.
+  macOS sandbox tests. It is the only job that compares the
+  [generated samples](#generated-samples) that run TeX.
 - `live-linux` runs the integration tests under Bubblewrap in two legs, which differ
   only in where TeX Live comes from, so that an effect of the TeX Live version does not
   pass for an effect of the platform. `ubuntu-packages` installs TeX Live 2023, Biber,
