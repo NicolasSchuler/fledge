@@ -88,4 +88,4 @@ ready, because its text may differ from what the paper shows. The supported decl
 declarations and legacy subfiles behavior are outside this bounded converter.
 Review the preview before pasting, especially the notation and keyword separators.
 
-Next: [lint with chktex](chktex.md).
+Next: [see findings in your editor](editor-integration.md).

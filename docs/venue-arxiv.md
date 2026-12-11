@@ -104,12 +104,10 @@ venue_runs_bibliography_tools = false
 check_bbl_coverage = true
 ```
 
-`prepare` then ships the `.bbl` of its verified build, a missing one is a warning
-(`TEX009`), and `BIB109` checks that it holds every cited key. With biblatex, set
-`biblatex_bbl_format_version` (`BIB110`) to the format on the second line of a
-`.bbl` built with arXiv's TeX Live release. A project with only the `.bbl` named
-after the main file, and no `.bib` files, is fine as it is; see
-[package contents](configuration.md#package-contents).
+With biblatex, also set `biblatex_bbl_format_version` (`BIB110`) to the format on
+the second line of a `.bbl` built with arXiv's TeX Live release.
+[Should you ship the `.bbl`?](packaging.md#ship-the-bbl) explains what `prepare`
+then ships and checks.
 
 ## What the preset checks
 
@@ -118,7 +116,7 @@ after the main file, and no `.bib` files, is fine as it is; see
 | Engine | `TEX013` warns when the document builds with an engine arXiv does not offer; the preset lists pdfLaTeX and XeLaTeX, not LuaLaTeX | Build with `--engine pdflatex` or `xelatex`, or a `% !TEX program` comment, if the document allows it |
 | Figures | `TEX011` blocks EPS and PS figures without a converted PDF, because arXiv converts no figures | Convert each figure to PDF (`epstopdf figure.eps`) and include the PDF |
 | Output drivers | `MAN018` reports driver options such as `[pdftex]` or `[dvips]` and the `psfig` package, which break when arXiv picks the TeX processor | Remove the option and let the package detect the driver; use `graphicx` instead of `psfig` |
-| Generated lists | arXiv runs neither makeindex nor makeglossaries, so `prepare` ships the index, glossary and nomenclature files its build generated; `TEX012` warns when one is missing | Run `prepare`, or keep the generated file next to the main file; see [generated files](preparation-options.md#generated-files) |
+| Generated lists | arXiv runs neither makeindex nor makeglossaries, so `prepare` ships the index, glossary and nomenclature files its build generated; `TEX012` warns when one is missing | Run `prepare`, or keep the generated file next to the main file; see [generated files](packaging.md#ship-generated-files) |
 | Bibliography | arXiv runs BibTeX or Biber when no `.bbl` is uploaded, so `prepare` ships your `.bib` files and no `.bbl` | Nothing, unless you want to upload a `.bbl`; see above |
 | Published source | Private notes and TODO markers in comments (`PRV005`), credential-shaped text (`PRV004`), shell-escape constructs (`PRV006`) and files the paper does not use (`PKG106`) | Remove the text or file from your project; `prepare` also removes [comments with private markers](#comment-policy) from the copy |
 | Draft leftovers | `TEX102` reports the `draft` class option, which replaces figures with boxes, and `TEX103` the `showframe` package, which draws page frames | Remove the option or the package declaration |

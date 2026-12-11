@@ -575,6 +575,14 @@ The version is defined once, as `__version__` in `src/latexprep/__init__.py`.
   BibTeX or Biber, and that a document's `include` patterns narrow its files rather than
   add any.
 
+- **The venue guides fit on a screen.** The arXiv, double-blind and camera-ready guides
+  each say what the preset is for, then run `fledge init`, list the three or four values
+  to fill in, and run `check` and `prepare`; reference tables follow. The double-blind
+  guide starts with `identity_terms`. A new page, Check your writing, covers the
+  `academic-prose` preset, Vale with the bundled FledgeAcademic style, Harper,
+  Proselint, Hunspell, LanguageTool with `--online` and chktex, and takes in the
+  prose-tool notes from the install page.
+
 ### Development
 
 - **`scripts/release_checks.py version --tag` guards the README.** It refuses a README
