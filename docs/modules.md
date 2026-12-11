@@ -1,3 +1,7 @@
+---
+nosearch: true
+---
+
 # Module map
 
 Fledge organizes `latexprep` into a two-dimensional subpackage architecture with strict
@@ -30,8 +34,8 @@ modules and symbols are confined to their own subpackage; only `cli` imports `cl
 `rich`; and `cli` calls `workflow` solely through `latexprep.workflow` public exports.
 These rules are enforced by `tests/architecture/test_module_boundaries.py` against `tests/module_layers.py`.
 
-Module docstrings state each responsibility in more detail. The [development notes](development.md)
-describe how the subpackages work together.
+Module docstrings state each responsibility in more detail, and
+the [contributor guide](development.md) describes how the subpackages work together.
 
 ## Package root
 

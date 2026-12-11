@@ -27,7 +27,7 @@ is an inconclusive warning, because that code may never run.
 `BLD001` and `BLD002` come from TeX's log; `BIB101` and `TEX004` come from
 Fledge's own source scan and point at the line. Correct the misspelled key, add
 the missing `\label` or bibliography entry, or declare the right `.bib` file,
-then rerun. The [quick start](quickstart.md#4-read-the-result) shows an example.
+then rerun. [Your first submission](quickstart.md#4-read-the-result) shows an example.
 
 ### `TEX324`: ambiguous main file
 

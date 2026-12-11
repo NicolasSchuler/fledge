@@ -27,7 +27,7 @@ passing run names what did not run. See [limitations](limitations.md).
 | 70 | A defect in Fledge; please report it |
 | 130 | Interrupted |
 
-[Reports and exit codes](reports.md#exit-codes) explains each one.
+The report guide [explains each one](reports.md#exit-codes).
 
 ## My run passed but exited with code 1. Is the submission usable?
 

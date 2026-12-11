@@ -1,4 +1,4 @@
-# Configuration
+# Configure Fledge
 
 Settings live in `fledge.toml` in the project directory. Configure only the
 constraints that apply to your submission; nothing is assumed by default. For
@@ -476,7 +476,7 @@ to that document. They do not force unused matches into the archive; include the
 dependencies and any listed extras in that candidate set. Omitting the patterns
 makes all files in the source directory candidates, not automatic deliverables.
 A missing or incomplete build trace blocks preparation. The
-[workflow reference](workflow-reference.md#how-package-contents-are-selected)
+[technical reference](workflow-reference.md#how-package-contents-are-selected)
 describes the selection and verification sequence.
 
 ## Select online evidence deliberately
@@ -589,3 +589,5 @@ strict boundary to native tool configuration files:
   on top, and writes a clean copy into the per-command workspace. For `tex-fmt`, set
   `[formatting_options]` knobs (`wrap`, `wrap_min`, `use_tabs`, `format_tables`,
   `lists`, `verbatims`, `no_indent_envs`, `wrap_chars`, `use_project_config`).
+
+Next: [change the submitted copy](preparation-options.md).

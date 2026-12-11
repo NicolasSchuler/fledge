@@ -1,5 +1,6 @@
 ---
 orphan: true
+nosearch: true
 ---
 
 # Deeper parallel execution plan
@@ -10,8 +11,11 @@ was under way. The scheduling, bounded page and file workers and declared
 independent documents it describes are implemented, and the tables of starting
 seams describe the code *before* that work. It is kept for its rationale and
 acceptance criteria and is not updated with the code. For shipped behavior, read
-the [workflow reference](workflow-reference.md) and the
-[bounded benchmark](parallelization-benchmark.md).
+the [technical reference](workflow-reference.md) and the
+[bounded benchmark](parallelization-benchmark.md). The default limits of 2 operations,
+1 build and 1 page render quoted below (2/1/1) are those of October 2026; the
+[settings reference](settings-reference.md#general-build-and-runtime) gives the current
+defaults of `jobs`, `build_jobs` and `render_jobs`.
 ```
 
 Extend the existing local scheduler first to overlap independent PDF work, then
@@ -32,14 +36,14 @@ document release check is `PKG301`; scheduling itself adds no check codes.
 This document retains the design rationale and acceptance criteria. It refines the
 {download}`architecture <../architecture.md>` and
 {download}`requirements <../requirements.md>`; the
-[workflow reference](workflow-reference.md) remains the description of shipped behavior. No distributed
+[technical reference](workflow-reference.md) remains the description of shipped behavior. No distributed
 queue, web server, network lookup, new PDF parser, or additional tool installation
 is needed for the steps below.
 
 ## Starting seams and constraints
 
 The following table records the implementation **before** these changes. Current
-behavior is described above and in the workflow reference; these are the issues the plan addressed.
+behavior is described above and in the technical reference; these are the issues the plan addressed.
 
 | Code seam | Observed behavior | Consequence for parallel execution |
 | --- | --- | --- |

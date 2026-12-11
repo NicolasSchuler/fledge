@@ -87,3 +87,5 @@ ready, because its text may differ from what the paper shows. The supported decl
 `keywords`, `keyword` and `IEEEkeywords` environments. Unsupported class-specific
 declarations and legacy subfiles behavior are outside this bounded converter.
 Review the preview before pasting, especially the notation and keyword separators.
+
+Next: [lint with chktex](chktex.md).

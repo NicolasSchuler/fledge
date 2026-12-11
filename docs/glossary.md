@@ -72,9 +72,11 @@ internal error
 inconclusive
   A check that ran but could not reach a decision (status `inconclusive`), for
   example because a tool is missing or the source uses an unsupported macro. It
-  is never counted as a pass, and in a required check it blocks. The JSON
-  report's `incomplete` field is broader: it marks any result, including a
-  confirmed failure, whose evidence was partial, so it cannot be waived.
+  is never counted as a pass. In a required check it stops the run: the outcome
+  is `blocked` (exit code 3) when the sources caused it and `error` (exit code 4)
+  when the setup did, such as a missing tool. The JSON report's `incomplete`
+  field is broader: it marks any result, including a confirmed failure, whose
+  evidence was partial, so it cannot be waived.
 
 scope note
   An `info` finding that is `skipped` or `not_applicable`. It states what was
@@ -91,9 +93,11 @@ suppression
   warning at a specific location. It cannot waive an error.
 
 preset
-  A shipped starting configuration (`arxiv`, `anonymous-review` or
-  `camera-ready`) that switches on generic checks. Apply it with `--preset NAME`
-  or copy it with `fledge init --preset NAME`. It is not a venue policy.
+  One of four shipped starting configurations. `arxiv`, `anonymous-review` and
+  `camera-ready` switch on generic checks for a kind of submission;
+  `academic-prose` switches on the prose checks and combines with any of them.
+  Apply one with `--preset NAME` or copy it with `fledge init --preset NAME`. A
+  preset is not a venue policy.
 
 baseline build
   The isolated build of your unchanged project. It provides the reference PDF

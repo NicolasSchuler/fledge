@@ -92,3 +92,5 @@ than 1000 characters or a byte-order mark.
 - chktex's heuristics produce false positives. Keep the construct with a `% chktex`
   comment, or switch the warning off in `[manuscript_checks]` (`chktex_disable_warnings`)
   or `.chktexrc`.
+
+Next: [see findings in your editor](editor-integration.md).

@@ -1,4 +1,4 @@
-# Limitations
+# What a pass does not cover
 
 Fledge checks what can be checked mechanically and says when it cannot decide.
 This page collects what it does not cover, so the step-by-step guides can stay
@@ -28,17 +28,15 @@ direct. No Fledge result guarantees that a venue will accept a submission.
   ImageMagick, Inkscape, `verapdf`, and prose tools `typos`, `harper-cli`, `vale`,
   `hunspell`, `proselint`, `diction`, `style`, `languagetool`) are covered by
   recorded-output unit tests and, for the installed core PDF/TeX tools, live
-  sandbox integration tests on macOS and Linux
-  (`tests/live/test_integration_pdf_tools.py`). Optional tools must live under
+  sandbox integration tests on macOS and Linux. Optional tools must live under
   trusted system/Homebrew prefixes (not `$HOME` virtualenvs), JVM-backed tools
   (`verapdf`, `languagetool`) require an OpenJDK installation, and any missing
   optional tool behaves according to `missing_optional_tools` (`fail`, `warn`, or
   `skip`).
-- **The chktex lint (`CHK001`)** is exercised live under both macOS `sandbox-exec`
-  and Linux Bubblewrap in the weekly `live-macos` and `live-linux` CI jobs (on
-  Ubuntu 24.04 with both Ubuntu packages and current TeX Live). Other Linux
-  distributions and custom `chktexrc` locations are not tested. See
-  [lint with chktex](chktex.md).
+- **The chktex lint (`CHK001`)** is tested every week under both macOS
+  `sandbox-exec` and Linux Bubblewrap (on Ubuntu 24.04 with both the Ubuntu
+  packages and current TeX Live). Other Linux distributions and custom
+  `chktexrc` locations are not tested. See [lint with chktex](chktex.md).
 - **Builds never generate bitmap fonts.** The build environment disables
   `mktexpk`, so a font that exists only as METAFONT source, for example
   T1-encoded Computer Modern without the `cm-super` package, ends the build
@@ -175,6 +173,4 @@ to use it before the next release.
 
 Annotated PDF output, Windows isolation and a web interface. Opt-in copy-only
 figure optimization, SVG export and TikZ externalization (`PKG203`) are
-available under `[source_transforms]`. The
-[check backlog](check-backlog.md) separates partial implementations, missing
-validation and intentional exclusions in detail.
+available under `[source_transforms]`.

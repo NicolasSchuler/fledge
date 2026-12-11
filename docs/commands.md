@@ -1,7 +1,3 @@
----
-orphan: true
----
-
 # Commands
 
 This page shows what `--help` prints for every Fledge command in the version these

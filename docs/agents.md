@@ -40,5 +40,4 @@ apply venue-oriented checks, the skill uses `--preset NAME` and narrows runs wit
 `--select` and `--ignore`. The
 skill tells the agent not to edit scientific content to silence heuristics, not to
 enable online checks without asking, and to report a submission as ready only after
-`prepare` released `submission.zip`. A test keeps every command and option named in
-the skill in sync with the CLI.
+`prepare` released `submission.zip`.
