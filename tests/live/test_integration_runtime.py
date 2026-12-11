@@ -445,7 +445,7 @@ class RuntimeIntegrationTests(LiveProjectTestCase):
 
         Verifies the ``fmt`` and ``--diff`` help (read-only check; the patch appears in the
         terminal report), docs/checks.md FMT001 (a warning, exit 1) and
-        docs/workflow-reference.md (compact output summarizes the change instead of printing
+        docs/report-format.md (compact output summarizes the change instead of printing
         the patch).
         """
         self.require_tools("tex-fmt")

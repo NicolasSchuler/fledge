@@ -47,7 +47,7 @@ POPPLER_TOOLS = ("pdfinfo", "pdftotext", "pdftoppm", "pdffonts", "pdfdetach", "p
 # XeLaTeX writes XDV, which xdvipdfmx turns into the PDF (docs/doctor.md).
 ENGINE_TOOLS = {"xelatex": ("xelatex", "xdvipdfmx")}
 UNICODE_TEXT = "Ünïcödé, naïve café – “quotes”"
-# What docs/preparation-options.md lists in each published package directory.
+# What docs/packaging.md lists in each published package directory.
 PACKAGE_ENTRIES = ["manuscript.pdf", "report.json", "sources", "submission.zip"]
 # A settings file with two independent documents; the reference path is relative to it.
 DOCUMENT_SETTINGS = """\
@@ -233,7 +233,7 @@ class LiveEngineWorkflowTests(AsyncLiveProjectTestCase):
     async def test_lualatex_prepares_a_unicode_article(self) -> None:
         """Check that a LuaLaTeX article with UTF-8 text goes through every step of prepare.
 
-        docs/preparation-options.md documents ``engine = "lualatex"``. luaotfload writes its
+        docs/configuration.md documents ``engine = "lualatex"``. luaotfload writes its
         font cache under the build's tool state (``TEXMFVAR``) and reads it back, and the TeX
         recorder lists that read. Dependency selection counts the cache as toolchain
         evidence, so the evidence stays complete and the package is published. Before that,
@@ -277,7 +277,7 @@ class LiveEngineWorkflowTests(AsyncLiveProjectTestCase):
 
         Independent packages, a pdfLaTeX paper and a XeLaTeX supplement, release together.
 
-        docs/preparation-options.md, independent packages: each document builds with its
+        docs/packaging.md, separate packages: each document builds with its
         own engine and is compared with its reference PDF, which resolves relative to the
         settings file; all packages verify before any is released, in the documented
         layout, and a failed supplement blocks the entire release. The documented example

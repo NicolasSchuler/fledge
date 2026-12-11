@@ -279,8 +279,8 @@ class LiveFailingPolicyTests(LiveProjectTestCase):
     def test_quickstart_blocked_run_names_the_cause_and_publishes_no_bundle(self) -> None:
         """Check that the quick start's misspelt citation blocks prepare and publishes no bundle.
 
-        docs/quickstart.md "3. Read the result", docs/reports.md and docs/workflow-reference.md
-        "Report formats": the misspelt key blocks prepare with exit code 3. The compact report
+        docs/quickstart.md "3. Read the result", docs/reports.md and docs/report-format.md
+        "Compact output": the misspelt key blocks prepare with exit code 3. The compact report
         lists BIB101 as an error beside the BLD001 and BLD002 errors and the BIB102 warning it
         causes, and a ``not run:`` line names the failed baseline build. No output directory is
         written, while --report saves the blocked JSON report, whose BIB101 finding locates the
@@ -307,7 +307,7 @@ class LiveFailingPolicyTests(LiveProjectTestCase):
     def test_failed_baseline_build_carries_the_log_tail_when_latexmk_exits_zero(self) -> None:
         """Check that a failed baseline build carries the TeX log tail even when latexmk exits 0.
 
-        docs/reports.md "The JSON report": a failed build's finding carries the last lines
+        docs/report-format.md "Fields of a finding": a failed build's finding carries the last lines
         of the TeX log in details.log_tail. In the quick start's blocked run latexmk exits 0
         and the baseline build fails because the BLD001 and BLD002 log findings are errors.
         No build.failed finding exists to carry the tail, so the build.baseline finding does,
