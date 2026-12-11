@@ -99,8 +99,8 @@ characters, lines longer than 1000 characters or a byte-order mark.
   `UserWarnRegex` pattern that backtracks can make chktex slow; the time limit bounds it.
 - Fledge supports the chktex of TeX Live and MacTeX and the Debian and Ubuntu package.
   Another build that keeps its configuration elsewhere cannot read it in the sandbox and is
-  reported as not completing. Live tests exercise chktex under both macOS `sandbox-exec`
-  and Linux Bubblewrap (in the weekly `live-macos` and `live-linux` CI jobs).
+  reported as not completing. Fledge's weekly tests run chktex in the macOS and the Linux
+  build sandbox.
 - chktex's heuristics produce false positives. Keep the construct with a `% chktex`
   comment, or switch the warning off in `[manuscript_checks]` (`chktex_disable_warnings`)
   or `.chktexrc`.
