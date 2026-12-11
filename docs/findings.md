@@ -32,10 +32,39 @@ Fix it, run the command again, and repeat.
 fledge rule TEX005
 ```
 
-This prints what the check looks for and how to fix what it finds. Two of its
-lines matter when you disagree: `Runs:` says whether `--ignore` can turn the
-check off, and `Reviewable:` says whether a written decision can accept it. The
-[check catalogue](checks.md) has the same text for every code.
+This prints what the check looks for and how to fix what it finds:
+
+% Begin generated sample: rule-tex005
+
+```text
+TEX005: Missing source dependencies
+Detect absent files named by supported literal source commands. A bare \input,
+\bibliography or \includegraphics name that the project lacks, such as glyphtounicode,
+IEEEabrv or example-image, is first looked up in the TeX installation; a file found
+there is not shipped, and when the installation cannot be asked (no kpsewhich on the
+search path) the name is an inconclusive warning. A missing .bib is not needed when the
+.bbl named after the main file is shipped beside it, as in an arXiv upload. A missing
+file named in a macro definition, option code or conditional of a project class or
+package file is an inconclusive warning, because that code may never run.
+Runs: always, whenever its stage runs; ignoring its code does not switch it off.
+Applies to: inspect, check, prepare, bib check
+Reviewable: no
+Next: Add the missing file to the project, or correct its name in the source.
+Docs: https://nicolasschuler.github.io/fledge/checks.html#tex005
+Diagnostic name: source.missing_dependency
+```
+
+% End generated sample
+
+```{note}
+New after Fledge 0.4.0: the longer description and the `Applies to:`,
+`Reviewable:` and `Docs:` lines. [Install the development version](installation.md#install-development-version)
+to see them before the next release.
+```
+
+Two of its lines matter when you disagree: `Runs:` says whether `--ignore` can
+turn the check off, and `Reviewable:` says whether a written decision can accept
+it. The [check catalogue](checks.md) has the same text for every code.
 
 ## Exit codes 3 and 4
 

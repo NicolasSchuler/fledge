@@ -1,10 +1,12 @@
-"""Golden outputs: the help of every command, a controlled check run and the README image.
+"""Golden outputs: the help of every command, a controlled check run, the README image and docs.
 
 The report is compared in every output format: JSON, terminal, compact, CI annotations and
 HTML. The inspection of the demo paper that the README image shows is compared as plain
 text. The expected texts live in ``tests/golden``. After an intended change of an output,
 regenerate them with ``FLEDGE_UPDATE_GOLDEN=1 python -m pytest tests/cli/test_golden_outputs.py``
-and review the diff; see "Golden outputs" in ``docs/development.md``.
+and review the diff; see "Golden outputs" in ``docs/development.md``. The terminal samples
+that the documentation quotes without needing TeX are compared with their pages; regenerate
+those with ``python scripts/generate_doc_samples.py``.
 """
 
 from __future__ import annotations
@@ -16,9 +18,11 @@ import json
 import os
 import re
 import subprocess
+import sys
 import unittest
 from dataclasses import replace
 from io import StringIO
+from pathlib import Path
 from typing import cast
 from unittest.mock import patch
 
@@ -33,9 +37,11 @@ from latexprep.cli.report_formats import OutputFormat, render_redacted_document
 from latexprep.cli.terminal_report import print_report
 from latexprep.core.findings import Finding
 from latexprep.core.report import RedactedReport, StageRecord, redact_report
+from latexprep.core.rules.rules import RULES
 from latexprep.core.settings import Settings
 from latexprep.workflow.job_context import JobCommand, JobRequest
 from latexprep.workflow.job_runner import run_job
+from latexprep.workflow.rule_catalogue import DEFAULT, rule_activation
 from tests import REPO_ROOT
 from tests.support import (
     GOLDEN_DIRECTORY,
@@ -118,13 +124,17 @@ class HelpGoldenTests(unittest.TestCase):
 def doc_samples():
     """Load ``scripts/generate_doc_samples.py`` as a module; the script is not part of the package.
 
+    The module is in ``sys.modules`` while it runs, because ``dataclasses`` looks it up there
+    to read the annotations of the script's ``Sample``.
+
     Returns:
         The executed ``generate_doc_samples`` module.
     """
     spec = importlib.util.spec_from_file_location("generate_doc_samples", DOC_SAMPLES)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    with patch.dict(sys.modules, {spec.name: module}):
+        spec.loader.exec_module(module)
     return module
 
 
@@ -172,7 +182,8 @@ class ReadmeImageGoldenTests(unittest.TestCase):
 class ReadmeImageScriptTests(ProjectTestCase):
     """``scripts/generate_doc_samples.py`` writes the image, and ``--check`` only compares.
 
-    The inspection is replaced by a fixed colored output, so these tests start no process.
+    The inspection is replaced by a fixed colored output and the list of samples is empty, so
+    these tests start no process.
     """
 
     OUTPUT = "\x1b[1;31mBlocked\x1b[0m: 2 problems to fix.\n"
@@ -193,6 +204,7 @@ class ReadmeImageScriptTests(ProjectTestCase):
         with (
             patch.object(samples, "IMAGE", self.root / "hero.svg"),
             patch.object(samples, "inspect_demo_paper", return_value=completed),
+            patch.object(samples, "SAMPLES", ()),
             contextlib.redirect_stderr(errors),
         ):
             return samples.main(arguments), errors.getvalue()
@@ -216,6 +228,171 @@ class ReadmeImageScriptTests(ProjectTestCase):
         self.assertIn("exited with 0, not 3", errors)
         self.assertIn("a message", errors)
         self.assertFalse((self.root / "hero.svg").exists())
+
+
+class DocumentationSampleTests(unittest.TestCase):
+    """The terminal samples that the documentation quotes, against the runs that produce them.
+
+    ``scripts/generate_doc_samples.py`` fills each block between ``% Begin generated sample:
+    NAME`` and ``% End generated sample``. The samples that need no TeX are compared here, in
+    every unit job; those that run TeX only in the live-macos job (``--check --with-tex``).
+    """
+
+    maxDiff = None
+
+    def test_every_sample_that_needs_no_tex_matches_the_block_of_its_page(self) -> None:
+        samples = doc_samples()
+        without_tex = [sample for sample in samples.SAMPLES if not sample.tex]
+        self.assertGreaterEqual(len(without_tex), 3)
+        for sample in without_tex:
+            with self.subTest(sample=sample.name):
+                page = (samples.DOCS / sample.page).read_text(encoding="utf-8")
+                generated = samples.render_sample(page, sample.name, samples.run_sample(sample))
+                self.assertEqual(
+                    samples.quoted_sample(page, sample.name),
+                    samples.quoted_sample(generated, sample.name),
+                    f"docs/{sample.page} quotes an out-of-date sample {sample.name}; "
+                    "run scripts/generate_doc_samples.py",
+                )
+
+    def test_every_generated_block_has_one_sample_and_every_sample_one_block(self) -> None:
+        samples = doc_samples()
+        listed = [(sample.page, sample.name) for sample in samples.SAMPLES]
+        marked = [
+            (path.name, name)
+            for path in sorted(samples.DOCS.glob("*.md"))
+            for name in samples.SAMPLE_MARKER.findall(path.read_text(encoding="utf-8"))
+        ]
+        self.assertEqual(sorted(marked), sorted(listed))
+        self.assertEqual(len({name for _, name in listed}), len(listed), "names repeat")
+        self.assertTrue(any(sample.tex for sample in samples.SAMPLES))
+
+    def test_no_check_that_is_on_by_default_needs_an_optional_tool(self) -> None:
+        # The samples that run TeX use the default settings, so their counts and their lists
+        # of checks that did not run are the same with or without qpdf, MuPDF and the other
+        # optional tools. A check on by default that needed one would break that, and the
+        # samples would then depend on what the live-macos job installs.
+        defaults = Settings()
+        needing = [
+            rule.code
+            for rule in RULES
+            if rule.optional_tools and rule_activation(rule, defaults).kind == DEFAULT
+        ]
+        self.assertEqual(needing, [])
+
+    def test_the_folder_of_a_run_leaves_its_paths_and_blanks_are_trimmed(self) -> None:
+        samples = doc_samples()
+        folder = Path("/tmp/fledge-abc123")
+        output = (
+            f"\nArtifacts  \n  archive: {folder.resolve()}/submission/submission.zip\n"
+            f"Next: upload {folder}/submission/submission.zip to your venue\n\n"
+        )
+        self.assertEqual(
+            samples.quoted_output(output, folder),
+            "Artifacts\n  archive: submission/submission.zip\n"
+            "Next: upload submission/submission.zip to your venue\n",
+        )
+        with self.assertRaisesRegex(samples.SampleError, "breaks the path"):
+            samples.quoted_output(f"  archive: {folder}\n/submission.zip\n", folder)
+
+    def test_the_doctor_sample_leaves_out_tool_versions_but_keeps_the_optional_marks(self) -> None:
+        samples = doc_samples()
+        output = (
+            "Passed: no problems found within this command's scope.\n\n"
+            "Tools\n  Tool         Version\n"
+            "  biber        biber version: 2.22 (optional)\n"
+            "  latexmk      Latexmk, John Collins, 9 March 2026. Version 4.88\n\n"
+            "Next: fledge inspect PATH, where PATH is your paper's folder or ZIP\n"
+        )
+        self.assertEqual(
+            samples.without_tool_versions(output),
+            "Passed: no problems found within this command's scope.\n\n"
+            "Tools\n  Tool         Version\n"
+            "  biber        … (optional)\n"
+            "  latexmk      …\n\n"
+            "Next: fledge inspect PATH, where PATH is your paper's folder or ZIP\n",
+        )
+
+
+class DocumentationSampleScriptTests(ProjectTestCase):
+    """The script fills the blocks of a page, ``--check`` only compares, and TeX waits for a flag.
+
+    The runs are replaced and the documentation folder is a temporary one, so these tests
+    start no process.
+    """
+
+    PAGE = (
+        "Intro.\n\n% Begin generated sample: plain\n% End generated sample\n\n"
+        "Middle.\n\n% Begin generated sample: built\n% End generated sample\n"
+    )
+
+    def run_script(self, arguments: list[str], *, failing: str = "") -> tuple[int, str]:
+        """Run the script's ``main`` on ``page.md`` in the temporary root.
+
+        Args:
+            arguments: The command-line arguments.
+            failing: The name of a sample whose run fails, if any.
+
+        Returns:
+            The exit code of ``main`` and what it wrote to standard error.
+        """
+        samples = doc_samples()
+
+        def run(sample) -> str:
+            if sample.name == failing:
+                raise samples.SampleError("exited with 4, not 0")
+            return f"{sample.name} output\n"
+
+        listed = (
+            samples.Sample("plain", "page.md", ("rule", "TEX005"), exit_code=0),
+            samples.Sample("built", "page.md", ("doctor",), exit_code=0, tex=True),
+        )
+        errors = StringIO()
+        with (
+            patch.object(samples, "DOCS", self.root),
+            patch.object(samples, "SAMPLES", listed),
+            patch.object(samples, "run_sample", side_effect=run),
+            patch.object(samples, "refresh_image", return_value=0),
+            contextlib.redirect_stderr(errors),
+        ):
+            return samples.main(arguments), errors.getvalue()
+
+    def test_check_reports_a_stale_sample_and_each_mode_writes_only_its_own_samples(self) -> None:
+        page = self.write("page.md", self.PAGE)
+        exit_code, errors = self.run_script(["--check"])
+        self.assertEqual(exit_code, 1)
+        self.assertIn("docs/page.md quotes an out-of-date sample; run", errors)
+        self.assertIn("+plain output", errors)
+        self.assertNotIn("built output", errors)
+        self.assertEqual(page.read_text(encoding="utf-8"), self.PAGE)
+        self.assertEqual(self.run_script([]), (0, ""))
+        written = page.read_text(encoding="utf-8")
+        self.assertIn(
+            "% Begin generated sample: plain\n\n```text\nplain output\n```\n\n"
+            "% End generated sample\n",
+            written,
+        )
+        self.assertIn("% Begin generated sample: built\n% End generated sample\n", written)
+        self.assertEqual(self.run_script(["--check"]), (0, ""))
+        exit_code, errors = self.run_script(["--check", "--with-tex"])
+        self.assertEqual(exit_code, 1)
+        self.assertIn("run scripts/generate_doc_samples.py --with-tex", errors)
+        self.assertEqual(self.run_script(["--with-tex"]), (0, ""))
+        self.assertIn("```text\nbuilt output\n```", page.read_text(encoding="utf-8"))
+        self.assertEqual(self.run_script(["--check", "--with-tex"]), (0, ""))
+        self.assertEqual(self.run_script(["--check"]), (0, ""))
+
+    def test_a_failing_run_or_a_missing_block_writes_nothing(self) -> None:
+        page = self.write("page.md", self.PAGE)
+        exit_code, errors = self.run_script([], failing="plain")
+        self.assertEqual(exit_code, 1)
+        self.assertIn("docs/page.md, sample plain: exited with 4, not 0", errors)
+        self.assertEqual(page.read_text(encoding="utf-8"), self.PAGE)
+        page.write_text("No blocks.\n", encoding="utf-8")
+        exit_code, errors = self.run_script(["--with-tex"])
+        self.assertEqual(exit_code, 1)
+        self.assertIn("has no line '% Begin generated sample: built'", errors)
+        self.assertEqual(page.read_text(encoding="utf-8"), "No blocks.\n")
 
 
 class GoldenHelperTests(ProjectTestCase):

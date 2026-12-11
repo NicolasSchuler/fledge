@@ -10,29 +10,59 @@ It does not compile or change your paper, install tools or use the network.
 fledge doctor
 ```
 
-It takes about half a minute. When everything works, the report ends like this;
-the versions are those of a Mac with MacTeX and Homebrew's Poppler, and yours will
-differ:
+It takes about half a minute. When everything works, the report looks like this.
+`…` stands for the version line that each tool printed, which differs from
+computer to computer:
+
+% Begin generated sample: doctor-passed
 
 ```text
+╭──────────────────────────────────────────────────────────────────────────╮
+│ Passed — setup diagnostics with a built-in fixture                       │
+│ 0 errors, 0 warnings, 0 inconclusive, 0 not applicable, 5 passed results │
+╰──────────────────────────────────────────────────────────────────────────╯
+Settings: defaults (no settings file)
+
+doctor.sandbox  Restricted execution  [INFO / passed]
+  Restricted execution started successfully.
+
+doctor.fixture_passed  Setup fixture passed  [INFO / passed]
+  Where: pdflatex: PDF pipeline
+  Built-in setup fixture: pdflatex: PDF pipeline passed.
+
+doctor.fixture_passed  Setup fixture passed  [INFO / passed]
+  Where: pdflatex: biber bibliography
+  Built-in setup fixture: pdflatex: biber bibliography passed.
+
+doctor.fixture_passed  Setup fixture passed  [INFO / passed]
+  Where: pdflatex: bibtex bibliography
+  Built-in setup fixture: pdflatex: bibtex bibliography passed.
+
+doctor.fixture_passed  Setup fixture passed  [INFO / passed]
+  Where: pdflatex: compilation
+  Built-in setup fixture: pdflatex: compilation passed.
+
 Passed: no problems found within this command's scope.
 
 Tools
   Tool         Version
-  biber        biber version: 2.22 (optional)
-  bibtex       BibTeX 0.99e (TeX Live 2026) (optional)
-  latexmk      Latexmk, John Collins, 9 March 2026. Version 4.88
-  pdfdetach    pdfdetach version 26.12.0
-  pdffonts     pdffonts version 26.12.0
-  pdfimages    pdfimages version 26.12.0
-  pdfinfo      pdfinfo version 26.12.0
-  pdflatex     pdfTeX 3.141592653-2.6-1.40.29 (TeX Live 2026)
-  pdftoppm     pdftoppm version 26.12.0
-  pdftotext    pdftotext version 26.12.0
+  biber        … (optional)
+  bibtex       … (optional)
+  latexmk      …
+  pdfdetach    …
+  pdffonts     …
+  pdfimages    …
+  pdfinfo      …
+  pdflatex     …
+  pdftoppm     …
+  pdftotext    …
+
+Next: fledge inspect PATH, where PATH is your paper's folder or ZIP
 ```
 
-After a pass, a `Next:` line below the table suggests `fledge inspect` on your
-paper.
+% End generated sample
+
+The `Next:` line suggests `fledge inspect` on your paper.
 
 ```{note}
 New after Fledge 0.4.0: the `Next:` line after a pass. [Install the development version](installation.md#install-development-version)
