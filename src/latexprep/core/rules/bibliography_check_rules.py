@@ -256,7 +256,7 @@ RULES = (
             "with @string and use the macro."
         ),
         suggestion=True,
-        reference_url="https://www.issn.org/services/online-services/access-to-the-ltwa/",
+        reference_url="https://portal.issn.org/ltwa",
     ),
     Rule(
         code="BIB114",

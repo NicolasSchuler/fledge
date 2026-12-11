@@ -382,6 +382,9 @@ The version is defined once, as `__version__` in `src/latexprep/__init__.py`.
 - **The `arxiv` preset's description no longer claims that it ships a `.bbl`.** It
   ships the `.bib` files for arXiv's own BibTeX run.
 
+- **`BIB113` links the ISSN's title word abbreviations at their current address,**
+  `https://portal.issn.org/ltwa`; the old page answers 403.
+
 ### Changed
 
 - **The first output reads in plain words.** A missing file (TEX005) says which command
@@ -593,6 +596,12 @@ The version is defined once, as `__version__` in `src/latexprep/__init__.py`.
   to the technical reference, and the LaTeX that Fledge reads to What a pass does not
   cover. The copy-text page shows a generated preview. Old addresses still resolve.
 
+- **A guide for writing the documentation.** Writing documentation, under Contributing,
+  says which page type goes where, the word budgets, the one page that holds each
+  repeated fact, the words to use and avoid, how quoted output stays current and which
+  addresses must keep working. A test keeps "receiving service", "fixture" and
+  "bundle" out of the user pages.
+
 ### Development
 
 - **`scripts/release_checks.py version --tag` guards the README.** It refuses a README
@@ -621,6 +630,10 @@ The version is defined once, as `__version__` in `src/latexprep/__init__.py`.
   jobs and the quality job; those that need TeX, with paths and tool versions
   normalized, only in the weekly live macOS job. `docs/development.md` says how to
   regenerate them.
+
+- **A weekly link check.** A scheduled workflow runs Sphinx's link check on the
+  documentation every Monday and can be started by hand; it never runs on a push or a
+  pull request.
 
 ## [0.4.0] - 2026-11-13
 

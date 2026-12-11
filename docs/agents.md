@@ -1,6 +1,6 @@
 # Use Fledge from an AI agent
 
-Fledge ships an [Agent Skill](https://docs.claude.com/en/docs/claude-code/skills) that
+Fledge ships an [Agent Skill](https://code.claude.com/docs/en/skills) that
 teaches an LLM agent the inspect → fix → check → prepare loop, how to read the
 compact and JSON reports, what each exit code means, and which safety rules apply.
 The skill only describes the installed `fledge` command; it adds no network access
