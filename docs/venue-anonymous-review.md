@@ -1,46 +1,89 @@
 # Prepare a double-blind submission
 
-For anonymous review, the PDF (and, at some venues, the source) must not reveal
-who wrote the paper. Fledge cannot know who you are: its identity checks search
-only for the names, institutions and links you list, plus generic hints such as
-an acknowledgments section. The `anonymous-review` preset switches these checks
-on. It is a starting point, not a venue policy, and passing it does not certify
-that the submission is anonymous. Read your venue's current instructions, and
-read the final PDF yourself.
+For double-blind review, the PDF, and at some venues the source, must not reveal
+who wrote the paper. The `anonymous-review` preset searches both for the names,
+institutions and links you list, and for generic hints such as an
+acknowledgments section.
 
-## Run it
+```{note}
+Fledge checks what it can see, not your venue's full rules, and it cannot know
+who you are. A pass does not make the paper anonymous; read the final PDF
+yourself.
+```
+
+## Write the settings file
 
 ```sh
 fledge init paper --preset anonymous-review
 ```
 
-This writes `paper/fledge.toml`. Open it and list every term that would identify
-the authors. Nothing is searched until you do:
+This writes `paper/fledge.toml` and names the main file of a one-document
+project, so no command needs `--main`; for several documents, see
+[`TEX324`](troubleshooting.md#tex324-ambiguous-main-file).
 
-```toml
-[submission_checks]
-identity_terms = ["Jane Doe", "Example University", "example-lab.org", "github.com/janedoe"]
+## Fill in the values
 
-[metadata_privacy]
-image_identity_terms = ["Jane Doe", "Example University"]
+Uncomment these placeholders in `paper/fledge.toml` and copy the values from the
+venue's call for papers:
+
+1. **Who you are.** Nothing is searched until you list it. In `identity_terms`,
+   list every author name, institution, email domain, grant number and
+   repository or project URL that would identify you; in `image_identity_terms`,
+   the names that figure metadata could hold:
+
+   ```toml
+   [submission_checks]
+   identity_terms = ["Jane Doe", "Example University", "example-lab.org", "github.com/janedoe"]
+
+   [metadata_privacy]
+   image_identity_terms = ["Jane Doe", "Example University"]
+   ```
+
+   Edit the placeholder lines in place rather than adding a second table. The
+   search leaves out `fledge.toml` itself.
+2. `max_pages` (`PDF001`), counted as the venue counts pages, and
+   `max_archive_bytes` under `[submission_checks]` (`PKG105`), an upload size
+   limit.
+3. `require_line_numbers = true` under `[manuscript_checks]` (`MAN017`) when
+   reviewers refer to line numbers, and `forbid_type3_fonts = true` (`PDF105`)
+   when the venue rejects Type 3 fonts.
+4. If reviewers also receive the source, `comment_policy = "private"` under
+   `[source_transforms]`, which removes
+   [private comments](venue-arxiv.md#comment-policy) from the copy.
+
+```{note}
+New after Fledge 0.4.0: `fledge init` names `identity_terms` first, and `PRV001`
+leaves out the settings file; Fledge 0.4.0 reports `fledge.toml` itself.
+[Install the development version](installation.md#install-development-version)
+to use this before the next release.
 ```
 
-Put these settings into the tables that the generated file already has, under
-the commented placeholders, rather than adding a second `[submission_checks]`
-table. Include grant numbers, project names and repository URLs that point to
-you. Then build, check and prepare:
+## Check the paper
 
 ```sh
 fledge check paper
-fledge prepare paper -o review-submission
 ```
 
-When the project holds one document, `fledge init` has named its main file in
-`paper/fledge.toml`, so neither command needs `--main`; for a project with
-several documents, see [`TEX324`](troubleshooting.md#tex324-ambiguous-main-file).
+`check` builds the PDF and searches the sources (`PRV001`) and the PDF text and
+metadata (`PRV002`) for your terms. While the paper names you, the run is
+blocked at each place, such as `main.tex:7`. Remove each match and run `check`
+again until it passes.
 
-Upload `review-submission/manuscript.pdf`, the PDF rebuilt from the prepared
-sources, or `submission.zip` when the venue asks for sources.
+## Prepare the submission
+
+```sh
+fledge prepare paper -o submission
+```
+
+Upload `submission/manuscript.pdf`, the PDF rebuilt from the ZIP, or
+`submission/submission.zip` when the venue asks for sources.
+
+## Before you upload
+
+- Every error is fixed and every warning decided.
+- The "Not checked" line no longer names the page limit or the ZIP size limit,
+  if the venue sets them.
+- You have read the final PDF, figures included, for anything that names you.
 
 ## What the preset checks
 
@@ -56,55 +99,26 @@ sources, or `submission.zip` when the venue asks for sources.
 | Layout | Layout manipulation such as negative spacing or shrunken margins (`MAN002`, warning) and floats: a caption on every figure and table (`MAN011`) and labels after their captions (`MAN013`) block; a missing label (`MAN012`) and a float the text never refers to (`MAN014`) are reported as warnings, through `[checks] advisory`; the order of first references (`MAN015`) is a commented-out line of the preset |
 
 ```{note}
-New after Fledge 0.4.0: this preset checks dead regions (`PRV008`), reports `MAN012`
-and `MAN014` as warnings through `[checks] advisory` and no longer checks the order of
-first references (`MAN015`), and a source file that is not UTF-8 is read (`TEX328`). [Install the development version](installation.md#install-development-version)
+New after Fledge 0.4.0: dead regions (`PRV008`), `MAN012` and `MAN014` as warnings,
+`MAN015` off, and reading a source file that is not UTF-8 (`TEX328`).
+[Install the development version](installation.md#install-development-version)
 to use the preset as described here before the next release.
 ```
 
-The `TEX204` setting cannot be written into a main file that is not UTF-8, such as
-Latin-1 (`TEX328`), because Fledge never rewrites such a file; `prepare` then stops
-with `TEX204`. [Convert the file](troubleshooting.md#tex328-a-source-file-that-is-not-utf-8),
-or set `suppress_included_pdf_information = false` in `[source_transforms]` and check
-`PRV105` yourself.
-
-## Fill in the placeholders
-
-Copy these from the venue's current call for papers:
-
-- `max_pages` (`PDF001`): the page limit, counted as the venue counts it;
-- `require_line_numbers` under `[manuscript_checks]` (`MAN017`): when reviewers
-  are asked to refer to line numbers;
-- `max_archive_bytes` (`PKG105`): an upload size limit;
-- `forbid_type3_fonts = true` (`PDF105`): when the venue rejects Type 3 fonts,
-  which often come from bitmap fonts in figures;
-- `comment_policy = "private"` and `strip_dead_regions = true` under
-  `[source_transforms]`: when reviewers also receive the source, this removes
-  private comments and `\begin{comment}`/`\iffalse` blocks from the copy;
-- `strip_image_metadata = true` under `[metadata_privacy]` (`PRV106`) or
-  `pdf_figure_strip_metadata = true` / `raster_strip_metadata = true` under
-  `[source_transforms]` (`PKG203`): copy-only figure metadata stripping during
-  `prepare`.
-
-```{note}
-New after Fledge 0.4.0: `strip_dead_regions`, `strip_image_metadata`,
-`pdf_figure_strip_metadata` and `raster_strip_metadata`.
-[Install the development version](installation.md#install-development-version)
-to use these settings before the next release.
-```
+`prepare` stops when it cannot write the `TEX204` setting into a main file that
+is not UTF-8 (`TEX328`).
+[Convert the file](troubleshooting.md#tex328-a-source-file-that-is-not-utf-8), or
+set `suppress_included_pdf_information = false` and check `PRV105` yourself.
 
 ## What Fledge cannot see
 
 - Identity that is not in your list: a co-author's name you forgot, a
   distinctive dataset name or a self-citation written in the third person.
 - Text inside images, such as a logo or a screenshot with a user name.
-- The XMP and application data (PieceInfo) of included PDF pages, which pdfLaTeX
-  and LuaLaTeX still copy into the PDF unless the staged PDF figures are
-  stripped via opt-in `optimize_pdf_figures` + `pdf_figure_strip_metadata`
-  (`PKG203`); original figure files are never rewritten. Re-export any figure
-  whose embedded metadata names you.
-- Whether the paper is anonymous as a whole. That remains a human judgment; see
-  [limitations](limitations.md#questions-that-need-human-judgment).
+- Some metadata of included PDF figures, such as XMP;
+  [limitations](limitations.md#source-and-pdf-coverage) says what the figure
+  settings can strip. Re-export any figure whose metadata names you.
+- Whether the paper is anonymous as a whole, which needs
+  [human judgment](limitations.md#questions-that-need-human-judgment).
 
-After acceptance, the [camera-ready guide](venue-camera-ready.md) covers the
-final version.
+Next: after acceptance, [prepare the camera-ready version](venue-camera-ready.md).

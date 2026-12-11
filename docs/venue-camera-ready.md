@@ -1,31 +1,104 @@
 # Prepare the camera-ready version
 
-The camera-ready version goes to production, where a publisher checks the PDF
-and often the source against its own requirements. The `camera-ready` preset
-switches on generic PDF production, structure, privacy and bibliography checks.
-It is a starting point, not a publisher policy: Fledge maintains no publisher
-rules, and passing the preset does not mean that the publisher will accept the
-files. Copy every limit and requirement from the publisher's current instructions.
+The camera-ready version goes to production, where the publisher checks the PDF
+and often the source. The `camera-ready` preset switches on generic checks of
+fonts, PDF objects, structure, privacy, bibliography and prose.
 
-## Run it
+```{note}
+Fledge checks what it can see in your project, not the publisher's full rules,
+so a pass does not mean that the publisher accepts the files.
+```
+
+## Write the settings file
 
 ```sh
 fledge init paper --preset camera-ready
-fledge check paper
-fledge prepare paper -o camera-ready
 ```
 
-`fledge init` writes `paper/fledge.toml` for you to edit. When the project holds
-one document, that file also names its main file, so no command needs `--main`;
-for a project with several documents, see
-[`TEX324`](troubleshooting.md#tex324-ambiguous-main-file). To add non-blocking
-polish suggestions, run `check` again with `--suggest`; see
-[polish with suggestions](#polish-with-suggestions).
+This writes `paper/fledge.toml` and names the main file of a one-document
+project, so no command needs `--main`; for several documents, see
+[`TEX324`](troubleshooting.md#tex324-ambiguous-main-file).
 
-`camera-ready/manuscript.pdf` is the PDF rebuilt from `camera-ready/submission.zip`;
+## Fill in the values
+
+The file comments out every value that differs between publishers. Uncomment
+those that the publisher's current instructions state, most often:
+
+1. `max_pages` (`PDF001`): the page limit.
+2. `expected_page_width_pt` and `expected_page_height_pt` (`PDF101`): the page
+   size in PDF points, such as 612 × 792 for US Letter or 595 × 842 for A4.
+3. `expected_document_class` and `required_class_options` (`TEX101`, `TEX102`):
+   the publisher's class and its options.
+4. Any other requirement the instructions name, from the placeholders below.
+
+:::{dropdown} Other placeholders in the preset
+
+| Setting | Check | What it sets |
+| --- | --- | --- |
+| `min_image_dpi` | `PDF103` | Minimum resolution of raster images |
+| `require_unicode_maps` | `PDF110` | Copyable text in every font |
+| `min_pdf_version`, `max_pdf_version` | `PDF113` | PDF version range, such as `"1.4"` to `"1.7"` |
+| `required_declarations` | `MAN010` | Statements the publisher requires, by heading |
+| `required_commands` | `MAN022` | TeX commands the publisher requires, such as `ccsdesc` |
+| `manuscript_min_words`, `manuscript_max_words` | `MAN023` | Word limits, counted with `texcount` |
+| `max_figures`, `max_tables`, `max_floats` | `MAN024` | Float count limits |
+| `require_document_metadata` | `MAN019` | `\DocumentMetadata` for a tagged PDF |
+| `chktex_*` | `CHK001` | chktex warnings; see [lint with chktex](chktex.md) |
+| `accept_words` and the other word settings | `STY402` | See [check your writing](prose-checks.md) |
+| `languagetool_server_url` | `NET010` | A LanguageTool server of your own |
+| `max_archive_bytes` | `PKG105` | ZIP size limit |
+| `validate_biber_datamodel` | `BIB119` | Biber's validation of the `.bib` files |
+| `max_references` | `BIB120` | Reference count limit |
+| `required_metadata = ["Title", "Author"]` | `PDF206` | PDF properties beyond the Title |
+| `verapdf_profile` | `PDF406` | PDF/UA or PDF/A conformance, checked with veraPDF |
+| `max_ink_coverage_pct`, `report_color_pages` | `PDF227`, `PDF228` | Ink coverage limit and list of color pages |
+| `forbid_rich_black_text`, `forbid_white_overprint` | `PDF229`, `PDF230` | Print hazards in CMYK |
+| `check_stranded_headings` | `PDF231` | Headings left alone at the foot of a column or page |
+| `expected_texlive_year` | `BLD105` | The publisher's TeX Live release |
+| `required_color_space` | `PDF313` | `"rgb"` or `"cmyk"` for figures or the whole PDF |
+| Figure settings | `PKG203` | Copy-only figure optimization and metadata stripping |
+
+Each one waits, commented out, in its table in `paper/fledge.toml`; for the figure
+settings, uncomment the `[source_transforms]` line too. The
+[settings reference](settings-reference.md) describes each setting.
+:::
+
+## Check the paper
+
+```sh
+fledge check paper
+```
+
+The first run often stops at `PDF206`, because LaTeX writes no PDF Title by
+default. Set one with hyperref in the preamble:
+
+```latex
+\usepackage{hyperref}
+\hypersetup{pdftitle={The title of the paper}}
+```
+
+Fix every error and decide on every warning; `fledge rule CODE` explains a code.
+Prose warnings never block, and [check your writing](prose-checks.md) explains
+them.
+
+## Prepare the files
+
+```sh
+fledge prepare paper -o submission
+```
+
+`submission/manuscript.pdf` is the PDF rebuilt from `submission/submission.zip`;
 submit whichever the publisher asks for. Add `--layout flat` if the publisher
-wants every file in one folder. Presets can also be composed left-to-right by
-repeating `--preset` (for example `--preset camera-ready --preset arxiv`).
+wants every file in one folder. To combine presets, repeat `--preset`, such as
+`--preset camera-ready --preset arxiv`; they apply left to right.
+
+## Before you upload
+
+- Every error is fixed and every warning decided.
+- The "Not checked" line names no limit that the publisher sets.
+- The title, abstract and keywords match those in the submission portal; Fledge
+  can [compare them](preparation-options.md#portal-metadata).
+- After the upload, compare the publisher's proof with your PDF.
 
 ## What the preset checks
 
@@ -38,73 +111,22 @@ repeating `--preset` (for example `--preset camera-ready --preset arxiv`).
 | Floats | A caption on every figure and table (`MAN011`) and labels after their captions (`MAN013`, covering figures, tables and algorithms) block; a missing label (`MAN012`), an unreferenced float (`MAN014`) and review line numbers (`MAN017`) are reported as warnings through `[checks] advisory` |
 | Leftovers & portability | `draft`/`anonymous` class options (`TEX102`), `showframe`/`draftwatermark` (`TEX103`), fixed output drivers (`MAN018`), local `.cls`/`.sty` shadows (`BLD104`), template boilerplate (`MAN020`), revision-colored prose (`MAN021`), private notes in comments (`PRV005`) and dead regions (`PRV008`), credential-shaped text (`PRV004`), shell escape (`PRV006`), unused files (`PKG106`), empty sections (`MAN006`), hard-coded references (`MAN007`) and layout manipulation (`MAN002`) |
 | Bibliography | DOIs for articles/proceedings (`BIB104`), title capitalization (`BIB107`), fuzzy duplicates (`BIB108`), unescaped TeX specials (`BIB114`), author list syntax (`BIB115`), ISBN/ISSN checksums (`BIB116`), field hygiene (`BIB117`) and classic BibTeX ordering (`BIB118`) |
-| Prose & readability | Non-blocking offline prose linting via `typos`, `harper-cli`, `vale` (built-in spelling and the bundled `FledgeAcademic` style), and `proselint` (`STY402`), GNU `style` readability and long-sentence alerts (`STY403`, threshold 45 words), plus opt-in LanguageTool Plus (`NET010`, inactive until `--online` is passed; when copied via `fledge init`, pass `--config fledge.toml --online` to confirm prose upload). Missing optional prose tools warn under `missing_optional_tools = "warn"` |
+| Prose & readability | Offline prose tools (`STY402`) and GNU `style` readability with long-sentence alerts (`STY403`), as warnings that never block; LanguageTool (`NET010`) only with `--online`; see [check your writing](prose-checks.md) |
 
 ```{note}
 New after Fledge 0.4.0: the checks `PDF116`, `PDF221` to `PDF223`, `PDF226`, `MAN020`,
-`MAN021`, `PRV008` and `BIB114` to `BIB118`, and the prose checks of this preset
-(`STY402`, `STY403` and `NET010`). The preset reports `MAN012`, `MAN014` and `MAN017` as
-warnings through `[checks] advisory`, and no longer checks the order of first
-references (`MAN015`).
+`MAN021`, `PRV008` and `BIB114` to `BIB118`, the prose checks, and `MAN012`, `MAN014`
+and `MAN017` as warnings, with `MAN015` off.
 [Install the development version](installation.md#install-development-version)
 to use the preset as described here before the next release.
 ```
-
-The first run often stops at `PDF206`, because LaTeX writes no PDF Title by
-default. Set one with hyperref in the preamble:
-
-```latex
-\usepackage{hyperref}
-\hypersetup{pdftitle={The title of the paper}}
-```
-
-## Fill in the placeholders
-
-The generated `fledge.toml` comments out every value that differs between
-publishers. Fill in those the instructions state:
-
-- `max_pages` (`PDF001`) and the page size in PDF points,
-  `expected_page_width_pt` and `expected_page_height_pt` (`PDF101`), for example
-  612 × 792 for US Letter or 595 × 842 for A4;
-- `expected_document_class` and `required_class_options` (`TEX101`, `TEX102`);
-- `min_image_dpi` (`PDF103`), `require_unicode_maps` (`PDF110`) and
-  `min_pdf_version`/`max_pdf_version` (`PDF113`);
-- `required_declarations` (`MAN010`), `required_commands` (`MAN022`),
-  `manuscript_min_words`/`manuscript_max_words` via `texcount` (`MAN023`),
-  `max_figures`/`max_tables`/`max_floats` (`MAN024`) and `max_references` (`BIB120`);
-- `require_document_metadata` (`MAN019`), `verapdf_profile` (`PDF406`),
-  `max_ink_coverage_pct` / `report_color_pages` (`PDF227`, `PDF228`),
-  `forbid_rich_black_text` / `forbid_white_overprint` (`PDF229`, `PDF230`) and
-  `check_stranded_headings` (`PDF231`);
-- `validate_biber_datamodel` (`BIB119`), `chktex_*` overrides (`CHK001`),
-  `[prose_checks]` vocabulary (`accept_words`, `accept_wordlists`, `reject_words`,
-  `language`, `vale_styles_path`, `hunspell_dictionary_paths`) and optional local
-  LanguageTool server (`languagetool_server_url`), `expected_texlive_year`
-  (`BLD105`), `required_color_space` for figures (`PDF313`), `[source_transforms]`
-  figure preparation (`optimize_pdf_figures`, `optimize_raster_figures`,
-  `convert_svg_to_pdf`, `externalize_tikz`, `PKG203`) and `max_archive_bytes`
-  (`PKG105`).
-
-## Portal metadata check and reviewable bibliography edits
-
-- Compare extracted title, abstract and keywords against a portal JSON export:
-  ```sh
-  fledge submission-text paper --compare-metadata portal.json
-  ```
-- Export human-reviewable `[[bibliography_transform.field_edits]]` drafts from
-  opt-in online reference checks (`--online` together with enabled lookup checks
-  such as `online_metadata` or `online_missing_doi` in `fledge.toml`) without
-  modifying `.bib` files:
-  ```sh
-  fledge bib check paper --online --emit-bib-edits draft-edits.toml
-  ```
 
 ## Polish with suggestions
 
 Suggestions never change the outcome, so they are safe to try on a final
 version. Pass `--suggest` to add the style (`STY*` suggestions), bibliography
 (`BIB111`–`BIB113`) and build-log (`BLD013`–`BLD015`, `BLD023`) suggestions to
-the preset's checks (add `--select CHK001` separately to run `chktex`):
+the preset's checks (add `--select CHK001` separately to run [chktex](chktex.md)):
 
 ```sh
 fledge check paper --suggest
@@ -114,4 +136,6 @@ They point at obsolete commands, missing ties before references, duplicate
 words, bare math operators, table and caption hygiene, skipped heading levels,
 long unwrapped URLs, cited preprints and venues spelled several ways. Act on
 those you agree with; a `% fledge: ignore CODE` comment silences one where it
-occurs. See [suggestions](reports.md#suggestions) and [lint with chktex](chktex.md).
+occurs. See [suggestions](reports.md#suggestions).
+
+Next: [check your writing](prose-checks.md).

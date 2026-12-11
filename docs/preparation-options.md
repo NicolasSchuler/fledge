@@ -342,6 +342,21 @@ actual rendered color patches. Nonuniform or ambiguous patches are inconclusive;
 the checker does not infer what represents text or whether color carries meaning.
 Coordinates use top-left PDF points in the supported uncropped/unrotated frame.
 
+(portal-metadata)=
+## Portal metadata check and reviewable bibliography edits
+
+- Compare extracted title, abstract and keywords against a portal JSON export:
+  ```sh
+  fledge submission-text paper --compare-metadata portal.json
+  ```
+- Export human-reviewable `[[bibliography_transform.field_edits]]` drafts from
+  opt-in online reference checks (`--online` together with enabled lookup checks
+  such as `online_metadata` or `online_missing_doi` in `fledge.toml`) without
+  modifying `.bib` files:
+  ```sh
+  fledge bib check paper --online --emit-bib-edits draft-edits.toml
+  ```
+
 ## Reports and standalone PDF inspection
 
 To inventory actual loaded class/package options, add
