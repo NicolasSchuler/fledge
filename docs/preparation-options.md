@@ -35,7 +35,7 @@ filename_overrides = { "figures/chart.pdf" = "result-chart.pdf" }
 ```
 
 Flattening follows only the file references that Fledge can read, which
-[LaTeX that Fledge reads](workflow-reference.md#supported-source-syntax) lists. When it
+[LaTeX that Fledge reads](limitations.md#latex-that-fledge-reads) lists. When it
 cannot follow one, it stops instead of guessing; `--layout preserve` keeps the
 folders. The names that local class and style files or the main file depend on
 are not renamed (`PKG201`).

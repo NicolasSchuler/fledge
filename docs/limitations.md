@@ -98,9 +98,6 @@ These questions need a person, even when a related check passes:
 
 ## Source and PDF coverage
 
-- The source scanner understands literal TeX commands, not arbitrary macros.
-  Dynamic file paths, font-family lookup and legacy `subfiles` preamble behavior
-  are unsupported; flattening stops instead of guessing.
 - Build entry filenames must use ASCII letters, digits, underscores, dots or
   hyphens and end in `.tex`. A source file that is not UTF-8, such as Latin-1, is read
   for the checks with its other bytes taken as Windows-1252, so findings may quote its
@@ -111,11 +108,14 @@ These questions need a person, even when a related check passes:
   bytes TeX compares, so `inspect` can accept a name that the build rejects. UTF-16
   and other text with NUL bytes, and text that may be in Shift-JIS, GBK or Big5, is not
   read (`TEX301`).
-- PDF comparison checks page count, extracted text and 144-DPI renders. A document
-  with a page too large for that resolution, such as an A0 poster, is rendered at a
-  lower one, down to 36 DPI, which the report names. Details below the resolution
-  used and differences inside PDF internals can go unnoticed. Rendering stops at 300
-  pages.
+- PDF comparison checks page count, extracted text and exact renders at 144 DPI
+  of the visible page area, the CropBox. When a page is too large for that
+  resolution, more than 16 million pixels or 8192 per side, as an A0 poster can
+  be, every page is rendered at the highest resolution that fits, down to 36 DPI,
+  and the report names it. A page too large even at 36 DPI cannot be compared.
+- Details below the resolution used and differences inside PDF internals can go
+  unnoticed. PDF inspection reads at most 5000 pages, and rendering stops at 300
+  pages with an inconclusive result.
 - Figure metadata (PNG, JPEG, TIFF, WebP, SVG, EPS, EXIF GPS/thumbnails and
   included PDFs) is reported by default and never removed from originals. During
   `prepare`, opt-in `metadata_privacy.strip_image_metadata` (`PRV106`) performs
@@ -135,6 +135,52 @@ These questions need a person, even when a related check passes:
   figure segmentation are not covered.
 - Online checks depend on the services' current data. Their tests use simulated
   responses, so provider availability and coverage are not verified.
+
+(latex-that-fledge-reads)=
+## LaTeX that Fledge reads
+
+Fledge reads your sources with a scanner for literal TeX commands, not with a TeX
+interpreter. What it cannot follow, it reports instead of guessing.
+
+- **File references.** The scanner follows literal `\input`, `\include`,
+  `\includegraphics`, `\graphicspath`, `\bibliography`, `\addbibresource` and
+  `\bibliographystyle`, literal `\import` and `\subimport`, constrained
+  `subfile` bodies, selected data readers and explicit local font file names.
+  Dynamic file paths, font-family lookup and legacy `subfiles` preamble behavior
+  are not supported; flattening stops on them instead of guessing.
+- **Ordinary TeX that names no file** does not disturb the scan. An unmatched
+  `[`, as in the interval `[0,1)`, does not stop it. `\newif\ifX` toggles and
+  template classes that use `\if@…` do not make the dependency graph uncertain;
+  only a file reference inside an executed `\if…\fi` block does.
+- **An extensionless graphics name** that matches several files is resolved in
+  TeX's lookup order, and `TEX008` warns which file it chose. `\color` and
+  `\textcolor` are not editing commands for `TEX002`, and the `TODO` and label
+  scans skip local `.sty` and `.cls` files.
+- **A construct the scanner cannot follow** counts only where it can run and
+  only for the checks it could change: before `\documentclass` for the class
+  options (`TEX102`), before `\begin{document}` for the packages (`TEX103`), and
+  inside a definition only where the macro is used.
+- **The project's own `.cls` and `.sty` files** are package code. A `\catcode`
+  or `\csname` there keeps flat layout and source edits from using the file (one
+  `TEX312` or `TEX307` per file), and the checks of text, citations and
+  declarations stay conclusive. A class file identical to TeX Live's copy is
+  shipped and read as TeX Live's.
+- **Manuscript checks** report a confirmed violation as failed even when
+  unrelated constructs are uncertain; uncertainty counts only in the checked
+  region and the document body. An abstract word limit with unresolved macros
+  uses a range of word counts and decides only when the whole range lies inside
+  or outside the limit. `required_sections` tells a missing heading from one
+  that could not be confirmed.
+- **Bibliography files.** `bib check`, `inspect` and online checks read only the
+  `.bib` files that the selected document declares, so an unused backup `.bib`
+  neither blocks nor spends requests. Without a declaration that Fledge can
+  resolve, every `.bib` file is read.
+- **Citation coverage** stays conclusive with ordinary `\newcommand` and `\if…`
+  constructs, with a test that only names a citation command
+  (`\ifx\citeauthoryear\undefined`) and with style switches such as
+  `\citestyle`. A redefinition of `\cite`, a citation inside a conditional, also
+  in a `.sty`, and an input or class file that cannot be read leave it
+  incomplete.
 
 ## Editors
 
@@ -174,3 +220,5 @@ to use it before the next release.
 Annotated PDF output, Windows isolation and a web interface. Opt-in copy-only
 figure optimization, SVG export and TikZ externalization (`PKG203`) are
 available under `[source_transforms]`.
+
+Next: [troubleshooting](troubleshooting.md).

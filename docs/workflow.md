@@ -48,10 +48,9 @@ your project ──copy──▶ snapshot ──build──▶ baseline PDF
    runs. Generated files that ship are not regenerated here: the tools that wrote
    them are blocked, which proves the shipped files suffice. Source and
    bibliography policies run again on the extracted files.
-8. **Publish.** Only now does the verified output appear in the `--output` folder.
-   A blocked or expired preparation does not publish a package. An interruption
-   before publication commits rolls back the installation; after commit, the
-   verified output stays in place.
+8. **Write the output.** Only now does the verified output appear in the
+   `--output` folder. A blocked preparation, or one that ran out of time, writes
+   no output, and an earlier output stays as it was.
 
 ## What each command covers
 
@@ -78,12 +77,13 @@ to use it before the next release.
 INPUT is the paper's folder or ZIP. A `.tex` file works too: `fledge check
 paper/main.tex` means `fledge check paper --main main.tex`, and a note says so.
 `--main` is relative to INPUT, but a path into INPUT from the current folder, such
-as `--main paper/main.tex`, or an absolute one also works. Each command offers only
-the options that change what it does: `inspect` builds nothing, so it has no build
-or render limits, and only `prepare` lists the files of its package
-(`--show-files`). `fledge COMMAND --help` shows examples before the options, and
-`fledge --help` ends with the inspect, check and prepare workflow and a link to
-these pages.
+as `--main paper/main.tex`, or an absolute one also works.
+
+Each command offers only the options that change what it does: `inspect` builds
+nothing, so it has no build or render limits, and only `prepare` lists the files
+of its package (`--show-files`). `fledge COMMAND --help` shows examples before the
+options, and `fledge --help` ends with the inspect, check and prepare workflow and
+a link to these pages.
 
 Without `workflow.documents`, Fledge builds one document. To verify a paper and
 its supplement separately, see
@@ -93,25 +93,18 @@ its supplement separately, see
 
 `--output DIR` (`-o DIR`) must lie outside INPUT and be new or an empty folder of
 your own; `prepare` without it, and without `--dry-run`, stops with a usage error
-that names both. Every folder that Fledge publishes, the output and a
-`--preview-output` folder alike, holds a hidden `.fledge-output` file. To rerun
-into the same folder, add `--force`: Fledge then replaces a folder of yours holding
-that file, and only such a folder, and only after the new run has passed. Any other
-existing folder or file is still refused, and report files (`--json-report`,
-`--html-report`, `--diagnostics`) must lie outside the output folders.
+that names both. Report files (`--json-report`, `--html-report`, `--diagnostics`)
+must lie outside the output folders.
 
-Fledge writes each output into a private sibling folder (`.fledge-staging-…`) before
-moving it into place. If another run creates the destination in the meantime,
-publication fails rather than replacing it. For an existing destination, Fledge
-checks that it is still the folder it accepted: a folder that was empty must
-still be empty, and an earlier output must still hold the marker. The folder
-that holds DIR must therefore be writable, and DIR cannot be a mount point,
-such as a volume mounted into a container; give a new folder inside it instead.
-A preparation blocked before installation leaves earlier outputs untouched,
-including an older `--preview-output` folder. If installation fails or is
-interrupted, Fledge restores the earlier folders without overwriting new arrivals.
-Fledge commits once all moves finish, then removes the old folders. An
-interruption during that cleanup leaves the new outputs in place.
+Every folder that Fledge writes, the output and a `--preview-output` folder
+alike, holds a hidden `.fledge-output` file. To rerun into the same folder, add
+`--force`: Fledge then replaces a folder of yours holding that file, and only such
+a folder, and only after the new run has passed. Any other existing folder or file
+is still refused.
+
+Until a run has passed, an earlier output stays as it was;
+[how Fledge writes the output folder](workflow-reference.md#output-folder) explains
+why DIR therefore cannot be a mount point.
 
 The first run writes into a new or empty folder:
 
@@ -137,10 +130,13 @@ output.
 ## What a pass means
 
 A passing `prepare` means the ZIP contains what the build needed, rebuilds
-from a fresh extraction and matches your original PDF within the stated
-comparison. It does not mean the paper meets a venue's rules unless you
+from a fresh extraction and matches the PDF of your unchanged project within the
+stated comparison. It does not mean the paper meets a venue's rules unless you
 configured those rules, and it does not judge the content. The
 [limitations](limitations.md) page lists what Fledge cannot establish.
-[Choose what goes into the ZIP](packaging.md) explains package selection, and
-[sandbox, limits and external tools](workflow-reference.md) covers resource limits,
-report formats and redaction in detail.
+[Choose what goes into the ZIP](packaging.md) explains package selection,
+[report formats](report-format.md) the report in each format, and
+[sandbox, limits and external tools](workflow-reference.md) the resource limits and
+how external tools run.
+
+Next: [what a pass does not cover](limitations.md).
