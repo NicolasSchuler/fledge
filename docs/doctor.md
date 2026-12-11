@@ -46,7 +46,7 @@ where Biber first needs a prepared copy (see
 [Biber on macOS](workflow-reference.md#biber-on-macos)). If formatting is
 enabled, the built-in source is formatted through `tex-fmt`.
 
-Only enabled additional measurements, source transforms and optional linters cause advisory
+Only enabled additional measurements, source transforms and optional linters cause
 probes of their tools, specifically `qpdf`, MuPDF (`mutool`), `pdftohtml`, Ghostscript
 (`gs`), `verapdf`, `tex-fmt`, `chktex` (when `CHK001` is selected), `biber` (when
 `validate_biber_datamodel` is enabled), `texcount` (when manuscript word limits are set),

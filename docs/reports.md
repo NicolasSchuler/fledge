@@ -101,8 +101,8 @@ results come before inconclusive ones. Results without a code, such as
 
 The verdict counts the problems to fix and names the one to start with: the most
 urgent, and among equally urgent ones the first that names a file. A citation
-key missing at `sections/results.tex:5` (`BIB101`) therefore comes before the
-build log's warning about the same citation, which names only the project. The
+key missing at `sections/results.tex:5` (`BIB101`) is therefore chosen over the
+build log's undefined-citation error (`BLD001`), which names only the project. The
 `Explain a check` line names the same code.
 
 When a failed step prevents later checks, one line per failed step names the

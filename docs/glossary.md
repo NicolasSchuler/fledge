@@ -35,10 +35,12 @@ status
   `passed`.
 
 warning
-  A failed check that does not block a release, such as a TODO marker. A run
-  whose only problems are warnings ends *Passed with warnings* (outcome
-  `passed_with_advisories` in JSON) with exit code 1. The `[checks] advisory`
-  setting reports chosen checks as warnings instead of errors.
+  A finding of severity `warning`, which needs your review but does not block a
+  release, such as a TODO marker. A run whose only open findings are warnings
+  ends *Passed with warnings* (outcome `passed_with_advisories` in JSON) with
+  exit code 1. Report counts list a warning that reached no decision as
+  inconclusive. The `[checks] advisory` setting reports chosen checks as
+  warnings instead of errors.
 
 suggestion
   Optional advice, such as a style convention, from a check that runs only when
@@ -63,11 +65,10 @@ internal error
 
 inconclusive
   A check that ran but could not reach a decision (status `inconclusive`), for
-  example because a tool is missing or the source uses an unsupported macro.
-  Reports count these results as *inconclusive*. It is never counted as a pass,
-  and in a required check it blocks. The JSON report's `incomplete` field is
-  broader: it marks any result, including a confirmed failure, whose evidence
-  was partial, so it cannot be waived.
+  example because a tool is missing or the source uses an unsupported macro. It
+  is never counted as a pass, and in a required check it blocks. The JSON
+  report's `incomplete` field is broader: it marks any result, including a
+  confirmed failure, whose evidence was partial, so it cannot be waived.
 
 scope note
   An `info` finding that is `skipped` or `not_applicable`. It states what was

@@ -1,7 +1,7 @@
 # Troubleshooting
 
-Start with the first error in the report: one cause often produces several
-findings, and fixing it usually clears the rest. `fledge rule CODE` explains any
+Start with the problem that the last line of the report names: one cause often
+produces several findings, and fixing it usually clears the rest. `fledge rule CODE` explains any
 code, and `--report FILE` saves the full JSON report of a blocked run.
 
 ## Common findings
