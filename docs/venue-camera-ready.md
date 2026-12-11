@@ -111,7 +111,7 @@ wants every file in one folder. To combine presets, repeat `--preset`, such as
 | Floats | A caption on every figure and table (`MAN011`) and labels after their captions (`MAN013`, covering figures, tables and algorithms) block; a missing label (`MAN012`), an unreferenced float (`MAN014`) and review line numbers (`MAN017`) are reported as warnings through `[checks] advisory` |
 | Leftovers & portability | `draft`/`anonymous` class options (`TEX102`), `showframe`/`draftwatermark` (`TEX103`), fixed output drivers (`MAN018`), local `.cls`/`.sty` shadows (`BLD104`), template boilerplate (`MAN020`), revision-colored prose (`MAN021`), private notes in comments (`PRV005`) and dead regions (`PRV008`), credential-shaped text (`PRV004`), shell escape (`PRV006`), unused files (`PKG106`), empty sections (`MAN006`), hard-coded references (`MAN007`) and layout manipulation (`MAN002`) |
 | Bibliography | DOIs for articles/proceedings (`BIB104`), title capitalization (`BIB107`), fuzzy duplicates (`BIB108`), unescaped TeX specials (`BIB114`), author list syntax (`BIB115`), ISBN/ISSN checksums (`BIB116`), field hygiene (`BIB117`) and classic BibTeX ordering (`BIB118`) |
-| Prose & readability | Offline prose tools (`STY402`) and GNU `style` readability with long-sentence alerts (`STY403`), as warnings that never block; LanguageTool (`NET010`) only with `--online`; see [check your writing](prose-checks.md) |
+| Prose & readability | Offline prose tools (`STY402`) and GNU `style` readability with long-sentence warnings (`STY403`), as warnings that never block; LanguageTool (`NET010`) only with `--online`; see [check your writing](prose-checks.md) |
 
 ## Polish with suggestions
 

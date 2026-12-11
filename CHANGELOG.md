@@ -52,9 +52,10 @@ The first release on PyPI: install it with `pipx install fledge-latex` or
   the history of the report schema are listed in
   [Upgrade Fledge](https://nicolasschuler.github.io/fledge/upgrade.html).
 - **The review presets block less.** `anonymous-review` and `camera-ready` report
-  `MAN012` and `MAN014` as warnings; set `advisory = []` under `[checks]` to make them
-  block again. They no longer switch on `MAN015`; set
-  `check_float_reference_order = true` under `[manuscript_checks]` to keep it.
+  `MAN012` and `MAN014` as warnings (and `camera-ready` also reports `MAN017` as a
+  warning); set `advisory = []` under `[checks]` to make them block again. They no
+  longer switch on `MAN015`; set `check_float_reference_order = true` under
+  `[manuscript_checks]` to keep it.
 - **The terminal report is worded differently.** A script that reads it should read
   the JSON report instead, whose outcomes and fields are unchanged.
 
@@ -536,7 +537,8 @@ The first release on PyPI: install it with `pipx install fledge-latex` or
   paper whose introduction previews a results figure, or whose appendix tables are cited
   in another order, was blocked. Thirteen of forty-one published papers tried were, and
   no venue rejects for it. The setting is now a commented-out line of both presets;
-  captions, labels, label placement and references (`MAN011`–`MAN014`) still block.
+  captions and label placement (`MAN011`, `MAN013`) still block, and missing labels
+  and unreferenced floats (`MAN012`, `MAN014`) still run as warnings.
 - **Clearer evidence for DBLP's escaped underscores (`BIB006`, `BIB106`).** A DOI or URL
   that contains `\_` now says that a style reading the field verbatim keeps the backslash,
   and to write a plain underscore, instead of a generic note about markup.
@@ -675,8 +677,9 @@ The first release on PyPI: install it with `pipx install fledge-latex` or
   compare it with a scan of a quarter of the input.
 
 - **Terminal output quoted in the docs is generated.** `scripts/generate_doc_samples.py`
-  fills the samples in Read the report, Check your setup, Fix or accept a finding and the
-  technical reference from real runs. Samples that need no TeX are compared in the unit
+  fills the samples in Read the report, Check your setup, Fix or accept a finding,
+  Report formats and Copy text into a submission form from real runs. Samples that need
+  no TeX are compared in the unit
   jobs and the quality job; those that need TeX, with paths and tool versions
   normalized, only in the weekly live macOS job. `docs/development.md` says how to
   regenerate them.

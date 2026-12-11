@@ -65,7 +65,7 @@ forbid_output_drivers = true
 
 [source_transforms]
 # prepare only: remove TeX comments that contain TODO, FIXME, XXX, "private",
-# "internal", "confidential" or "note to self" from the separate copy. Licence
+# "internal", "confidential" or "note to self" from the separate copy. License
 # blocks and formatter directives are kept; the original is never changed.
 # Use "retain" to keep every comment or "all" to remove every removable comment.
 comment_policy = "private"

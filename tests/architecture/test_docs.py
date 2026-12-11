@@ -77,11 +77,14 @@ FROZEN_README_IMAGES = (
 )
 # Where the tagline, the description in pyproject.toml, appears word for word.
 TAGLINE_FILES = ("README.md", "docs/index.md", "tests/golden/help/fledge.txt")
-# An install line that names a release tag, a release tag in backticks, or an install line
-# that pins a version of the package on PyPI, such as fledge-latex==1.2.3 in the CI recipe.
+# An install line that names a release tag, a raw README image URL pinned to a tag,
+# a release tag in backticks, an install line that pins a version of the package on PyPI,
+# or the version placeholder in the bug report issue template.
 RELEASE_PIN = re.compile(
-    r"(?:fledge\.git@|--branch\s+)(v\d+\.\d+\.\d+)\b|`(v\d+\.\d+\.\d+)`"
-    r"|fledge-latex(?:\[[\w,]+\])?==(\d+\.\d+\.\d+)\b"
+    r"(?:fledge\.git@|--branch\s+|raw\.githubusercontent\.com/NicolasSchuler/fledge/)"
+    r"(v\d+\.\d+\.\d+)\b"
+    r"|`(v\d+\.\d+\.\d+)`"
+    r"|(?:fledge-latex(?:\[[\w,]+\])?==|fledge,\s+version\s+)(\d+\.\d+\.\d+)\b"
 )
 # Mentions of an older release that are meant to stay, as (file, tag): none at present.
 # Add one only for a sentence about that release itself, never for an install line.
@@ -239,7 +242,7 @@ class DocumentationTests(unittest.TestCase):
         The site always shows main, while released versions print these addresses, saved
         reports keep them, and the README of each tag and the PyPI page link them. They are
         collected from the string literals and f-strings in src/, with the module constants
-        that hold an address filled in (DOCUMENTATION_URL, INSTALLATION_GUIDE, CHECKS_PAGE and
+        that hold an address filled in (DOCUMENTATION_URL, INSTALLATION_GUIDE, CHECK_CATALOGUE and
         the like), and from README.md, the editor extension's README.md and package.json,
         skills/fledge/SKILL.md, the report schema, install.sh, requirements.md, architecture.md,
         CONTRIBUTING.md and the docs pages. The address of every registered check, from
@@ -298,6 +301,8 @@ class DocumentationTests(unittest.TestCase):
             "skills/fledge/SKILL.md",
             *(f"docs/{path.name}" for path in sorted((ROOT / "docs").glob("*.md"))),
         ]
+        if (ROOT / ".github" / "ISSUE_TEMPLATE" / "bug_report.yml").is_file():
+            names.append(".github/ISSUE_TEMPLATE/bug_report.yml")
         pins = [
             (name, match.group(1) or match.group(2) or f"v{match.group(3)}")
             for name in names

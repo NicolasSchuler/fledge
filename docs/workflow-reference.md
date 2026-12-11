@@ -77,7 +77,7 @@ For `check`, baseline PDF analysis can begin while source checks continue. For
 selection. PDF inventories, comparison sides and final verification branches
 overlap; page pairs and formatting files use bounded workers. The baseline,
 transformation, prepared build and archive rebuild gates stay ordered, and
-publication waits for every required result. `--build-jobs` bounds overlapping
+writing the output folder waits for every required result. `--build-jobs` bounds overlapping
 builds of independent document packages.
 
 When staging changed nothing, so that the prepared copy holds the baseline's

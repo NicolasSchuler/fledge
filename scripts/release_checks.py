@@ -81,6 +81,9 @@ SDIST_TEST_REQUIREMENT = "pytest>=9,<10"
 # around it, and never changes it. A release README therefore installs from PyPI, says
 # nothing that the upload itself makes untrue, and links only absolute addresses.
 README_GIT_INSTALL = re.compile(r"fledge\.git@v|--branch v")
+README_RAW_IMAGE_TAG = re.compile(
+    r"https://raw\.githubusercontent\.com/NicolasSchuler/fledge/(v\d+\.\d+\.\d+)/"
+)
 README_STALE_PHRASES = ("not on PyPI", "from the next release")
 # Code shows its text literally, so a link-like text inside it is no link.
 README_CODE = re.compile(r"```.*?```|`[^`\n]+`", re.DOTALL)
@@ -134,19 +137,22 @@ def version_problems(root: Path = ROOT, tag: str = "") -> list[str]:
             f"(expected 'v{version}')"
         )
     if tag:
-        problems.extend(readme_problems(root))
+        problems.extend(readme_problems(root, tag=tag))
     return problems
 
 
-def readme_problems(root: Path = ROOT) -> list[str]:
+def readme_problems(root: Path = ROOT, *, tag: str = "") -> list[str]:
     """Describe what keeps README.md from being the PyPI description of a release.
 
     Args:
         root: The source tree that holds README.md.
+        tag: Optional release tag (such as ``v0.5.0``); when given, any
+            ``raw.githubusercontent.com`` image URL pinned to a tag must match it.
 
     Returns:
-        One sentence per problem: an installation from a GitHub tag, a phrase that the
-        upload makes untrue, and each relative link or image.
+        One sentence per problem: an installation from a GitHub tag, a stale raw
+        image tag, a phrase that the upload makes untrue, and each relative link or
+        image.
     """
     path = root / "README.md"
     if not path.is_file():
@@ -158,6 +164,14 @@ def readme_problems(root: Path = ROOT) -> list[str]:
             "README.md installs Fledge from a GitHub tag (fledge.git@v or --branch v); "
             "the release commit switches it to pipx install fledge-latex"
         )
+    if tag:
+        for match in README_RAW_IMAGE_TAG.finditer(readme):
+            pinned = match.group(1)
+            if pinned != tag:
+                problems.append(
+                    f"README.md pins a raw image URL to {pinned!r}, not {tag!r}; "
+                    "update the image tag in the release commit"
+                )
     problems.extend(
         f"README.md says {phrase!r}, which the PyPI page of the release would keep showing"
         for phrase in README_STALE_PHRASES

@@ -542,9 +542,10 @@ in the project's publishing settings on PyPI.
 2. In the same commit, update what the README and the docs install, so that the tag
    and the PyPI page carry it. PyPI shows the README of each upload as the project
    description and never changes it. `tests/architecture/test_docs.py` fails while an
-   install line (`fledge.git@vX.Y.Z`, `--branch vX.Y.Z`, `fledge-latex==X.Y.Z`) or a
-   tag in backticks in README.md, docs/ or the agent skill names another version than
-   `__version__`. In README.md:
+   install line (`fledge.git@vX.Y.Z`, `--branch vX.Y.Z`, `fledge-latex==X.Y.Z`), a
+   `README.md` raw image tag, a tag in backticks in README.md, docs/ or the agent
+   skill, or the version placeholder in `.github/ISSUE_TEMPLATE/bug_report.yml` names
+   another version than `__version__`. In README.md:
 
    - the install line is `pipx install fledge-latex`, not a GitHub tag;
    - the check count matches the release: 'more than 300 checks' since 0.5.0;
@@ -671,7 +672,7 @@ documentation with `python scripts/generate_check_docs.py`. It updates the
 families, catalogue and operational-diagnostics tables in `docs/checks.md`, the
 complete `docs/settings-reference.md`, the preset summary in
 `docs/configuration.md`, the suggestions table in `docs/reports.md`, and the
-optional-tools table in `docs/installation.md`. `tests/architecture/test_docs.py`
+optional-tools table in `docs/workflow-reference.md`. `tests/architecture/test_docs.py`
 and `scripts/generate_check_docs.py --check` fail while any generated section is
 stale; generated blocks are never edited by hand.
 

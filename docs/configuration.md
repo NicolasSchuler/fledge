@@ -118,9 +118,10 @@ The run then passes with warnings (exit code 1), and `prepare` writes the
 submission. An always-enforced guard still blocks. Such a warning can be
 [marked as reviewed](findings.md#mark-a-warning-as-reviewed).
 
-The `anonymous-review` and `camera-ready` presets list `MAN012` and `MAN014`,
-because published papers often have an unlabeled teaser or an uncited appendix
-figure. To make them block, set `advisory = []`.
+The `anonymous-review` and `camera-ready` presets list `MAN012` and `MAN014` (and
+`camera-ready` also lists `MAN017`), because published papers often have an unlabeled
+teaser, an uncited appendix figure or review line-number macros. To make them block,
+set `advisory = []`.
 
 ### Missing optional tools
 

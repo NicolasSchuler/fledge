@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Literal, NamedTuple
 
-from ..core.documentation_links import DOCUMENTATION_URL, check_url
+from ..core.documentation_links import check_url
 from ..core.file_safety import read_regular_file
 from ..core.findings import DetailKey, Finding
 from ..core.limits import MAX_SOURCE_BYTES
@@ -32,8 +32,6 @@ from .finding_view import FindingView, finding_views, suggestion_views
 
 DiagnosticSeverity = Literal["error", "warning", "information", "hint"]
 
-# The page that lists every check, for a check without a page of its own.
-CHECKS_PAGE = f"{DOCUMENTATION_URL}checks.html"
 # The most places of one finding that become marks of their own; a finding that covers
 # more is still reported in full by its message.
 MAX_PLACES_PER_FINDING = 50

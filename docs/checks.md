@@ -419,7 +419,7 @@ unrotated, uncropped page, and margins are listed as left, top, right, bottom.
 Section budgets use explicit inclusive page ranges; Fledge does not infer where
 references or appendices start. Text-size rounding, unmeasured text and
 unsupported transforms are reported as uncertainty. Overlap, sparse-page, stroke
-and color findings stay advisory when the observation cannot establish intent.
+and color findings stay warnings when the observation cannot establish intent.
 Type 3 is a font type, not proof of bitmap glyphs.
 
 **Metadata matching.** Top-level `match_source_pdf_metadata = ["title", "author"]`

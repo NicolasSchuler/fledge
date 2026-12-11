@@ -42,7 +42,7 @@ generated blocks. When a page grows past its budget, move the detail to its
 | [Install Fledge](installation.md) | At most 300 words from the top of the page to `fledge doctor`, on each route |
 | [The tutorial](examples.md) | 700 words |
 | [Your first submission](quickstart.md) | 800 words |
-| Each venue guide | 600 words |
+| Each venue guide (arXiv, double-blind, camera-ready) | 600 words |
 | A paragraph of a task page | About 60 words |
 
 ## One home per fact

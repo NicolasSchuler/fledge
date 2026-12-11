@@ -171,7 +171,7 @@ blocked one. This excerpt is from a blocked `prepare` whose citation key
 | `settings` | The effective settings after preset, file and command line, under their [current names](upgrade.md#upgrade-renamed-settings) |
 | `tools` | Versions and paths of the tools used |
 | `stages` | Each build and verification step with its status and elapsed seconds |
-| `artifacts` | Paths of the published output, as written; empty when blocked |
+| `artifacts` | Paths of the written output; empty when blocked |
 | `package_contents` | Per-document inventory, verification status, selection reasons and measured file and ZIP sizes |
 | `execution` | Configuration file, preset, check selection, opt-in checks that did not run (`not_checked`), suggestions that source comments silenced (`silenced_suggestions`), resource use and timing |
 

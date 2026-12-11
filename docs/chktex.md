@@ -28,6 +28,7 @@ its file and line with chktex's number and message:
 Suggestions (they never change the result or the exit code)
   CHK001  chktex warning  main.tex:4 [chktex lint]
     Non-breaking space (`~') should have been used. (chktex warning 2)
+    Next: Follow chktex's advice. To keep the construct, end line 4 with % chktex 2, or put % chktex-file 2 in the file.
 ```
 
 A report lists at most 200 warnings and counts the rest. In JSON, each warning's `details`
@@ -47,7 +48,7 @@ chktex's own controls work as usual:
   project `.chktexrc`: `chktex_disable_warnings` (warning numbers `1`–`49`, passed
   as `-nN`), `chktex_enable_warnings` (`-wN`), `chktex_check_preamble` (`true`
   passes `-H1`, `false` passes `-H0`, and leaving it out keeps the choice of chktex
-  or `.chktexrc`), `chktex_ignore_inline_suppressions` (`-I0`) and
+  or `.chktexrc`), `chktex_ignore_inline_suppressions` (`-L`) and
   `chktex_quote_style` (`"logical"` or `"traditional"`).
 - A `.chktexrc` beside the main file, where you would run chktex yourself, is read after
   chktex's built-in settings. For example, to switch two warnings off for the project:
@@ -98,5 +99,7 @@ characters, lines longer than 1000 characters or a byte-order mark.
 - chktex's heuristics produce false positives. Keep the construct with a `% chktex`
   comment, or switch the warning off in `[manuscript_checks]` (`chktex_disable_warnings`)
   or `.chktexrc`.
+
+Next: [fix or accept a finding](findings.md).
 
 Next: [fix or accept a finding](findings.md).

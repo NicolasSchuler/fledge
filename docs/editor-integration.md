@@ -122,7 +122,7 @@ other LaTeX extensions; it adds marks and changes nothing else.
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
-| `fledge.server.command` | `fledge` | The command that starts Fledge; set the full path, such as `~/.local/bin/fledge`, when the editor does not find it |
+| `fledge.server.command` | `fledge` | The command that starts Fledge; set the full path, such as `/Users/you/.local/bin/fledge` (write out `~`), when the editor does not find it |
 | `fledge.server.args` | `["lsp"]` | The arguments of that command |
 | `fledge.presets` | `[]` | Presets to apply, as with `--preset` |
 | `fledge.suggest` | `false` | Also show the optional suggestions, as with `--suggest` |
@@ -210,3 +210,5 @@ formatting.
 - **macOS and Linux only**, as for the rest of Fledge.
 
 [Limitations](limitations.md#editors) lists these with the other limits.
+
+Next: [check your paper in CI](continuous-integration.md).

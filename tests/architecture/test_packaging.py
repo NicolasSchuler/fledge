@@ -143,6 +143,10 @@ class VersionTests(unittest.TestCase):
             "a relative HTML link": ('<a href="LICENSE">MIT</a>', "'LICENSE'"),
             "a fragment": ("[Try it](#try-it)", "'#try-it'"),
             "a reference definition": ("[guide]: docs/guide.md", "'docs/guide.md'"),
+            "a stale raw image tag": (
+                "![hero](https://raw.githubusercontent.com/NicolasSchuler/fledge/v1.2.2/docs/_static/hero-inspect.svg)",
+                "pins a raw image URL to 'v1.2.2', not 'v1.2.3'",
+            ),
         }
         for case, (line, message) in refused.items():
             with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:
