@@ -229,9 +229,9 @@ error. Standard output is unchanged, so `--output-format json` still prints only
 report and can be piped while you watch stderr.
 
 ```text
-+0.412s runtime: tool start: pdflatex -halt-on-error +1 more argument
-+3.870s runtime: tool end: pdflatex -halt-on-error +1 more argument (exit 0, 3.45 s)
-+0.415s scheduler: task bibliography checks: blocked by failed source checks
++0.938s runner: tool start: latexmk -norc -v
++1.421s runner: tool end: latexmk -norc -v (exit 0, 0.48 s)
++2.143s scheduler: task baseline PDF inspection: blocked by failed baseline build
 ```
 
 Each line shows the time since the process started, the module that wrote it and a
