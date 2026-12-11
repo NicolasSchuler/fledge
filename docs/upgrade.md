@@ -2,7 +2,8 @@
 
 How you upgrade or remove Fledge depends on how you [installed it](installation.md).
 Before an upgrade, read the [changelog](changelog.md) for changes that need you
-to act.
+to act, and the [renamed settings](#upgrade-renamed-settings) and
+[report schema changes](#report-schema-changes) below.
 
 (upgrade-with-pipx-or-uv)=
 ## pipx or uv
@@ -118,5 +119,23 @@ names.
 | `format` | `apply_formatting` (the `--format` option is unchanged) |
 | `pdf_artwork` | `rendered_pdf_artwork`: artwork checks of the final PDF |
 | `figure_artwork` | `included_figure_artwork`: artwork checks of each included PDF figure |
+
+(report-schema-changes)=
+## Report schema changes
+
+A script that reads the [JSON report](report-format.md#the-json-report) may need
+a change when its `schema_version` increases:
+
+- **Version 3** added the outcome `internal_error` (exit code 70) and the
+  severity `suggestion`. Runs that Fledge could not check, such as a missing
+  tool, a timeout or an ambiguous main file, moved from `blocked` to `error`.
+- **Version 2** renamed the finding fields `evidence` to `evidence_kind` and
+  `suggestion` to `next_step`, and added `incomplete`. Hyphenated rule names
+  such as `source-edit-marker` became dotted names such as
+  `source.edit_marker`. `settings` records `format`, `pdf_artwork` and
+  `figure_artwork` under their [current names](#upgrade-renamed-settings). In
+  `fledge doctor` reports, a rejected request became `execution.request` and an
+  internal error `execution.internal`; they were `configuration.invalid` and
+  `execution.error`.
 
 Next: after an upgrade, [check your setup](doctor.md) again with `fledge doctor`.

@@ -147,7 +147,7 @@ SAMPLES = (
     Sample("missing-input", "reports.md", ("inspect", "paper"), exit_code=4, stream="stderr"),
     Sample(
         "inspect-compact",
-        "workflow-reference.md",
+        "report-format.md",
         (*INSPECT_ARGUMENTS, "--output-format", "compact"),
         exit_code=BLOCKED_EXIT_CODE,
         paper=DEMO_PAPER,

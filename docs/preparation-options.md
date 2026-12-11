@@ -378,7 +378,7 @@ fledge inspect ./paper --output-format ci
 Grayscale previews are PNG pages kept outside the source ZIP: under `previews/`
 in a preparation output, or in a new or empty `--preview-output` folder for `check` and
 `pdf check`. Preview export and bundle publication succeed or roll back together.
-[Report formats](workflow-reference.md#report-formats) describes the HTML, CI and
+[Report formats](report-format.md) describes the HTML, CI and
 diagnostic outputs.
 
 Next: [copy text into a submission form](submission-text.md).

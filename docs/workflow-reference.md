@@ -3,8 +3,9 @@
 This page holds the technical detail behind [how Fledge works](workflow.md): the
 limits of a job, how external tools run in the sandbox, the optional tools and the
 macOS preparations for Biber and LuaLaTeX. It also lists the implemented areas, the
-settings tables, the report formats, redaction and the LaTeX syntax that the scanner
-follows.
+settings tables and the LaTeX syntax that the scanner follows.
+[Report formats]{#report-formats} and [redaction]{#redaction} have a
+[page of their own](report-format.md).
 
 ## Size, time and memory limits
 
@@ -291,78 +292,6 @@ and the built-in defaults. See [configuration](configuration.md) for discovery.
 `fledge pdf check FILE` reports settings that need a source project (source/PDF
 metadata matching, input-figure font and artwork policies) as info "not run"
 instead of blocking.
-
-## Report formats
-
-The default terminal report puts blocking failures first, then inconclusive checks
-and warnings. Each finding shows its code, name, location, observed issue and
-next step. Passed results and scope notes are counted but listed only with
-`--show-passed` in terminal, compact and CI output; JSON and HTML always list
-them. Terminal, compact, CI and HTML output add an `Evidence:` excerpt: the first
-three recorded items and a count of the rest. The excerpt is left out when it only
-repeats the message or the finding's location. A terminal report with more than
-20 changes summarizes them by kind unless `--diff` is given; compact output
-always summarizes, and JSON lists every change. Colors are decoration only.
-Every format except JSON uses the same order, shows a finding repeated in
-several stages once, summarizes checks that did not run after a failed step,
-and labels the statuses `skipped` and `not_applicable` as `not checked` and
-`not applicable`. JSON keeps every copy and the raw status values.
-
-Compact output writes one plain line per finding with no table, ANSI styling or
-hard wrapping; embedded newlines are escaped. Progress goes to stderr, and
-`--quiet` suppresses it. `--json` is an alias for `--output-format json` and
-writes only JSON to stdout. On the demo paper of the [home page](index.md):
-
-```sh
-fledge inspect paper --output-format compact
-```
-
-% Begin generated sample: inspect-compact
-
-```text
-blocked | 2 errors, 1 warning, 0 inconclusive, 3 not applicable, 2 passed results | scope: source and bibliography checks; compilation and PDF checks not run
-document: main.tex
-settings: defaults (no settings file)
-TEX005 error/failed sections/results.tex:4 | Missing source dependencies: \includegraphics names 'figures/speed', but the project has no such file. Fledge looked for figures/speed.pdf, figures/speed.png, figures/speed.jpg, figures/speed.mps, figures/speed.jpeg (+11 more). | next: Add the file to the project or correct the name in \includegraphics.
-BIB101 error/failed sections/results.tex:2 [bibliography coverage and fields] | Source citation coverage: Citation key 'missing2025' has no entry in refs.bib. | next: Correct the citation key, or add an entry with this key to the bibliography file.
-TEX001 warning/failed sections/results.tex:7 | Unfinished text markers: Possible unfinished editing or placeholder text: 'TODO'. | next: Finish or remove the marked draft text after reviewing its context.
-verdict: Blocked: 2 problems to fix. Start with TEX005 (Missing source dependencies) at sections/results.tex:4.
-```
-
-% End generated sample
-
-```{note}
-New after Fledge 0.4.0: the wording of this output. [Install the development version](installation.md#install-development-version)
-to see the same output before the next release.
-```
-
-`--html-report FILE` writes an escaped offline report with recorded-region
-diagrams, source diffs, file inventories and bounded before/after PDF pages.
-Affected pages have an optional difference overlay. Eight page pairs and 12 MiB
-of PNG data are shared across the run; omitted or unavailable previews are
-labeled. Image bytes stay outside JSON and are embedded only in HTML. Capture
-does not change comparison verdicts. See [visual differences](reports.md#visual-pdf-differences).
-`--output-format html` writes the same document to stdout. `--output-format ci`
-emits escaped GitHub Actions annotations. `--diagnostics ZIP` exports sanitized
-reports and diffs as **unverified diagnostic material**, never a submission
-package. Grayscale previews go to `--preview-output DIR`, or under `previews/`
-in a successful preparation output. `--report FILE` saves JSON even when a run
-is blocked; a successful `prepare` always saves `report.json` with its output.
-
-## Redaction
-
-Known credential patterns and credential-bearing URLs are redacted in every
-report format, including settings, tool inventories and diffs. A plain URL
-username (`ssh://git@host`) or a `mailto:` address is not a secret, whereas
-`user:password@` and token-like usernames are redacted; short secrets are
-replaced only as whole words. A setting or tool record whose name ends like a
-credential's (`password`, `api_key`, `token`) has its value redacted wherever it
-appears. The keys of a finding's `details` name what the check observed, so they
-never mark a value as a secret: BIB107 lists the words of a title under `tokens`,
-and those words stay visible; the text of the details is still searched for
-credentials. Redaction protects report handoff. It does not
-remove credentials from the submitted sources; the opt-in `PRV004` secret scan
-finds candidates there.
 
 ## Supported source syntax
 
