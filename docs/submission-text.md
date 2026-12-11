@@ -24,6 +24,9 @@ code 4; with `--json` they print an object with `schema_version` and `error` (th
 message) to stdout as well as the message to stderr. Missing optional fields do not
 make a preview fail.
 
+(portal-metadata)=
+## Compare with the submission portal
+
 `--compare-metadata FILE` cross-checks extracted title, abstract, keywords and
 literal authors against a JSON file exported from a submission portal (such as
 `{"title": "...", "abstract": "...", "keywords": [...], "authors": [...]}`). It

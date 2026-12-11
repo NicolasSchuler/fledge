@@ -390,7 +390,7 @@ where they carry a reason and are reviewed; see
 A silenced suggestion leaves the findings. The terminal and compact reports count
 it, and the JSON report lists it under `execution.silenced_suggestions`. The
 comments stay in the submitted sources unless you
-[remove comments](preparation-options.md).
+[remove comments](preparation-options.md#remove-comments).
 
 ## Visual PDF differences
 
