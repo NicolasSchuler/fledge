@@ -41,7 +41,16 @@ Issues = "https://github.com/NicolasSchuler/fledge/issues"
 Changelog = "https://github.com/NicolasSchuler/fledge/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
-docs = ["sphinx>=8,<10", "myst-parser>=4,<6"]
+# Furo uses calendar versions with no promise of compatibility, so it has a floor only and
+# uv.lock pins the version that the strict build is tested with.
+docs = [
+    "sphinx>=8,<10",
+    "myst-parser>=4,<6",
+    "furo>=2025.12.19",
+    "sphinx-copybutton>=0.5.2,<0.6",
+    "sphinx-design>=0.8,<0.9",
+    "sphinx-notfound-page>=1.1,<2",
+]
 build = ["build>=1.2,<2"]
 # The language server (`fledge lsp`) is the only part that needs pygls; every other
 # command runs without it.

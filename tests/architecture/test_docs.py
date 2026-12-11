@@ -65,6 +65,10 @@ FROZEN_PUBLISHED_PATHS = (
 FROZEN_README_IMAGES = ("docs/_static/logo.png",)
 # Stands for an f-string part that is known only at run time; it ends any address.
 RUN_TIME_PART = "\x00"
+# A MyST note fenced with backticks, also indented in a list item or a glossary entry.
+MYST_NOTE = re.compile(r"^( *)```\{note\}\n(.*?)^\1```$", re.MULTILINE | re.DOTALL)
+# What marks a section that only the development version documents, with any version.
+MAIN_ONLY_MARK = re.compile(r"new after fledge \d", re.IGNORECASE)
 
 
 def _generator():
@@ -430,6 +434,33 @@ class DocumentationTests(unittest.TestCase):
         for tool in sorted(OPTIONAL_TOOLS | {"biber"}):
             with self.subTest(tool=tool):
                 self.assertIn(f"| `{tool}` |", guide)
+
+    def test_sections_newer_than_the_release_carry_one_note_naming_it(self) -> None:
+        """Check the notes that mark what only the development version has.
+
+        Each is a MyST note that starts "New after Fledge <__version__>:" and links the
+        section of installation.md that installs main. docs/conf.py shows the site's banner
+        only while a page has a note naming the current version, so a note that the release
+        commit leaves behind when it changes __version__ would stay without the banner that
+        explains it; it fails here instead.
+        """
+        from latexprep import __version__
+
+        for path in sorted((ROOT / "docs").glob("*.md")):
+            text = path.read_text(encoding="utf-8")
+            notes = [
+                " ".join(match.group(2).split())
+                for match in MYST_NOTE.finditer(text)
+                if MAIN_ONLY_MARK.search(match.group(2))
+            ]
+            link = "(#install-development-version)"
+            if path.name != "installation.md":
+                link = "(installation.md#install-development-version)"
+            with self.subTest(page=path.name):
+                self.assertEqual(len(notes), len(MAIN_ONLY_MARK.findall(text)))
+                for note in notes:
+                    self.assertTrue(note.startswith(f"New after Fledge {__version__}: "), note)
+                    self.assertIn(link, note)
 
 
 def _assert_settings_reference_covers_all_fields(

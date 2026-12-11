@@ -71,10 +71,31 @@ Fledge is not on PyPI yet; a release there, as `fledge-latex`, is planned. Until
 then, install a release tag straight from GitHub into its own environment with
 either tool. Both need Git:
 
+::::{tab-set}
+:sync-group: installer
+
+:::{tab-item} pipx
+:sync: pipx
+
 ```sh
 pipx install "git+https://github.com/NicolasSchuler/fledge.git@v0.4.0"
-# or
+```
+
+:::
+
+:::{tab-item} uv
+:sync: uv
+
+```sh
 uv tool install "git+https://github.com/NicolasSchuler/fledge.git@v0.4.0"
+```
+
+:::
+::::
+
+Then check that the command runs:
+
+```sh
 fledge --version
 ```
 
@@ -92,10 +113,52 @@ The language server that shows findings in an editor (`fledge lsp`) needs one mo
 package, which comes with the `lsp` extra; [see findings in your editor](editor-integration.md#install-the-server)
 has the commands.
 
+```{note}
+New after Fledge 0.4.0: the language server. [Install the development version](#install-development-version)
+to use it before the next release.
+```
+
 ```{warning}
 The PyPI package named `fledge` is an unrelated project, so `pip install fledge`
 does not install this tool. Fledge's own distribution is named `fledge-latex`.
 ```
+
+(install-development-version)=
+## Install the development version
+
+These pages describe the `main` branch, which can be ahead of the newest release. A
+note that starts "New after Fledge" and the number of that release marks what the
+release does not have yet. To use it now, install `main` instead of a tag, here with
+the `lsp` extra for the [language server](editor-integration.md):
+
+::::{tab-set}
+:sync-group: installer
+
+:::{tab-item} pipx
+:sync: pipx
+
+```sh
+pipx install --force "fledge-latex[lsp] @ git+https://github.com/NicolasSchuler/fledge.git@main"
+```
+
+:::
+
+:::{tab-item} uv
+:sync: uv
+
+```sh
+uv tool install --force "fledge-latex[lsp] @ git+https://github.com/NicolasSchuler/fledge.git@main"
+```
+
+:::
+::::
+
+`--force` replaces an installed release. `main` is tested but not released, so it
+changes between releases: run the command again to get the newest changes, or go
+back to a release with the command of [Install with pipx or uv](#install-with-pipx-or-uv)
+and `--force`. For the [macOS installer](#macos-installer), first
+[uninstall](#upgrade-or-uninstall) a release you installed with it, then clone
+without `--branch v0.4.0`, which checks out `main`.
 
 ## Manual installation from source
 
@@ -176,6 +239,13 @@ configured check's optional tool is missing, `missing_optional_tools` (`fail`,
 `warn` or `skip`; see [missing optional tools](configuration.md#missing-optional-tools))
 controls how the gap is reported — a missing tool never counts as a pass. Fledge
 never installs tools during a run.
+
+```{note}
+New after Fledge 0.4.0: most tools in this table, among them every prose tool with
+the bundled `FledgeAcademic` Vale style and the `academic-prose` preset, and
+`missing_optional_tools`. [Install the development version](#install-development-version)
+to use them before the next release.
+```
 
 % Begin generated optional-tools: run scripts/generate_check_docs.py; do not edit by hand.
 

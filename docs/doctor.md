@@ -46,6 +46,11 @@ where Biber first needs a prepared copy (see
 [Biber on macOS](workflow-reference.md#biber-on-macos)). If formatting is
 enabled, the built-in source is formatted through `tex-fmt`.
 
+```{note}
+New after Fledge 0.4.0: the `Next:` line after a pass. [Install the development version](installation.md#install-development-version)
+to see it before the next release.
+```
+
 Only enabled additional measurements, source transforms and optional linters cause advisory
 probes of their tools, specifically `qpdf`, MuPDF (`mutool`), `pdftohtml`, Ghostscript
 (`gs`), `verapdf`, `tex-fmt`, `chktex` (when `CHK001` is selected), `biber` (when

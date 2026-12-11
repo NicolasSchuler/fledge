@@ -1,5 +1,19 @@
-/* Let long configuration keys wrap within the surrounding prose. */
-div.body code.literal > span.pre {
+/* Furo already lets long inline code wrap in prose: its article sets overflow-wrap to
+   break-word, which breaks a word only when it is wider than the line, so short codes
+   such as TEX001 stay whole, and wide tables and code blocks scroll instead. */
+
+/* The name in the first column of a table, such as a preset or a setting, is what a
+   reader looks up; keep it on one line instead of breaking it at a hyphen. */
+article td:first-child code.literal {
+    white-space: nowrap;
+}
+
+/* The announcement banner wraps on a narrow screen instead of scrolling sideways. */
+.announcement {
+    height: auto;
+    min-height: var(--header-height);
+}
+
+.announcement-content {
     white-space: normal;
-    overflow-wrap: anywhere;
 }

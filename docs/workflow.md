@@ -71,6 +71,11 @@ your project ──copy──▶ snapshot ──build──▶ baseline PDF
 | `fledge rules` and `fledge rule CODE` | List the checks, or explain one ([catalogue](checks.md)) |
 | `fledge lsp` | Serves the checks of `inspect` to an editor, which shows the findings on open and save ([details](editor-integration.md)) |
 
+```{note}
+New after Fledge 0.4.0: `fledge lsp`. [Install the development version](installation.md#install-development-version)
+to use it before the next release.
+```
+
 INPUT is the paper's folder or ZIP. A `.tex` file works too: `fledge check
 paper/main.tex` means `fledge check paper --main main.tex`, and a note says so.
 `--main` is relative to INPUT, but a path into INPUT from the current folder, such

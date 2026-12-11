@@ -38,6 +38,14 @@ image resolution stay as placeholders for you to fill in.
 
 % End generated presets.
 
+```{note}
+New after Fledge 0.4.0: the `academic-prose` preset, the prose checks of the
+`camera-ready` preset, and the review presets' `[checks] advisory` lists. The
+`anonymous-review` and `camera-ready` presets of 0.4.0 still block on `MAN012`,
+`MAN014` and `MAN015`. [Install the development version](installation.md#install-development-version)
+to use the presets as described here before the next release.
+```
+
 ```sh
 fledge init --list
 fledge init /path/to/paper --preset arxiv
@@ -152,6 +160,11 @@ shipped `.bbl` covers every cited key (`BIB109`) and whether a shipped biblatex
 `submission_checks.biblatex_bbl_format_version`).
 
 ### Report a check without letting it block
+
+```{note}
+New after Fledge 0.4.0: `[checks] advisory`. [Install the development version](installation.md#install-development-version)
+to use it before the next release.
+```
 
 A check that you switch on, such as `require_float_labels`, is a requirement: a
 violation, or a result that cannot be decided, is an error and blocks the run.

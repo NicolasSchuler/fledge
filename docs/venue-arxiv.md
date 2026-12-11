@@ -44,6 +44,12 @@ Comments cannot be removed from a source file that is not UTF-8, such as Latin-1
 `TEX201`. [Convert the file](troubleshooting.md#tex328-a-source-file-that-is-not-utf-8),
 or set `comment_policy = "retain"` and remove the comments yourself.
 
+```{note}
+New after Fledge 0.4.0: a source file that is not UTF-8 is read (`TEX328`). Fledge 0.4.0
+cannot read such a file (`TEX301`), so the checks of its text are inconclusive. [Install the development version](installation.md#install-development-version)
+to use this before the next release.
+```
+
 ## Fill in the placeholders
 
 The generated `fledge.toml` leaves values that change over time as commented

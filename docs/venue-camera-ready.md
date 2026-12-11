@@ -34,6 +34,14 @@ repeating `--preset` (for example `--preset camera-ready --preset arxiv`).
 | Bibliography | DOIs for articles/proceedings (`BIB104`), title capitalization (`BIB107`), fuzzy duplicates (`BIB108`), unescaped TeX specials (`BIB114`), author list syntax (`BIB115`), ISBN/ISSN checksums (`BIB116`), field hygiene (`BIB117`) and classic BibTeX ordering (`BIB118`) |
 | Prose & readability | Non-blocking offline prose linting via `typos`, `harper-cli`, `vale` (built-in spelling and the bundled `FledgeAcademic` style), and `proselint` (`STY402`), GNU `style` readability and long-sentence alerts (`STY403`, threshold 45 words), plus opt-in LanguageTool Plus (`NET010`, inactive until `--online` is passed; when copied via `fledge init`, pass `--config fledge.toml --online` to confirm prose upload). Missing optional prose tools warn under `missing_optional_tools = "warn"` |
 
+```{note}
+New after Fledge 0.4.0: this preset runs the prose checks, reports `MAN012`, `MAN014`
+and `MAN017` as warnings through `[checks] advisory`, and no longer checks the order of
+first references (`MAN015`).
+[Install the development version](installation.md#install-development-version)
+to use the preset as described here before the next release.
+```
+
 The first run often stops at `PDF206`, because LaTeX writes no PDF Title by
 default. Set one with hyperref in the preamble:
 
