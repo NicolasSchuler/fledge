@@ -45,8 +45,8 @@ direct. No Fledge result guarantees that a venue will accept a submission.
 - **Builds see neither personal TeX trees nor personal fonts.** A class or package
   in `TEXMFHOME` (such as `~/Library/texmf` or `~/texmf`) or in `TEXMFLOCAL`
   (`/usr/local/texlive/texmf-local`), and a font installed only for your account
-  (`~/Library/Fonts`, `~/.fonts`), are invisible to the build, as they would be to
-  the receiving service. Put such files into the project. Fonts in the system font
+  (`~/Library/Fonts`, `~/.fonts`), are invisible to the build, as they would be when
+  the venue compiles your paper. Put such files into the project. Fonts in the system font
   folders are visible, and `BLD108` warns that an archive using them will not rebuild
   on a computer without them.
 - **Only pdfLaTeX, XeLaTeX and LuaLaTeX build documents.** The DVI route (`latex`

@@ -53,6 +53,10 @@ warnings as errors and suppresses none. Its local source/test/example links are
 copied into the HTML output as downloads. The HTML build does not validate the
 current availability of external websites; the weekly [link check](#link-check) does.
 
+Before writing or changing a page, read [writing documentation](writing-docs.md): where
+a page goes, its word budget, the one home of each repeated fact, the words to use, and
+which test enforces each rule.
+
 The [Sphinx Markdown documentation](https://www.sphinx-doc.org/en/master/usage/markdown.html)
 describes enabling MyST, and the
 [MyST cross-reference documentation](https://myst-parser.readthedocs.io/en/latest/syntax/cross-referencing.html)
@@ -883,6 +887,7 @@ not require a new plugin framework.
 ```{toctree}
 :hidden:
 
+writing-docs
 modules
 check-backlog
 parallelization-benchmark

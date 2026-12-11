@@ -58,7 +58,7 @@ your project ──copy──▶ snapshot ──build──▶ baseline PDF
 | --- | --- |
 | `fledge inspect INPUT` | Source and bibliography checks on the snapshot; no build, so no TeX needed |
 | `fledge check INPUT` | Those checks plus the baseline build and PDF checks |
-| `fledge prepare INPUT --dry-run` | `check` plus a preview of requested changes; no bundle (add `--diff` to see each edit) |
+| `fledge prepare INPUT --dry-run` | `check` plus a preview of requested changes; no submission ZIP (add `--diff` to see each edit) |
 | `fledge prepare INPUT --output DIR` | Every step above |
 | `fledge bib check INPUT` | Bibliography checks only |
 | `fledge fmt INPUT --check` | Read-only `tex-fmt` formatting check |

@@ -107,6 +107,34 @@ HERE_DOCUMENT = re.compile(r"<<(-?)[ \t]*(['\"]?)([^\s'\"<>;&|()]+)\2")
 MYST_NOTE = re.compile(r"^( *)```\{note\}\n(.*?)^\1```$", re.MULTILINE | re.DOTALL)
 # What marks a section that only the development version documents, with any version.
 MAIN_ONLY_MARK = re.compile(r"new after fledge \d", re.IGNORECASE)
+# The words that docs/writing-docs.md bans from the user pages, as whole words in any case.
+# "bundle" and "bundles" name the output, which is the submission ZIP; "bundled" is fine.
+BANNED_TERMS = re.compile(
+    r"\b(?:receiving\s+services?|fixtures?|publication\s+commits?|bundles?)\b", re.IGNORECASE
+)
+# The pages for contributors, which list or use those words, and the changelog, which keeps
+# the words of each release. Every other docs/*.md page is a user page.
+PAGES_WITHOUT_TERM_RULES = frozenset(
+    {
+        "changelog.md",
+        "check-backlog.md",
+        "development.md",
+        "modules.md",
+        "parallelization-benchmark.md",
+        "parallelization-plan.md",
+        "writing-docs.md",
+    }
+)
+# The opening or closing line of a fenced block, with backticks, tildes or colons.
+FENCE = re.compile(r"^[ \t]*(?P<fence>`{3,}|~{3,}|:{3,})[ \t]*(?P<info>.*?)[ \t]*$")
+# The MyST directives whose body is code, file names or image options rather than prose.
+NON_PROSE_DIRECTIVES = frozenset(
+    {"code", "code-block", "sourcecode", "literalinclude", "include", "toctree", "image"}
+)
+# An option line, such as ":hidden:" or ":language: text", at the start of a directive.
+DIRECTIVE_OPTION = re.compile(r"^[ \t]*:[\w-]+:(?:[ \t]|$)")
+# An inline code span, also a role's target such as {term}`venue`; it never spans a blank line.
+CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n).)+?(?<!`)\1(?!`)", re.DOTALL)
 
 
 def _generator():
@@ -562,6 +590,74 @@ class DocumentationTests(unittest.TestCase):
         ]
         self.assertEqual(_shell_comment_lines(script), [0, 1, 2, 3, 15])
 
+    def test_the_user_pages_avoid_the_words_that_the_writing_guide_bans(self) -> None:
+        """Check the hand-written prose of the user pages for the words of ``BANNED_TERMS``.
+
+        docs/writing-docs.md names the plain word to use instead: the venue or the submission
+        system for "receiving service", a test document or sample paper for "fixture", writing
+        the output folder for "publication commit", and the submission ZIP for "bundle". Quoted
+        output, code and generated blocks keep their words, and so do the contributor pages
+        and the changelog in ``PAGES_WITHOUT_TERM_RULES``.
+        """
+        pages = sorted((ROOT / "docs").glob("*.md"))
+        self.assertLessEqual(
+            PAGES_WITHOUT_TERM_RULES, {path.name for path in pages}, "an excluded page is gone"
+        )
+        user_pages = [path for path in pages if path.name not in PAGES_WITHOUT_TERM_RULES]
+        self.assertGreater(len(user_pages), 25, "too few user pages; is the exclusion stale?")
+        found = [
+            f"docs/{path.name}:{line}: {words}"
+            for path in user_pages
+            for line, words in _banned_terms(path.read_text(encoding="utf-8"))
+        ]
+        self.assertEqual(found, [], "use the plain words that docs/writing-docs.md names")
+
+    def test_banned_words_count_only_in_prose(self) -> None:
+        """Check where ``_banned_terms`` finds a banned word, and that "bundled" is none."""
+        page = "\n".join(
+            [
+                "---",
+                "orphan: true",
+                "---",
+                "The receiving service runs BibTeX, and a test fixture",
+                "shows the publication commits and the bundles.",
+                "Fledge bundled the fonts; `bundle`, ``a `fixture` here`` and {term}`bundle`.",
+                "% A MyST comment about the bundle.",
+                "% Begin generated sample: doctor-passed",
+                "doctor.fixture_passed  Setup fixture passed",
+                "% End generated sample",
+                "```text",
+                "the bundle of a sample",
+                "```",
+                "```{literalinclude} ../tests/golden/bundle.txt",
+                ":language: text",
+                "```",
+                "````{note}",
+                ":class: bundle",
+                "A note is prose, so its bundle counts.",
+                "```sh",
+                "fledge prepare paper -o bundle",
+                "```",
+                "````",
+                ":::{dropdown} The title of a bundle",
+                ":::",
+                "A word wrapped by the receiving",
+                "Service counts on the line where it starts.",
+            ]
+        )
+        self.assertEqual(
+            _banned_terms(page),
+            [
+                (4, "receiving service"),
+                (4, "fixture"),
+                (5, "publication commits"),
+                (5, "bundles"),
+                (19, "bundle"),
+                (24, "bundle"),
+                (26, "receiving Service"),
+            ],
+        )
+
     def test_every_public_cli_option_is_documented(self) -> None:
         docs_text = "\n".join(
             path.read_text(encoding="utf-8")
@@ -917,6 +1013,101 @@ def _scan_shell_line(line: str, quote: str) -> tuple[bool, str, list[re.Match[st
         previous = line[column] if column < len(line) else " "
         column += 1
     return False, quote, here_documents
+
+
+def _banned_terms(text: str) -> list[tuple[int, str]]:
+    """Find the words of ``BANNED_TERMS`` in the hand-written prose of a page.
+
+    Args:
+        text: The Markdown of a page.
+
+    Returns:
+        The line number and the words of each match in order, with a line break between two
+        words written as a blank.
+    """
+    prose = CODE_SPAN.sub(
+        lambda span: "\n" * span.group(0).count("\n"), "\n".join(_prose_lines(text))
+    )
+    return [
+        (prose.count("\n", 0, match.start()) + 1, " ".join(match.group(0).split()))
+        for match in BANNED_TERMS.finditer(prose)
+    ]
+
+
+def _prose_lines(text: str) -> list[str]:
+    """Return the lines of a page with everything but its hand-written prose left out.
+
+    Left out are the front matter, MyST comments, the blocks between a ``% Begin generated``
+    and a ``% End generated`` line of either generator, fenced code blocks, the bodies of the
+    directives in ``NON_PROSE_DIRECTIVES``, and the option lines of the other directives, such
+    as a note or a dropdown, whose bodies are prose and stay.
+
+    Args:
+        text: The Markdown of a page.
+
+    Returns:
+        One string per line of the page: the line itself, or an empty string for a line that
+        was left out, so that lines keep their numbers.
+    """
+    lines = text.split("\n")
+    prose = [""] * len(lines)
+    start = lines.index("---", 1) + 1 if lines[0] == "---" else 0
+    open_fences: list[tuple[str, bool]] = []  # each open fence, and whether its body is prose
+    generated = options = False
+    for index in range(start, len(lines)):
+        line = lines[index]
+        fence = FENCE.match(line)
+        closes = fence is not None and _closes_the_innermost_fence(fence, open_fences)
+        if open_fences and not open_fences[-1][1]:
+            if closes:
+                open_fences.pop()
+            continue
+        if generated or line.startswith("% Begin generated"):
+            generated = not line.startswith("% End generated")
+        elif closes:
+            open_fences.pop()
+            options = False
+        elif fence is not None:
+            title = _prose_directive_title(fence["info"])
+            options = title is not None
+            open_fences.append((fence["fence"], options))
+            prose[index] = title or ""
+        elif not (options and DIRECTIVE_OPTION.match(line)):
+            options = False
+            prose[index] = "" if line.lstrip().startswith("%") else line
+    return prose
+
+
+def _closes_the_innermost_fence(fence: re.Match[str], open_fences: list[tuple[str, bool]]) -> bool:
+    """Say whether a fence line closes the innermost open fence.
+
+    Args:
+        fence: A match of ``FENCE``.
+        open_fences: Each open fence, innermost last, with whether its body is prose.
+
+    Returns:
+        Whether the line has no info string and at least as many of the same characters.
+    """
+    if not open_fences or fence["info"]:
+        return False
+    opened = open_fences[-1][0]
+    return fence["fence"][0] == opened[0] and len(fence["fence"]) >= len(opened)
+
+
+def _prose_directive_title(info: str) -> str | None:
+    """Return the title of a directive whose body is prose, such as a dropdown's.
+
+    Args:
+        info: The info string after an opening fence, such as ``{note}`` or ``sh``.
+
+    Returns:
+        The text after the directive's name, empty for none, or None for a code block or a
+        directive in ``NON_PROSE_DIRECTIVES``.
+    """
+    directive = re.match(r"\{([\w-]+)\}[ \t]*", info)
+    if directive is None or directive[1] in NON_PROSE_DIRECTIVES:
+        return None
+    return info[directive.end() :]
 
 
 def _assert_valid_cli_invocation(test: unittest.TestCase, invocation: str) -> None:
