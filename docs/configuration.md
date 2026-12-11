@@ -220,7 +220,7 @@ reports the gap:
 - `skip`: record an informational skipped note without changing the exit code.
 
 A missing optional tool never counts as a pass under any policy. See
-[optional tools](installation.md#optional-tools) for the full list of optional
+[optional tools](workflow-reference.md#optional-tools) for the full list of optional
 tools and the checks that use them.
 
 ### Describe the receiving service
@@ -252,7 +252,7 @@ exists is used, and the others are ignored:
 5. `pyproject.toml` containing `[tool.fledge]` (or the older `[tool.latex-prep]`)
 
 The two `latex-prep` file names are the older spellings; see
-[migrating from latex-prep](installation.md#migrating-from-latex-prep). They rank
+[migrating from latex-prep](upgrade.md#migrating-from-latex-prep). They rank
 above `pyproject.toml`, so a leftover `latex-prep.toml` shadows a `[tool.fledge]`
 table beside it. A `pyproject.toml` without a `[tool.fledge]` or `[tool.latex-prep]`
 table is skipped, but one that is not valid TOML stops the run with "Cannot read

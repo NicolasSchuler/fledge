@@ -91,4 +91,4 @@ with its bug report form. [Getting help](troubleshooting.md#getting-help) lists
 what to include, such as the ZIP that `--diagnostics` writes. Fledge sends nothing
 automatically.
 
-Next: [look up a command](commands.md).
+Next: [upgrade Fledge](upgrade.md).

@@ -9,7 +9,7 @@ explains any code, and [fix or accept a finding](findings.md) shows how to read 
 | Problem | Next step |
 | --- | --- |
 | Command not found | After `pipx install`, run `pipx ensurepath` and open a new terminal. With the installer, use `~/.local/bin/fledge`; with manual setup, activate the environment and try `python -m latexprep --help`. |
-| Installer refuses an existing destination | Choose a fresh `--prefix` and a `--bin-dir` without a `fledge` launcher, or [uninstall](installation.md#upgrade-or-uninstall) first. |
+| Installer refuses an existing destination | Choose a fresh `--prefix` and a `--bin-dir` without a `fledge` launcher, or [uninstall](upgrade.md#upgrade-macos-installer) first. |
 | Blocked, exit code 3 | The paper needs a fix. Start with the finding that the last line names; see [fix or accept a finding](findings.md). |
 | A finding you think is wrong | See [when you disagree](findings.md#when-you-disagree): an ignore comment, `--ignore`, a suppression or an accepted exception. |
 | A tool or the sandbox is unavailable (exit 4) | See [tool unavailable](#tool-unavailable). |

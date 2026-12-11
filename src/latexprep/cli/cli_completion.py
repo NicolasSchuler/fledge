@@ -1,7 +1,7 @@
 """Shell completion of check codes and main files for the ``fledge`` command line.
 
 Click completes commands, options, choices and paths by itself once a shell loads its
-completion script (``_FLEDGE_COMPLETE=zsh_source fledge``, see the workflow page). This
+completion script (``_FLEDGE_COMPLETE=zsh_source fledge``, see the installation page). This
 module adds what Click cannot know: the check codes and code prefixes that ``--select``,
 ``--ignore``, ``fledge rule`` and ``fledge rules`` accept, and the ``.tex`` files inside
 INPUT that ``--main`` may name. Completion must answer quickly and never fail, so the

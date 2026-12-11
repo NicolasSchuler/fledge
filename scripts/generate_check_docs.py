@@ -55,7 +55,7 @@ DOCUMENT = ROOT / "docs" / "checks.md"
 SETTINGS_DOCUMENT = ROOT / "docs" / "settings-reference.md"
 CONFIGURATION_DOCUMENT = ROOT / "docs" / "configuration.md"
 REPORTS_DOCUMENT = ROOT / "docs" / "reports.md"
-INSTALLATION_DOCUMENT = ROOT / "docs" / "installation.md"
+WORKFLOW_REFERENCE_DOCUMENT = ROOT / "docs" / "workflow-reference.md"
 
 BEGIN = "% Begin generated catalogue: run scripts/generate_check_docs.py; do not edit by hand.\n"
 END = "% End generated catalogue.\n"
@@ -437,7 +437,7 @@ def generated_suggestions() -> str:
 
 
 def generated_optional_tools() -> str:
-    """Generate the optional external tools table for ``docs/installation.md``."""
+    """Generate the optional external tools table for ``docs/workflow-reference.md``."""
     tools = sorted(OPTIONAL_TOOLS | {"biber"})
     missing = sorted(set(tools) - set(OPTIONAL_TOOL_DESCRIPTIONS))
     if missing:
@@ -493,8 +493,8 @@ def render_reports_document(document: str) -> str:
     return _replace_block(document, BEGIN_SUGGESTIONS, END_SUGGESTIONS, generated_suggestions())
 
 
-def render_installation_document(document: str) -> str:
-    """Render the generated optional-tools table in ``docs/installation.md``."""
+def render_workflow_reference_document(document: str) -> str:
+    """Render the generated optional-tools table in ``docs/workflow-reference.md``."""
     return _replace_block(
         document, BEGIN_OPTIONAL_TOOLS, END_OPTIONAL_TOOLS, generated_optional_tools()
     )
@@ -505,7 +505,7 @@ TARGETS: tuple[tuple[Path, Callable[[str], str]], ...] = (
     (SETTINGS_DOCUMENT, render_settings_document),
     (CONFIGURATION_DOCUMENT, render_configuration_document),
     (REPORTS_DOCUMENT, render_reports_document),
-    (INSTALLATION_DOCUMENT, render_installation_document),
+    (WORKFLOW_REFERENCE_DOCUMENT, render_workflow_reference_document),
 )
 
 

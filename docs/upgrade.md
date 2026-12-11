@@ -1,0 +1,109 @@
+# Upgrade Fledge
+
+How you upgrade or remove Fledge depends on how you [installed it](installation.md).
+Before an upgrade, read the [changelog](changelog.md) for changes that need you
+to act.
+
+(upgrade-with-pipx-or-uv)=
+## pipx or uv
+
+To upgrade, run the install command again with the newer tag from the
+[tags page](https://github.com/NicolasSchuler/fledge/tags) and `--force`:
+
+::::{tab-set}
+:sync-group: installer
+
+:::{tab-item} pipx
+:sync: pipx
+
+```sh
+pipx install --force "git+https://github.com/NicolasSchuler/fledge.git@v0.4.0"
+```
+
+:::
+
+:::{tab-item} uv
+:sync: uv
+
+```sh
+uv tool install --force "git+https://github.com/NicolasSchuler/fledge.git@v0.4.0"
+```
+
+:::
+::::
+
+The [development version](installation.md#install-development-version) upgrades
+the same way: run its command again. To remove Fledge:
+
+::::{tab-set}
+:sync-group: installer
+
+:::{tab-item} pipx
+:sync: pipx
+
+```sh
+pipx uninstall fledge-latex
+```
+
+:::
+
+:::{tab-item} uv
+:sync: uv
+
+```sh
+uv tool uninstall fledge-latex
+```
+
+:::
+::::
+
+(upgrade-macos-installer)=
+## macOS installer
+
+The installer refuses to install over an existing installation. To upgrade,
+uninstall, then run the [installer](installation.md#macos-installer) from the
+newer source, such as a clone of the newer tag.
+
+To uninstall, run the installer from your copy of the source with `--uninstall`,
+first as a preview:
+
+```sh
+bash install.sh --uninstall --dry-run
+bash install.sh --uninstall
+```
+
+Use the same `--prefix` and `--bin-dir` as for the installation; `--yes` skips the
+prompt. Uninstalling removes an existing installation folder only when the
+installer's `.fledge-installer` marker is inside it, and removes the launcher only
+when it runs that folder; otherwise nothing is removed.
+
+It refuses a symlinked installation folder or one that contains your home folder.
+It leaves Homebrew, TeX, Poppler, shell files and your projects untouched.
+
+(migrating-from-latex-prep)=
+## Migrating from latex-prep
+
+Fledge was previously named `latex-prep`. Existing setups keep working:
+
+- The `fledge-latex` distribution also installs a `latex-prep` command. The
+  macOS installer exposes only `fledge`.
+- Settings files named `.latex-prep.toml` and `latex-prep.toml`, and the
+  `[tool.latex-prep]` table in `pyproject.toml`, are still read. In one folder
+  the order is `.fledge.toml`, `fledge.toml`, `.latex-prep.toml`, `latex-prep.toml`
+  and then `pyproject.toml`, so a leftover `latex-prep.toml` shadows a
+  `[tool.fledge]` table beside it (see
+  [discovery and precedence](configuration.md#discovery-and-precedence)). A
+  `pyproject.toml` with both `[tool.fledge]` and `[tool.latex-prep]` is an error.
+- Formatter-off markers with the `latex-prep` prefix are still accepted.
+- The installer leaves installations under the former name untouched.
+- For development, `LATEX_PREP_RUN_INTEGRATION=1` and
+  `LATEXPREP_RUN_SANDBOX_TESTS=1` still enable the live tests.
+- Do not install the former `latex-preparation` distribution next to
+  `fledge-latex`: both provide the `latexprep` module. Use a fresh Python
+  environment, or remove it with `python -m pip uninstall latex-preparation`.
+- Before version 0.3.0, installations from a source checkout were registered as
+  `fledge`. Remove such an installation with `python -m pip uninstall fledge`
+  before installing `fledge-latex` into the same environment. The `fledge`
+  package on PyPI is an unrelated project.
+
+Next: after an upgrade, [check your setup](doctor.md) again with `fledge doctor`.
