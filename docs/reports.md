@@ -9,7 +9,7 @@ build, PDF preservation and the fresh ZIP rebuild.
 
 ```{note}
 New after Fledge 0.4.0: the colors described here, the `Next:` line after a passing
-`inspect` or `check`, and a Not checked line that follows the run's preset.
+`inspect`, `check` or `prepare`, and a Not checked line that follows the run's preset.
 [Install the development version](installation.md#install-development-version)
 to see the summary as described here before the next release.
 ```

@@ -36,6 +36,12 @@ in Type 1 form, the build fails with "Font tcrm1000 at 600 not found" here rathe
 than on your first paper (see [a missing font](troubleshooting.md#a-missing-font)).
 The terminal report ends with a table of the tools it used and their versions
 and, after a pass, a `Next:` line that suggests `fledge inspect` on your paper.
+
+```{note}
+New after Fledge 0.4.0: the `Next:` line after a pass. [Install the development version](installation.md#install-development-version)
+to see it before the next release.
+```
+
 An explicit BibTeX or Biber backend makes that tool required
 and selects a tiny bibliography fixture. With the default automatic strategy,
 the doctor also compiles a tiny cited document through BibTeX and another
@@ -45,11 +51,6 @@ not need it. The Biber fixture takes longest, often 15 to 35 seconds on macOS,
 where Biber first needs a prepared copy (see
 [Biber on macOS](workflow-reference.md#biber-on-macos)). If formatting is
 enabled, the built-in source is formatted through `tex-fmt`.
-
-```{note}
-New after Fledge 0.4.0: the `Next:` line after a pass. [Install the development version](installation.md#install-development-version)
-to see it before the next release.
-```
 
 Only enabled additional measurements, source transforms and optional linters cause advisory
 probes of their tools, specifically `qpdf`, MuPDF (`mutool`), `pdftohtml`, Ghostscript

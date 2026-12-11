@@ -41,9 +41,11 @@ repeating `--preset` (for example `--preset camera-ready --preset arxiv`).
 | Prose & readability | Non-blocking offline prose linting via `typos`, `harper-cli`, `vale` (built-in spelling and the bundled `FledgeAcademic` style), and `proselint` (`STY402`), GNU `style` readability and long-sentence alerts (`STY403`, threshold 45 words), plus opt-in LanguageTool Plus (`NET010`, inactive until `--online` is passed; when copied via `fledge init`, pass `--config fledge.toml --online` to confirm prose upload). Missing optional prose tools warn under `missing_optional_tools = "warn"` |
 
 ```{note}
-New after Fledge 0.4.0: this preset runs the prose checks, reports `MAN012`, `MAN014`
-and `MAN017` as warnings through `[checks] advisory`, and no longer checks the order of
-first references (`MAN015`).
+New after Fledge 0.4.0: the checks `PDF116`, `PDF221` to `PDF223`, `PDF226`, `MAN020`,
+`MAN021`, `PRV008` and `BIB114` to `BIB118`, and the prose checks of this preset
+(`STY402`, `STY403` and `NET010`). The preset reports `MAN012`, `MAN014` and `MAN017` as
+warnings through `[checks] advisory`, and no longer checks the order of first
+references (`MAN015`).
 [Install the development version](installation.md#install-development-version)
 to use the preset as described here before the next release.
 ```

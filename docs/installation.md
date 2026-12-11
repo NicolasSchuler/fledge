@@ -127,9 +127,9 @@ does not install this tool. Fledge's own distribution is named `fledge-latex`.
 ## Install the development version
 
 These pages describe the `main` branch, which can be ahead of the newest release. A
-note that starts "New after Fledge" and the number of that release marks what the
-release does not have yet. To use it now, install `main` instead of a tag, here with
-the `lsp` extra for the [language server](editor-integration.md):
+note that begins with "New after Fledge" marks what the newest release does not have
+yet. To use those features now, install `main` instead of a tag, here with the `lsp`
+extra for the [language server](editor-integration.md):
 
 ::::{tab-set}
 :sync-group: installer

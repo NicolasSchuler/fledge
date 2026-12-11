@@ -70,6 +70,12 @@ placeholders. Copy them from arXiv's current instructions, not from memory:
   (`optimize_pdf_figures`, `optimize_raster_figures`, `convert_svg_to_pdf`,
   `externalize_tikz`, `PKG203`) under `[source_transforms]`.
 
+```{note}
+New after Fledge 0.4.0: `emit_arxiv_readme` and the figure preparation settings.
+[Install the development version](installation.md#install-development-version)
+to use these settings before the next release.
+```
+
 ## Upload a `.bbl` on purpose
 
 An uploaded `.bbl` takes precedence over arXiv's own BibTeX or Biber run, so a

@@ -149,6 +149,12 @@ Three more depend on what the receiving service runs, which you describe as
 shown below: a missing generated `.bbl` (`TEX009`) or index and glossary file
 (`TEX012`), and an engine the service does not offer (`TEX013`).
 
+```{note}
+New after Fledge 0.4.0: `TEX014` to `TEX021`, `PKG009` and `PDF116`.
+[Install the development version](installation.md#install-development-version)
+to run these checks before the next release.
+```
+
 Related opt-in policies check review line numbers (`MAN017`), output driver
 options such as `[pdftex]` and the `psfig` package, which break on a service
 that chooses the engine (`MAN018`, `manuscript_checks.forbid_output_drivers`, on

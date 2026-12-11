@@ -67,6 +67,8 @@ html_logo = "_static/logo-256.png"
 html_favicon = "_static/favicon.png"
 html_static_path = ["_static"]
 html_css_files = ["layout.css"]
+# sidebar/brand.html gives the logo, which sits beside the name "Fledge", an empty alt text.
+templates_path = ["_templates"]
 
 # Copy buttons only on what a reader runs or pastes into a file, never on sample output.
 copybutton_selector = ", ".join(

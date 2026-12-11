@@ -56,9 +56,9 @@ sources, or `submission.zip` when the venue asks for sources.
 | Layout | Layout manipulation such as negative spacing or shrunken margins (`MAN002`, advisory) and floats: a caption on every figure and table (`MAN011`) and labels after their captions (`MAN013`) block; a missing label (`MAN012`) and a float the text never refers to (`MAN014`) are reported as warnings, through `[checks] advisory`; the order of first references (`MAN015`) is a commented-out line of the preset |
 
 ```{note}
-New after Fledge 0.4.0: this preset reports `MAN012` and `MAN014` as warnings through
-`[checks] advisory` and no longer checks the order of first references (`MAN015`), and
-a source file that is not UTF-8 is read (`TEX328`). [Install the development version](installation.md#install-development-version)
+New after Fledge 0.4.0: this preset checks dead regions (`PRV008`), reports `MAN012`
+and `MAN014` as warnings through `[checks] advisory` and no longer checks the order of
+first references (`MAN015`), and a source file that is not UTF-8 is read (`TEX328`). [Install the development version](installation.md#install-development-version)
 to use the preset as described here before the next release.
 ```
 
@@ -85,6 +85,13 @@ Copy these from the venue's current call for papers:
   `pdf_figure_strip_metadata = true` / `raster_strip_metadata = true` under
   `[source_transforms]` (`PKG203`): copy-only figure metadata stripping during
   `prepare`.
+
+```{note}
+New after Fledge 0.4.0: `strip_dead_regions`, `strip_image_metadata`,
+`pdf_figure_strip_metadata` and `raster_strip_metadata`.
+[Install the development version](installation.md#install-development-version)
+to use these settings before the next release.
+```
 
 ## What Fledge cannot see
 

@@ -129,6 +129,9 @@ class WorkflowSafeguardTests(unittest.TestCase):
         self.assertIn("uv run --no-sync python -m sphinx -n -W --keep-going -b html", build)
         self.assertIn('-D html_baseurl="$PAGES_BASE_URL/"', build)
         self.assertNotIn("pip install '.[docs]'", build)
+        # A lock-only update, such as a newer Furo, must redeploy the site too.
+        triggers = (WORKFLOWS / "docs.yml").read_text(encoding="utf-8").split("\njobs:\n")[0]
+        self.assertIn('      - "uv.lock"\n', triggers)
 
     def test_only_the_locked_quality_job_enforces_the_branch_coverage_gate(self):
         jobs = jobs_of("tests.yml")

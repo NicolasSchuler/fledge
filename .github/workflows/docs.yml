@@ -16,6 +16,7 @@ on:
       - "architecture.md"
       - "requirements.md"
       - "pyproject.toml"
+      - "uv.lock"
       - "MANIFEST.in"
       - "install.sh"
   workflow_dispatch:

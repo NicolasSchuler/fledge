@@ -206,16 +206,18 @@ written for XeLaTeX or LuaLaTeX. Fledge follows a `% !TEX program = xelatex` com
 first lines of the main file, as most editors do, or `--engine` and the
 [engine setting](configuration.md#choose-the-tex-engine). `TEX014` reports a package the
 chosen engine cannot run, such as fontspec under pdfLaTeX, before any build, so
-`fledge inspect` finds it too. Other packages are bound to one engine as well: bidi,
-xepersian and xeCJK need XeLaTeX, luatexja and luacode need LuaLaTeX, and ctex needs
-an engine for which the computer has one of its font sets. When a build fails on one
-of them, `BLD009` names the engine and how to choose it. `BLD106` records which engine built the document and why. A project `latexmkrc` is never executed; `BLD107` says what it
-would have changed.
+`fledge inspect` finds it too.
 
 ```{note}
 New after Fledge 0.4.0: `TEX014`. [Install the development version](installation.md#install-development-version)
 to use it before the next release.
 ```
+
+Other packages are bound to one engine as well: bidi,
+xepersian and xeCJK need XeLaTeX, luatexja and luacode need LuaLaTeX, and ctex needs
+an engine for which the computer has one of its font sets. When a build fails on one
+of them, `BLD009` names the engine and how to choose it. `BLD106` records which engine built the document and why. A project `latexmkrc` is never executed; `BLD107` says what it
+would have changed.
 
 ### Shell escape, SVG and EPS figures
 
