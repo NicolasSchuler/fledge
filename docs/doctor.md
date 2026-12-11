@@ -1,90 +1,123 @@
 # Check your setup
 
-Run `fledge doctor` before checking a paper to find missing tools and failures in
-restricted execution. It compiles a tiny built-in document and exercises PDF
-inspection, text extraction and rendering through the same isolated runtime as
-preparation. It does not compile or change your manuscript, install tools, or
-use the network.
+`fledge doctor` tests whether Fledge can build and read a PDF on your computer,
+before you check a paper. It finds missing tools and a sandbox that cannot start.
+It does not compile or change your paper, install tools or use the network.
+
+## Run it
 
 ```sh
 fledge doctor
-fledge doctor --engine xelatex
-fledge doctor path/to/paper
-fledge doctor path/to/paper --config path/to/settings.toml --json
 ```
 
-Without INPUT, a project folder or ZIP, the command uses defaults and does not
-discover settings from the current directory. An explicit `--config` still
-applies. With INPUT, normal nearby configuration discovery applies.
-`--isolated` disables discovery. It cannot be combined with `--config`.
+It takes about half a minute. When everything works, the report ends like this;
+the versions are those of a Mac with MacTeX and Homebrew's Poppler, and yours will
+differ:
 
-A project selects settings, not source files to test. When several documents
-select different engines, each distinct engine is exercised. `--engine` overrides
-the configured engine(s) for the diagnostic run so only the chosen engine is
-tested. The doctor does not read the main file, so a `% !TEX program` comment
-there does not choose its engine: with the default `engine = "auto"` it tests
-pdfLaTeX, and `fledge doctor --engine xelatex` tests the engine such a comment
-names.
-Configured acceptance constraints, such as page limits and required metadata,
-are not applied to the built-in document.
+```text
+Passed: no problems found within this command's scope.
 
-The core tools are `latexmk`, the selected engine and Poppler's `pdfinfo`,
-`pdftotext`, `pdftoppm`, `pdffonts`, `pdfdetach` and `pdfimages`. XeLaTeX also
-needs `xdvipdfmx`. The built-in document contains a bullet list, whose bullet
-comes from the text-companion font: without `cm-super`, which provides that font
-in Type 1 form, the build fails with "Font tcrm1000 at 600 not found" here rather
-than on your first paper (see [a missing font](troubleshooting.md#a-missing-font)).
-The terminal report ends with a table of the tools it used and their versions
-and, after a pass, a `Next:` line that suggests `fledge inspect` on your paper.
+Tools
+  Tool         Version
+  biber        biber version: 2.22 (optional)
+  bibtex       BibTeX 0.99e (TeX Live 2026) (optional)
+  latexmk      Latexmk, John Collins, 9 March 2026. Version 4.88
+  pdfdetach    pdfdetach version 26.12.0
+  pdffonts     pdffonts version 26.12.0
+  pdfimages    pdfimages version 26.12.0
+  pdfinfo      pdfinfo version 26.12.0
+  pdflatex     pdfTeX 3.141592653-2.6-1.40.29 (TeX Live 2026)
+  pdftoppm     pdftoppm version 26.12.0
+  pdftotext    pdftotext version 26.12.0
+```
+
+After a pass, a `Next:` line below the table suggests `fledge inspect` on your
+paper.
 
 ```{note}
 New after Fledge 0.4.0: the `Next:` line after a pass. [Install the development version](installation.md#install-development-version)
 to see it before the next release.
 ```
 
-An explicit BibTeX or Biber backend makes that tool required
-and selects a tiny bibliography fixture. With the default automatic strategy,
-the doctor also compiles a tiny cited document through BibTeX and another
-through biblatex and Biber, each when its tool is installed. A missing tool or a
-failing fixture is a warning, because papers that do not use that backend do
-not need it. The Biber fixture takes longest, often 15 to 35 seconds on macOS,
-where Biber first needs a prepared copy (see
-[Biber on macOS](workflow-reference.md#biber-on-macos)). If formatting is
-enabled, the built-in source is formatted through `tex-fmt`.
+To test another engine, or the settings of a project:
 
-Only enabled additional measurements, source transforms and optional linters cause
-probes of their tools, specifically `qpdf`, MuPDF (`mutool`), `pdftohtml`, Ghostscript
-(`gs`), `verapdf`, `tex-fmt`, `chktex` (when `CHK001` is selected), `biber` (when
-`validate_biber_datamodel` is enabled), `texcount` (when manuscript word limits are set),
-ImageMagick (`magick`, when raster transforms are enabled), `inkscape` (when
-`convert_svg_to_pdf` is enabled), and any configured prose/readability tools (`typos`, `vale`,
-`harper-cli`, `hunspell`, `proselint`, `diction`, `style` and `languagetool`). For JVM-backed
-tools (`verapdf`, `languagetool`), `doctor` resolves the real OpenJDK runtime directly without
-relying on macOS's `/usr/bin/java` stub. These probes establish installation and version
-availability only. They do not exercise
-those measurements or prove support for the manuscript's PDF structures.
-Missing optional tools produce warnings in `doctor`; missing required tools
-fail the diagnostic with exit code 4. Either finding names the package that
-provides the tool and how to install it.
+```sh
+fledge doctor --engine xelatex
+fledge doctor path/to/paper
+fledge doctor path/to/paper --config path/to/settings.toml --json
+```
 
-The JSON report distinguishes a tool found on `PATH`, a version verified under
-isolation, and a tool exercised by the built-in fixture. A present executable
-does not establish that its resources or sandbox can start. Failure of the
-sandbox is a setup limitation, not a document error, and there is no unrestricted
-fallback. Configured tool and job timeouts, memory and temporary-space budgets
-also bound the diagnostics. Cancellation stops the normal runtime's subprocesses.
+Without INPUT, a project folder or ZIP, the doctor uses the defaults and does not
+look for settings in the current folder; an explicit `--config` still applies.
+With INPUT, it finds nearby settings as the other commands do. `--isolated` turns
+that search off and cannot be combined with `--config`.
 
-A pass covers this built-in fixture and the named engines. It does not establish
-that your custom classes, fonts, bibliography packages or actual manuscript will
-build. Use `fledge check path/to/paper` for project-specific evidence.
+`--quiet` hides the progress lines and keeps the final report. `--json` prints the
+JSON report.
+
+## What it tests
+
+The doctor compiles a tiny built-in document through the same sandbox as
+`prepare`, then reads the PDF, extracts its text and renders it. The core tools
+are `latexmk`, the selected engine and Poppler's `pdfinfo`, `pdftotext`,
+`pdftoppm`, `pdffonts`, `pdfdetach` and `pdfimages`. XeLaTeX also needs
+`xdvipdfmx`.
+
+A project selects settings, not source files to test. When several documents
+select different engines, each engine is tested; `--engine` tests only the one it
+names. The doctor does not read the main file, so a `% !TEX program` comment there
+does not choose its engine: with the default `engine = "auto"` it tests pdfLaTeX,
+and `fledge doctor --engine xelatex` tests the engine such a comment names.
+
+Page limits, required metadata and other acceptance rules from your settings do
+not apply to the built-in document. If formatting is enabled, the built-in source
+is formatted with `tex-fmt`.
+
+With the default automatic bibliography strategy, the doctor also compiles a tiny
+cited document through BibTeX and another through biblatex and Biber, each when
+its tool is installed. Choosing BibTeX or Biber explicitly makes that tool
+required, and the built-in document then cites a reference through it. The Biber
+test takes longest, often 15 to 35 seconds on macOS, where Biber first needs a
+prepared copy (see [Biber on macOS](workflow-reference.md#biber-on-macos)).
+
+Optional tools are probed only when a check or source change that uses them is
+enabled. The [optional tools](workflow-reference.md#optional-tools) table lists
+each tool, its checks and whether the doctor probes it. For the Java tools
+(`verapdf`, `languagetool`), the doctor finds the real OpenJDK runtime, not
+macOS's `/usr/bin/java` stub. A probe confirms that a tool is installed and its
+version; it does not run the measurement or prove that it supports your PDF.
+
+The JSON report tells apart a tool found on `PATH`, a version confirmed inside the
+sandbox and a tool that the built-in document used. A program that is present may
+still lack its resources, or the sandbox may fail to start. Your configured time,
+memory and temporary-space limits apply, and cancelling stops the programs the
+doctor started.
+
+A pass covers the built-in document and the named engines. It does not show that
+your own classes, fonts, bibliography packages or paper will build;
+`fledge check path/to/paper` tests those.
+
+## If it fails
+
+A missing required tool fails the doctor with exit code 4. A missing optional tool
+is a warning. So is a missing or failing bibliography tool under the automatic
+strategy, because papers that do not use it do not need it. Each finding names
+the package that provides the tool and how to install it.
+
+A sandbox that cannot start is a problem with the setup, not with a document, and
+Fledge never falls back to running without it. On Ubuntu 24.04, see
+[Linux](installation.md#linux) for the AppArmor setting that can cause this.
+
+The built-in document contains a bullet list, whose bullet comes from the
+text-companion font. Without `cm-super`, which provides that font in Type 1 form,
+the doctor fails with "Font tcrm1000 at 600 not found" here rather than on your
+first paper (see [a missing font](troubleshooting.md#a-missing-font)).
 
 The normal [exit codes](reports.md#exit-codes) apply: `0` passed, `1` passed with
 warnings, `4` a failed diagnostic (a missing or unusable required tool, a sandbox
-that cannot start, a failing built-in fixture, a time or resource limit) or an
-invalid request, `70` an internal error, and `130` cancelled. The doctor never
-ends with `3`, which means that a paper needs a fix, because it does not examine
-one. `--quiet` suppresses progress and retains the final report. `--json` prints
-the JSON report.
+that cannot start, a failing built-in document, a time or resource limit) or an
+invalid request, `70` an internal error and `130` cancelled. The doctor never ends
+with `3`, which means that a paper needs a fix, because it does not examine one.
 
 Next: [try Fledge on a sample paper](examples.md), or go straight to
 [your first submission](quickstart.md).
