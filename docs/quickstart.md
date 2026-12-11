@@ -84,7 +84,7 @@ A blocked run writes no submission and exits with code 3. Exit code 4 means that
 Fledge could not check the paper, for example because a tool is missing, so the
 fix is on your computer rather than in the paper. [Exit codes](reports.md#exit-codes)
 lists every code. To keep a run's full report, add `--report report.json`;
-[the JSON report](reports.md#the-json-report) explains its fields.
+[the JSON report](report-format.md#the-json-report) explains its fields.
 
 A passing run ends with `Passed`. Its `Next:` line names the next command, or
 after `prepare` the ZIP to upload. Its `Not checked` line names the

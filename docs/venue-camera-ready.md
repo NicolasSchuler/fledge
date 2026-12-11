@@ -97,7 +97,7 @@ wants every file in one folder. To combine presets, repeat `--preset`, such as
 - Every error is fixed and every warning decided.
 - The "Not checked" line names no limit that the publisher sets.
 - The title, abstract and keywords match those in the submission portal; Fledge
-  can [compare them](preparation-options.md#portal-metadata).
+  can [compare them](submission-text.md#portal-metadata).
 - After the upload, compare the publisher's proof with your PDF.
 
 ## What the preset checks

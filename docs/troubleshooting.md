@@ -26,7 +26,7 @@ explains any code, and [fix or accept a finding](findings.md) shows how to read 
 | `project.nonportable_filename` warning | A name that is not valid on every operating system was kept unchanged; rename it if the submission system rejects it. |
 | Time or resource limit | Try `--jobs 1` or raise the [limits](workflow-reference.md#size-time-and-memory-limits). A Biber job on macOS needs about 250 MB of temporary space. |
 | Flattening or source edit blocked | Review the unsupported path or syntax finding; use `--layout preserve` if flattening is unnecessary. |
-| PDF comparison fails | Review the differences and the [preservation rules](preparation-options.md#preservation-and-explicit-exceptions). |
+| PDF comparison fails | Review the differences, then [allow a small visual difference](findings.md#allow-a-small-visual-difference) or [accept an error](findings.md#accept-an-error). |
 | Online check skipped | The note is listed only with `--show-passed`. Enable the individual check and pass `--online`; selecting `NET` alone is not enough. |
 | An unexplained wait, skip or tool failure | Rerun with `--debug` (or `FLEDGE_DEBUG=1`) and read the [diagnostic log](#diagnostic-log) on stderr. |
 | Online checks cannot connect | Online checks connect directly and ignore proxy settings such as `HTTPS_PROXY`, so a network that allows only proxied access blocks them. Run them from a network with direct access, or leave them off. |
@@ -84,7 +84,7 @@ iconv -f cp1252 -t utf-8 main.tex > main-utf8.tex
 These entries are never cited. This is a warning: Fledge never removes
 entries on its own. If the entries are intentional, add `\nocite{key}` or ignore
 the check with `--ignore BIB102`. To ship only cited entries, opt in to
-`cited_only` under [bibliography transformations](preparation-options.md#bibliography-and-source-transformations).
+`cited_only` under [tidy the bibliography](preparation-options.md#tidy-the-bibliography).
 While a citation error is present, `BIB102` can be a side effect of it.
 
 ### `TEX009`: generated bibliography not shipped

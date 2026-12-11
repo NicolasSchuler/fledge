@@ -119,6 +119,7 @@ upgrade
 commands
 checks
 settings-reference
+report-format
 workflow-reference
 glossary
 changelog

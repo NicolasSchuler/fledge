@@ -1,10 +1,12 @@
 # Sandbox, limits and external tools
 
 This page holds the technical detail behind [how Fledge works](workflow.md): the
-limits of a job, how external tools run in the sandbox, the optional tools and the
-macOS preparations for Biber and LuaLaTeX. It also lists the implemented areas, the
-settings tables, the report formats, redaction and the LaTeX syntax that the scanner
-follows.
+limits of a job, how Fledge writes the output folder, how external tools run in
+the sandbox, the optional tools and the macOS preparations for Biber and
+LuaLaTeX. [Report formats]{#report-formats} and [redaction]{#redaction} have a
+[page of their own](report-format.md), and the
+[LaTeX that Fledge reads]{#supported-source-syntax} is listed with
+[what a pass does not cover](limitations.md#latex-that-fledge-reads).
 
 ## Size, time and memory limits
 
@@ -105,6 +107,22 @@ An optional fixed `source_date_epoch` gives separate runs the same PDF build dat
 Cancellation stops new work and drains running tools before the workspace is
 removed. Each input PDF is frozen once per job, and workers get separate writable
 directories with read-only access to the frozen inputs.
+
+(output-folder)=
+## How Fledge writes the output folder
+
+Fledge assembles the output in a hidden folder next to DIR and moves it into
+place only after the run has passed. Until then your earlier output, including an
+earlier `--preview-output` folder, stays as it was, even if the run is blocked,
+fails or is interrupted.
+
+Fledge never replaces a destination that another run created, or that changed,
+while it was working. Once the move is complete, an interruption no longer undoes
+it.
+
+This needs write access to the folder that contains DIR, so DIR cannot be a mount
+point, such as a volume mounted into a container: give a new folder inside it
+instead.
 
 ## External tool configuration and isolation
 
@@ -247,178 +265,4 @@ reads the warm-up's font caches, so later builds skip the scan. The folder count
 only more slowly. A LuaLaTeX build keeps the font caches it writes until the job ends,
 because `BLD108` reads from them which font files the build loaded.
 
-## Implemented areas
-
-| Area | Current functionality |
-| --- | --- |
-| Import | Folder or ZIP; wrapper-directory handling; traversal, link, collision and size checks; OS metadata excluded; nonportable names kept with a warning |
-| Sources | Root discovery, supported dependency paths, duplicate labels and unfinished-work diagnostics |
-| Manuscript | Configurable class/package policies, abstract/count/heading/word-count (`MAN023`) constraints, literal author metadata, ORCID, declarations, float captions/labels/references, figure-description presence, plus opt-in offline prose linting (`STY402`) and readability (`STY403`) |
-| Flat layout | Deterministic mapping and explicit filename overrides; literal import/subfile contexts, selected data readers and local font paths; protected naming contracts |
-| Bibliography | Local checks plus opt-in field layout/removal, cited-only proposals, explicit key/merge mappings, guarded metadata edits and preservable key ordering |
-| Formatting and source edits | `tex-fmt` diffs/idempotence with allowlist-validated `tex-fmt.toml` layering, project exclusions, protected regions and blank-line policies; opt-in comment/dead-region cleanup, standalone input merging, BibTeX `.bbl` inlining, `00README.json` (`PKG202`), and copy-only figure optimization/SVG/TikZ preparation (`PKG203`) |
-| Builds | Fresh isolated copies, controlled `latexmk` with glossary, acronym and nomenclature rules, the engine from `--engine`, the `engine` setting or a `% !TEX program` comment, explicit bibliography-backend selection, shell escape disabled, host-font and log-derived checks, and recorder-observed package/date/shadow policies |
-| PDF | Page/text/region and artwork measurements, explicit heading expectations, bounded Type 3/structure checks, configured contrast samples, grayscale previews and text/render comparisons |
-| Privacy and bundle | Configured identity scans, bounded figure-metadata scans, home-folder paths and included-PDF information in the built PDF, an opt-in line that keeps included-PDF information out, guarded source metadata edits and final-PDF rechecks; filename/type/deliverable/size/template policies |
-| Suggestions | Opt-in style advice (`STY`), bibliography suggestions, build-log notes and the chktex lint, reported apart from the outcome and silenced with `% fledge: ignore CODE` |
-| Online references | Separately enabled DOI, Crossref/DataCite/OpenAlex/DBLP metadata/candidate/notice, public-link, and opt-in LanguageTool Plus/server prose (`NET010`) checks with request limits; no automatic corrections |
-| Packaging | Build-traced and literal dependencies plus extra files listed in `[package] include`; generated index, glossary and (when the venue needs it) bibliography files; independent document selections; deterministic ZIP, fresh extraction and rebuild for each; all selected packages must verify before release |
-| Interface | CLI and standalone PDF inspection; terminal/compact/JSON/HTML/CI reports, scoped review decisions, unverified diagnostic exports and a rule catalogue |
-| Concurrency | Shared CPU/memory/build/render admission; overlapping PDF branches and inventories; bounded page-rendering and formatting workers; serial mode |
-
-## Settings tables
-
-CLI options override the configuration file, which overrides a selected preset
-and the built-in defaults. See [configuration](configuration.md) for discovery.
-
-| Table | Configuration scope |
-| --- | --- |
-| `checks` | Check-code/family selection and exclusions; required release and transformation guards remain enforced |
-| `bibliography_checks` | Citation scope, explicit entry-type fields/DOI expectations and optional bibliography heuristics |
-| `build_checks` | Overflow tolerance in TeX points; recorder-observed `.sty`/`.cls` allow/deny/required policies, minimum dates and local-shadow hints |
-| `manuscript_checks` | Literal package declarations, abstract/heading/metadata/declaration policies and source float structure |
-| `pdf_checks` | Explicit page ranges/regions, text geometry, metadata, object policies, veraPDF conformance, ink coverage and drawing measurements |
-| `prose_checks` | Opt-in offline prose linters (`STY402`), shared wordlists, language/dialect and tool-specific rule tuning, and GNU `style` readability (`STY403`) |
-| `package` | Extra project files to ship although the build never reads them (`include`); a packaging choice, not a check |
-| `submission_checks` | Identity terms (whole-word matching by default; `identity_term_matching = "substring"` matches inside words), optional privacy scans, basename/extension policies, deliverables, archive size and local template references |
-| `online_checks` | Network permission, individual remote-check switches, contact address and request/response/concurrency limits; see [online evidence](configuration.md#select-online-evidence-deliberately) |
-| `source_transforms`, `formatting_options` | Copy-only source edits, flat filename overrides, formatter exclusions/protected regions and blank-line policy |
-| `bibliography_transform` | Explicit formatting, field removal, cited-only output, key/merge mappings, guarded field edits and ordering |
-| `metadata_privacy`, `structure_checks` | Selected literal metadata edits/image-metadata terms, per-author grammar, rendered heading expectations and supported tagged-PDF structure |
-| `rendered_pdf_artwork`, `included_figure_artwork` | Separate final-document and input-PDF artwork policies; regions refer to each inspected PDF's own coordinates. The former names `pdf_artwork` and `figure_artwork` are still accepted |
-| `workflow`, `reporting` | Independent document packages, repeated baselines, comparison tolerances and exact scoped review decisions |
-
-`fledge pdf check FILE` reports settings that need a source project (source/PDF
-metadata matching, input-figure font and artwork policies) as info "not run"
-instead of blocking.
-
-## Report formats
-
-The default terminal report puts blocking failures first, then inconclusive checks
-and warnings. Each finding shows its code, name, location, observed issue and
-next step. Passed results and scope notes are counted but listed only with
-`--show-passed` in terminal, compact and CI output; JSON and HTML always list
-them. Terminal, compact, CI and HTML output add an `Evidence:` excerpt: the first
-three recorded items and a count of the rest. The excerpt is left out when it only
-repeats the message or the finding's location. A terminal report with more than
-20 changes summarizes them by kind unless `--diff` is given; compact output
-always summarizes, and JSON lists every change. Colors are decoration only.
-Every format except JSON uses the same order, shows a finding repeated in
-several stages once, summarizes checks that did not run after a failed step,
-and labels the statuses `skipped` and `not_applicable` as `not checked` and
-`not applicable`. JSON keeps every copy and the raw status values.
-
-Compact output writes one plain line per finding with no table, ANSI styling or
-hard wrapping; embedded newlines are escaped. Progress goes to stderr, and
-`--quiet` suppresses it. `--json` is an alias for `--output-format json` and
-writes only JSON to stdout. On the demo paper of the [home page](index.md):
-
-```sh
-fledge inspect paper --output-format compact
-```
-
-% Begin generated sample: inspect-compact
-
-```text
-blocked | 2 errors, 1 warning, 0 inconclusive, 3 not applicable, 2 passed results | scope: source and bibliography checks; compilation and PDF checks not run
-document: main.tex
-settings: defaults (no settings file)
-TEX005 error/failed sections/results.tex:4 | Missing source dependencies: \includegraphics names 'figures/speed', but the project has no such file. Fledge looked for figures/speed.pdf, figures/speed.png, figures/speed.jpg, figures/speed.mps, figures/speed.jpeg (+11 more). | next: Add the file to the project or correct the name in \includegraphics.
-BIB101 error/failed sections/results.tex:2 [bibliography coverage and fields] | Source citation coverage: Citation key 'missing2025' has no entry in refs.bib. | next: Correct the citation key, or add an entry with this key to the bibliography file.
-TEX001 warning/failed sections/results.tex:7 | Unfinished text markers: Possible unfinished editing or placeholder text: 'TODO'. | next: Finish or remove the marked draft text after reviewing its context.
-verdict: Blocked: 2 problems to fix. Start with TEX005 (Missing source dependencies) at sections/results.tex:4.
-```
-
-% End generated sample
-
-```{note}
-New after Fledge 0.4.0: the wording of this output. [Install the development version](installation.md#install-development-version)
-to see the same output before the next release.
-```
-
-`--html-report FILE` writes an escaped offline report with recorded-region
-diagrams, source diffs, file inventories and bounded before/after PDF pages.
-Affected pages have an optional difference overlay. Eight page pairs and 12 MiB
-of PNG data are shared across the run; omitted or unavailable previews are
-labeled. Image bytes stay outside JSON and are embedded only in HTML. Capture
-does not change comparison verdicts. See [visual differences](reports.md#visual-pdf-differences).
-`--output-format html` writes the same document to stdout. `--output-format ci`
-emits escaped GitHub Actions annotations. `--diagnostics ZIP` exports sanitized
-reports and diffs as **unverified diagnostic material**, never a submission
-package. Grayscale previews go to `--preview-output DIR`, or under `previews/`
-in a successful preparation output. `--report FILE` saves JSON even when a run
-is blocked; a successful `prepare` always saves `report.json` with its output.
-
-## Redaction
-
-Known credential patterns and credential-bearing URLs are redacted in every
-report format, including settings, tool inventories and diffs. A plain URL
-username (`ssh://git@host`) or a `mailto:` address is not a secret, whereas
-`user:password@` and token-like usernames are redacted; short secrets are
-replaced only as whole words. A setting or tool record whose name ends like a
-credential's (`password`, `api_key`, `token`) has its value redacted wherever it
-appears. The keys of a finding's `details` name what the check observed, so they
-never mark a value as a secret: BIB107 lists the words of a title under `tokens`,
-and those words stay visible; the text of the details is still searched for
-credentials. Redaction protects report handoff. It does not
-remove credentials from the submitted sources; the opt-in `PRV004` secret scan
-finds candidates there.
-
-## Supported source syntax
-
-Flattening uses a conservative scanner for literal TeX commands, not a TeX
-interpreter. It supports literal `input`, `include`, `includegraphics`,
-`graphicspath`, `bibliography`, `addbibresource` and `bibliographystyle`, plus
-literal `import`/`subimport`, constrained `subfile` bodies, selected data readers
-and explicit local font filenames. Dynamic or unsupported path handling blocks
-flattening rather than guessing. Filename maps and diffs are visible; local
-class/style and main job-name contracts constrain renaming. Source merging
-handles standalone literal `input` lines only. Bibliography inlining requires an
-explicitly selected BibTeX `thebibliography` file.
-
-The scanner tolerates ordinary TeX that is not a dependency. An unmatched `[`
-(such as the interval `[0,1)`) does not stop parsing. `\newif\ifX` toggles and
-template classes using `\if@…` do not make the dependency graph uncertain; only a
-file reference inside an executed `\if…\fi` block does. An extensionless graphics
-reference that matches several files is resolved in TeX's lookup order, and
-`TEX008` names the selected file as a warning. `\color` and `\textcolor` are
-not `TEX002` editing commands. `TODO` and label scans skip local `.sty` and
-`.cls` files.
-
-A construct that the scanner cannot follow counts only where it can run and only for
-the checks it could change: before `\documentclass` for the class options (`TEX102`),
-before `\begin{document}` for the packages (`TEX103`), and inside a definition only
-where the macro is used. The project's own `.cls` and `.sty` files are package code:
-a `\catcode` or `\csname` there keeps flat layout and source transformations from
-using the file (one `TEX312` or `TEX307` per file) and leaves the checks of text,
-citations and declarations conclusive. A class file identical to TeX Live's copy is
-shipped and read as TeX Live's.
-
-Manuscript checks report a confirmed violation as failed even when unrelated
-constructs are uncertain; uncertainty is scoped to the checked region and to the
-document body. An abstract word limit with unresolved macros uses a word-count
-range and is decisive only when the range lies wholly inside or outside the
-limit. `required_sections` distinguishes a missing heading from one that could
-not be confirmed. The image metadata scan (`PRV103`) reads JPEG IPTC and extended
-XMP; an EXIF MakerNote or unsupported IPTC layout is recorded as a limitation.
-
-`bib check`, `inspect` and online checks read only the `.bib` resources the
-selected document declares, so an unused backup `.bib` neither blocks nor spends
-requests; without a resolvable declaration every `.bib` file is read. Citation
-coverage stays conclusive with ordinary `\newcommand` and `\if…` constructs, with a
-test that only names a citation command (`\ifx\citeauthoryear\undefined`) and with
-style switches such as `\citestyle`. A redefinition of `\cite`, a citation inside a
-conditional, also in a `.sty`, and an input or class file that cannot be read leave
-it incomplete.
-
-PDF comparison uses page count, extracted text and exact RGB page renders at 144
-DPI. Comparisons, previews and sparse-page checks render the visible page area
-defined by the PDF CropBox. Comparison reservations allow one pixel per side for
-rounding in Poppler's page dimensions. When a reservation exceeds the raster limits
-at 144 DPI (16 million pixels, 8192 per side), every page is rendered at the
-highest resolution from 144 to 36 DPI at which all reservations fit. The report
-names the resolution. A page too large even at 36 DPI cannot be compared.
-Explicit tolerances and accepted exceptions apply only to baseline versus
-prepared; repeated baselines, supplied reference PDFs and archive rebuilds are
-compared exactly. PDF inspection supports up to 5000 pages; rendering is capped
-at 300 pages, with an inconclusive result beyond that. A figure PDF without font resources passes the figure-font policy.
+Next: [glossary](glossary.md).

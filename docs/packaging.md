@@ -94,7 +94,7 @@ check_bbl_coverage = true
 `prepare` then ships the `.bbl` its verified build generated. `check_bbl_coverage`
 (`BIB109`) checks that it contains every cited key, and for biblatex,
 `biblatex_bbl_format_version` (`BIB110`) checks its format version. With BibTeX,
-[`inline_bibliography`](preparation-options.md#bibliography-and-source-transformations)
+[`inline_bibliography`](preparation-options.md#inline-the-bibliography-or-merge-input-files)
 (`TEX203`) can copy the bibliography into the main file instead.
 
 Three cases differ:

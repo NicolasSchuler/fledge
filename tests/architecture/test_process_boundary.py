@@ -393,7 +393,7 @@ class ExitCodeAndStreamTests(ProjectTestCase):
     def test_progress_goes_to_stderr_and_a_piped_report_has_no_escape_sequences(self) -> None:
         """Check that progress goes to stderr and a piped report has no escape sequences.
 
-        docs/reports.md, "The terminal summary": progress goes to stderr, as plain stage
+        docs/workflow.md, "Progress": progress goes to stderr, as plain stage
         lines when redirected, and ``--quiet`` suppresses it. With stdout piped, the terminal
         report holds no escape byte, with or without ``NO_COLOR``, and it is the report that
         ``--quiet`` prints, so no progress line reaches stdout.
@@ -417,7 +417,7 @@ class ExitCodeAndStreamTests(ProjectTestCase):
     def test_no_color_removes_the_colours_of_a_report_on_a_terminal(self) -> None:
         """Check that ``NO_COLOR`` removes the colours of a report on a terminal.
 
-        docs/reports.md, "The terminal summary": ``NO_COLOR`` disables color. A pipe has no
+        docs/reports.md, "Colors and progress": ``NO_COLOR`` disables color. A pipe has no
         colour either way, so ``FORCE_COLOR=1`` makes Rich treat it as a terminal: the report is
         coloured, and with ``NO_COLOR`` also set it has no colour, though attributes such as
         bold may remain.

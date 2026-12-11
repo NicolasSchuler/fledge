@@ -118,7 +118,7 @@ reason = "The ablation table follows in the camera-ready version."
 ```
 
 The warning stays in the report with your reason beside it, and the run still
-ends with exit code 1.
+ends with exit code 1. A suppression cannot waive an error.
 
 ### Report a check as a warning
 
@@ -142,13 +142,53 @@ require_float_labels = true
 [Configure Fledge](configuration.md#report-a-check-without-letting-it-block)
 explains which checks this applies to.
 
+### Allow a small visual difference
+
+Use this when an edit you asked for, such as figure optimization, changes the
+rendered pages slightly and `CMP003` fails. Tolerances let a few pixels differ:
+
+```toml
+[workflow.comparison]
+channel_tolerance = 1
+max_changed_pixel_ratio = 0.0001
+```
+
+`channel_tolerance` is the difference of a color channel, from 0 to 255, that
+still counts as equal, and `max_changed_pixel_ratio` is the share of a page's
+pixels that may differ. The report records both with the differences it
+measured. Text, page counts and page sizes are separate checks, which tolerances
+do not loosen.
+
+Tolerances apply only to the comparison of the edited copy with the
+{term}`baseline build`. Repeated baseline builds, a `--reference-pdf` and the
+rebuild from the ZIP must match exactly. When no edit changed the copy, that
+comparison does not run, and the tolerances do nothing.
+
+To make sure that the paper builds the same way twice, set `baseline_runs = 2`
+under `[workflow]`, at most 5; the builds are compared exactly (`CMP101`).
+
 ### Accept an error
 
 A failure of a reviewable check, such as an intended visual change that `CMP003`
-finds, can be accepted with a written reason under
-`[[reporting.accepted_exceptions]]`. The failure stays in the report, and the run
-ends with exit code 2. Incomplete evidence and build failures cannot be accepted.
-See
-[preservation and explicit exceptions](preparation-options.md#preservation-and-explicit-exceptions).
+finds, can be accepted with a written reason:
+
+```toml
+[[reporting.accepted_exceptions]]
+code = "CMP003"
+stage = "baseline versus prepared"
+reason = "Reviewed the intended visual change on page 3."
+page_start = 3
+page_end = 3
+```
+
+The failure stays in the report with your reason, and the run ends with exit
+code 2. The optional fields narrow the decision: `path` and `line_start` to a
+place, `page_start` and `page_end` to pages, `stage` to a step, and `document` to
+one of [several documents](packaging.md#ship-several-documents).
+
+Only a check whose `Reviewable:` line says *yes* can be accepted, and a new check
+is not eligible automatically. Incomplete evidence, build failures, unsafe edits
+and a ZIP that does not rebuild the same PDF can never be accepted. A decision
+that matches nothing, or that names a check it cannot apply to, is reported.
 
 Next: [read the report](reports.md).
