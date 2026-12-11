@@ -65,10 +65,10 @@ A passing run ends like this (the package summary is shortened):
 
 ```text
 Passed — selected preparation checks, visual/text preservation and fresh ZIP rebuild
-0 errors, 0 warnings, 0 incomplete, 4 not applicable, 25 passed results
+0 errors, 0 warnings, 0 inconclusive, 4 not applicable, 25 passed results
 Document: main.tex
 Settings: defaults (no settings file)
-No issues found within this command's stated scope.
+No problems found.
 …
 Artifacts
   sources: /private/tmp/submission/sources
@@ -96,27 +96,28 @@ A blocked run lists what to fix, errors first. Here the citation key
 
 ```text
 Blocked — selected source, bibliography, privacy, isolated build and PDF checks
-3 errors, 1 warning, 1 incomplete, 6 not applicable, 5 passed results
+3 errors, 2 warnings, 1 inconclusive, 6 not applicable, 5 passed results
 Document: main.tex
 …
 BIB101  Source citation coverage  [ERROR / failed]
   Where: main.tex: sections/results.tex:5 [bibliography coverage and fields]
-  Citation key 'knuth1948' has no entry in this root's inspected resources.
-  Next: Correct the citation key or declared bibliography resource, then compile to verify the
-  rendered citations. Resolve reported source uncertainty before claiming coverage.
+  Citation key 'knuth1948' has no entry in references/library.bib.
+  Next: Correct the citation key, or add an entry with this key to the bibliography file.
 …
 3 checks did not run because baseline build failed: baseline PDF inspection, baseline configured PDF checks, select preparation inputs
 
-Blocked: 4 problems to fix. Start with BLD001 (Undefined citations in build log) at project. Nothing was published.
+Blocked: 4 problems to fix. Start with BIB101 (Source citation coverage) at sections/results.tex:5. Nothing was published.
 ```
 
-The fix is to correct the key to `knuth1984` in `sections/results.tex` and run
-the command again. The other findings in this run (`BLD001` undefined citation,
-`BLD002` undefined references, the incomplete baseline build) have the same cause
-and disappear with it, as does the `BIB102` warning that the entry is unused.
-Checks that depend on a successful build are listed as not run rather than
-passed. One mistake often produces several findings, so fix the one that names
-the cause and rerun before working down the list.
+The last line says where to start: the problem that names a file and line. The
+fix is to correct the key to `knuth1984` in `sections/results.tex` and run the
+command again. The other findings in this run (`BLD001` undefined citation,
+`BLD002` undefined references, `BLD019` empty bibliography, the baseline build
+that did not succeed) have the same cause and disappear with it, as does the
+`BIB102` warning that the entry is not cited. Checks that depend on a successful
+build are listed as not run rather than passed. One mistake often produces
+several findings, so fix the one that names the cause and rerun before working
+down the list.
 [Troubleshooting](troubleshooting.md#common-findings) explains the findings new
 users meet most often, and `fledge rule BIB101` explains any code.
 

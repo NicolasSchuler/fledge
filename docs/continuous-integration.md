@@ -127,13 +127,13 @@ on 0, 1 and 2 and fails on everything else:
 | Exit | Meaning | Job |
 | --- | --- | --- |
 | 0 | Everything in scope passed | Passes |
-| 1 | Passed with advisories: warnings need review | Passes; the warnings stay visible as annotations |
+| 1 | Passed with warnings that need review | Passes; the warnings stay visible as annotations |
 | 2 | Passed only because of exceptions you accepted in `fledge.toml` | Passes |
 | 3 | Blocked: the paper needs a fix | Fails |
 | 4 | Fledge could not check: a missing TeX package or tool, a time limit, an unreadable input or invalid settings | Fails; fix the runner or the workflow, not the paper |
 | 64, 70, 130 | Invalid command line, an internal error in Fledge, or interrupted | Fails |
 
-To fail the job on advisories as well, change `-le 2` to `-le 0`. The
+To fail the job on warnings as well, change `-le 2` to `-le 0`. The
 [reports page](reports.md#exit-codes) explains every code.
 
 ## Cost and other runners

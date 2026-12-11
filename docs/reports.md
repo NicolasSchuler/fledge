@@ -18,12 +18,12 @@ time on stderr. Redirected output uses plain stage lines; `--quiet` suppresses
 progress. `NO_COLOR` disables color. JSON, compact and selected submission-text
 fields remain suitable for scripts.
 
-This run passed with one advisory, a TODO marker: the bundle was written, but
+This run passed with one warning, a TODO marker: the bundle was written, but
 the warning needs a human decision.
 
 ```text
-Passed with advisories — selected preparation checks, visual/text preservation and fresh ZIP rebuild
-0 errors, 1 warning, 0 incomplete, 4 not applicable, 26 passed results
+Passed with warnings — selected preparation checks, visual/text preservation and fresh ZIP rebuild
+0 errors, 1 warning, 0 inconclusive, 4 not applicable, 26 passed results
 Document: main.tex
 Settings: defaults (no settings file)
 
@@ -47,7 +47,7 @@ Next: upload /private/tmp/submission/submission.zip to your venue
 ```
 
 The first line gives the outcome and scope, the second the counts, which count
-every result once: errors and warnings are checks that failed, *incomplete*
+every result once: errors and warnings are checks that failed, *inconclusive*
 results reached no decision, whatever their severity, and scope notes count as
 not applicable. A finding repeated in several stages is shown once with all
 stage names in brackets and counted once. The `Settings:` line names the
@@ -75,7 +75,7 @@ finding that caused it, so the problems to fix stand out:
 ```text
 TEX005  Missing source dependencies  [ERROR / failed]
   Where: sections/figs.tex:2
-  Literal dependency 'figures/plot' is missing from the project; looked for ...
+  \includegraphics names 'figures/plot', but the project has no such file. Fledge looked for ...
   Next: Add the file to the project or correct the name in \includegraphics.
   Follow-on results, which usually clear once this is fixed:
     BLD009  TeX errors in build log  [ERROR / failed]
@@ -86,7 +86,7 @@ TEX005  Missing source dependencies  [ERROR / failed]
 
 BIB101  Source citation coverage  [ERROR / failed]
   Where: main.tex: sections/results.tex:5 [bibliography coverage and fields]
-  Citation key 'knuth1948' has no entry in this root's inspected resources.
+  Citation key 'knuth1948' has no entry in references/library.bib.
 ...
 Blocked: 2 problems to fix. Start with TEX005 (Missing source dependencies) at sections/figs.tex:2.
 ```
@@ -96,8 +96,14 @@ and line, when it is the aftermath of a failed build (the build failed, left no
 PDF, a rebuild stage did not succeed, TeX's closing "Fatal error occurred" line,
 or a citation the stopped build could not resolve), or when its evidence is
 incomplete because of a source error it names. Within each severity, failed
-results come before incomplete ones. Results without a code, such as
+results come before inconclusive ones. Results without a code, such as
 `build.failed`, are shown with a title such as *Build failed*.
+
+The verdict counts the problems to fix and names the one to start with: the most
+urgent, and among equally urgent ones the first that names a file. A citation
+key missing at `sections/results.tex:5` (`BIB101`) therefore comes before the
+build log's warning about the same citation, which names only the project. The
+`Explain a check` line names the same code.
 
 When a failed step prevents later checks, one line per failed step names the
 checks that did not run. The **Not checked** line appears only after a run that
@@ -182,7 +188,7 @@ results and adds an `execution.task` finding for the failed check, whose
 check that stops because of your input or machine, such as an unreadable file,
 records an `execution.task` finding without a traceback and exits with 4.
 
-**Why advisories exit with 1.** A TODO marker or an unused bibliography entry
+**Why warnings exit with 1.** A TODO marker or an unused bibliography entry
 does not stop the release, but nobody has looked at it yet. A
 nonzero code makes scripts and CI notice instead of shipping silently. Once you
 have reviewed the warnings, the bundle is ready to use.
@@ -226,7 +232,7 @@ findings, settings and tool details removed:
   "findings": [
     {
       "rule": "bibliography.citation_coverage",
-      "message": "Citation key 'knuth1948' has no entry in this root's inspected resources.",
+      "message": "Citation key 'knuth1948' has no entry in references/library.bib.",
       "severity": "error",
       "status": "failed",
       "path": "sections/results.tex",
@@ -243,7 +249,7 @@ findings, settings and tool details removed:
         "stage": "bibliography coverage and fields"
       },
       "code": "BIB101",
-      "next_step": "Correct the citation key or declared bibliography resource, then compile to verify the rendered citations. Resolve reported source uncertainty before claiming coverage."
+      "next_step": "Correct the citation key, or add an entry with this key to the bibliography file."
     }
   ],
   "changes": [],
@@ -301,7 +307,7 @@ the evidence supports the result (`direct`, `derived` or `heuristic`), and
 `next_step` gives the suggested action when one applies. `incomplete` is `true`
 when the check's evidence was partial, unavailable or bounded, for example an
 unreadable file, an unmeasured page or a capped list of matches. Unlike the
-*incomplete* count of the terminal summary, which counts results that reached no
+*inconclusive* count of the terminal summary, which counts results that reached no
 decision, this flag can also mark a confirmed failure; such a failure can be
 neither accepted nor suppressed. A failed build's finding carries the
 last 60 lines of the TeX log (at most 8000 characters) in `details.log_tail`.

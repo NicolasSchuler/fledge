@@ -91,7 +91,7 @@ instead of blocking.
 
 ## Report formats
 
-The default terminal report puts blocking failures first, then incomplete checks
+The default terminal report puts blocking failures first, then inconclusive checks
 and warnings. Each finding shows its code, name, location, observed issue and
 next step. Passed results and scope notes are counted but listed only with
 `--show-passed` in terminal, compact and CI output; JSON and HTML always list

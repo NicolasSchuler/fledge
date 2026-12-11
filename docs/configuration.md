@@ -167,7 +167,7 @@ require_float_references = true # MAN014
 ```
 
 A figure without a label is then listed with its place, and the run still passes
-with advisories (exit code 1) and, for `prepare`, writes the submission.
+with warnings (exit code 1) and, for `prepare`, writes the submission.
 `advisory` takes the same selectors as `select` and `ignore`, defaults to `[]`,
 and has no command-line option. It changes how hard a check hits, not whether
 it runs: a check that is ignored or not switched on stays off, and an
@@ -194,10 +194,10 @@ installed, `missing_optional_tools` (or
 reports the gap:
 
 - `fail` (the default): preserve the check's own severity on the missing-tool
-  finding (blocking checks record an incomplete error and exit with code 4, while
+  finding (blocking checks record an inconclusive error and exit with code 4, while
   advisory prose checks such as `STY402`/`STY403` remain non-blocking warnings);
 - `warn` (set by the `camera-ready` preset): downgrade the missing-tool finding to
-  an incomplete warning (exit code 1) so other checks still report cleanly;
+  an inconclusive warning (exit code 1) so other checks still report cleanly;
 - `skip`: record an informational skipped note without changing the exit code.
 
 A missing optional tool never counts as a pass under any policy. See

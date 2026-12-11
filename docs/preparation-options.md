@@ -265,7 +265,7 @@ rebuild is still compared exactly.
 
 Accepted exceptions keep the original failed result and add its explicit reason;
 a successful release with such decisions reports `accepted_exceptions` (exit 2).
-Suppressions annotate advisories and do not authorize errors. Incomplete evidence,
+Suppressions annotate warnings and do not authorize errors. Incomplete evidence,
 build failures, unsafe transformations and archive mismatches cannot be waived.
 Unmatched or ineligible decisions are reported. A `document` field additionally
 scopes a decision in multi-document jobs. Each check's reviewability is marked in
