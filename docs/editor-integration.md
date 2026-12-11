@@ -32,21 +32,37 @@ is marked on the first line of the file you saved.
 
 ## Install the server
 
+```{note}
+New after Fledge 0.4.0: the language server. [Install the development version](installation.md#install-development-version)
+to use it before the next release.
+```
+
 The server needs the `pygls` package, which Fledge installs only with its `lsp` extra;
-every other command works without it. The language server is newer than the `v0.4.0`
-tag, so until a newer tag is on the
+every other command works without it. Until a tag newer than `v0.4.0` is on the
 [tags page](https://github.com/NicolasSchuler/fledge/tags), install the `main` branch
-with pipx:
+with the extra:
+
+::::{tab-set}
+:sync-group: installer
+
+:::{tab-item} pipx
+:sync: pipx
 
 ```sh
 pipx install --force "fledge-latex[lsp] @ git+https://github.com/NicolasSchuler/fledge.git@main"
 ```
 
-Or with uv:
+:::
+
+:::{tab-item} uv
+:sync: uv
 
 ```sh
 uv tool install --force "fledge-latex[lsp] @ git+https://github.com/NicolasSchuler/fledge.git@main"
 ```
+
+:::
+::::
 
 With a newer tag, write it in place of `main`. If you installed Fledge with the
 [macOS installer](installation.md#macos-installer) from a clone that has the server,

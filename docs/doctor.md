@@ -36,6 +36,12 @@ in Type 1 form, the build fails with "Font tcrm1000 at 600 not found" here rathe
 than on your first paper (see [a missing font](troubleshooting.md#a-missing-font)).
 The terminal report ends with a table of the tools it used and their versions
 and, after a pass, a `Next:` line that suggests `fledge inspect` on your paper.
+
+```{note}
+New after Fledge 0.4.0: the `Next:` line after a pass. [Install the development version](installation.md#install-development-version)
+to see it before the next release.
+```
+
 An explicit BibTeX or Biber backend makes that tool required
 and selects a tiny bibliography fixture. With the default automatic strategy,
 the doctor also compiles a tiny cited document through BibTeX and another

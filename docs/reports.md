@@ -7,6 +7,13 @@ build, PDF preservation and the fresh ZIP rebuild.
 
 ## The terminal summary
 
+```{note}
+New after Fledge 0.4.0: the colors described here, the `Next:` line after a passing
+`inspect`, `check` or `prepare`, and a Not checked line that follows the run's preset.
+[Install the development version](installation.md#install-development-version)
+to see the summary as described here before the next release.
+```
+
 Rich styles the outcome, groups findings and aligns artifacts without relying
 on color to convey status. In the summary box only the outcome is colored. A
 finding's heading takes the color of its severity (red for an error, yellow for a

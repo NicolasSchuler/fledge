@@ -50,6 +50,12 @@ Comments cannot be removed from a source file that is not UTF-8, such as Latin-1
 `TEX201`. [Convert the file](troubleshooting.md#tex328-a-source-file-that-is-not-utf-8),
 or set `comment_policy = "retain"` and remove the comments yourself.
 
+```{note}
+New after Fledge 0.4.0: a source file that is not UTF-8 is read (`TEX328`). Fledge 0.4.0
+cannot read such a file (`TEX301`), so the checks of its text are inconclusive. [Install the development version](installation.md#install-development-version)
+to use this before the next release.
+```
+
 ## Fill in the placeholders
 
 The generated `fledge.toml` leaves values that change over time as commented
@@ -63,6 +69,12 @@ placeholders. Copy them from arXiv's current instructions, not from memory:
 - `emit_arxiv_readme = true` (`PKG202`) and opt-in copy-only figure preparation
   (`optimize_pdf_figures`, `optimize_raster_figures`, `convert_svg_to_pdf`,
   `externalize_tikz`, `PKG203`) under `[source_transforms]`.
+
+```{note}
+New after Fledge 0.4.0: `emit_arxiv_readme` and the figure preparation settings.
+[Install the development version](installation.md#install-development-version)
+to use these settings before the next release.
+```
 
 ## Upload a `.bbl` on purpose
 

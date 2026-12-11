@@ -2,7 +2,7 @@
 
 These are the terms reports and these pages rely on.
 
-```{glossary}
+````{glossary}
 finding
   One result in a report: a code (or an operational name such as
   `build.failed`), a severity, a status, a location, a message and a suggested
@@ -39,8 +39,14 @@ warning
   release, such as a TODO marker. A run whose only open findings are warnings
   ends *Passed with warnings* (outcome `passed_with_advisories` in JSON) with
   exit code 1. Report counts list a warning that reached no decision as
-  inconclusive. The `[checks] advisory` setting reports chosen checks as
-  warnings instead of errors.
+  inconclusive. The
+  [`[checks] advisory`](configuration.md#report-a-check-without-letting-it-block)
+  setting reports chosen checks as warnings instead of errors.
+
+  ```{note}
+  New after Fledge 0.4.0: `[checks] advisory`. [Install the development version](installation.md#install-development-version)
+  to use it before the next release.
+  ```
 
 suggestion
   Optional advice, such as a style convention, from a check that runs only when
@@ -102,4 +108,4 @@ always-enforced guard
   A safety or preservation check that runs whenever its stage runs and cannot be
   switched off with `[checks] ignore`, such as `TEX005` (missing dependency) or
   `CMP003` (render comparison).
-```
+````

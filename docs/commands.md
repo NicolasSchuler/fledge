@@ -153,7 +153,8 @@ Guide: [](configuration.md#start-from-a-preset).
 ## `fledge lsp`
 
 ```{note}
-New after Fledge 0.4.0: install from main to use this before the next release, as
+New after Fledge 0.4.0: the language server. [Install the development version](installation.md#install-development-version)
+to use it before the next release, then add its `lsp` extra as
 [installing the server](editor-integration.md#install-the-server) shows.
 ```
 

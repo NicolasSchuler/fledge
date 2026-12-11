@@ -143,6 +143,11 @@ These questions need a person, even when a related check passes:
 The [language server](editor-integration.md) (`fledge lsp`) shows the findings of
 `fledge inspect` in an editor.
 
+```{note}
+New after Fledge 0.4.0: the language server. [Install the development version](installation.md#install-development-version)
+to use it before the next release.
+```
+
 - **Only saved files are checked.** Text you have typed but not saved is not seen, so
   a mark can lag behind the text until you save.
 - **Checks that need a build or the PDF do not run.** Use `fledge check` or

@@ -43,6 +43,12 @@ for several documents.
 (tex328-a-source-file-that-is-not-utf-8)=
 ### `TEX328`: a source file that is not UTF-8
 
+```{note}
+New after Fledge 0.4.0: `TEX328`. Fledge 0.4.0 cannot read such a file
+(`TEX301`), so the checks of its text are inconclusive. [Install the development version](installation.md#install-development-version)
+to use this before the next release.
+```
+
 A file in Latin-1 or another byte encoding, as older papers and papers with
 `\usepackage[latin1]{inputenc}` have. Fledge reads its commands, so files, references,
 packages, floats and metadata are checked as usual, and the file is packaged as it is,
@@ -200,7 +206,14 @@ written for XeLaTeX or LuaLaTeX. Fledge follows a `% !TEX program = xelatex` com
 first lines of the main file, as most editors do, or `--engine` and the
 [engine setting](configuration.md#choose-the-tex-engine). `TEX014` reports a package the
 chosen engine cannot run, such as fontspec under pdfLaTeX, before any build, so
-`fledge inspect` finds it too. Other packages are bound to one engine as well: bidi,
+`fledge inspect` finds it too.
+
+```{note}
+New after Fledge 0.4.0: `TEX014`. [Install the development version](installation.md#install-development-version)
+to use it before the next release.
+```
+
+Other packages are bound to one engine as well: bidi,
 xepersian and xeCJK need XeLaTeX, luatexja and luacode need LuaLaTeX, and ctex needs
 an engine for which the computer has one of its font sets. When a build fails on one
 of them, `BLD009` names the engine and how to choose it. `BLD106` records which engine built the document and why. A project `latexmkrc` is never executed; `BLD107` says what it

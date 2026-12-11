@@ -91,6 +91,13 @@ The `Not checked` line lists opt-in checks that did not run; a
 [preset](#5-add-a-preset-for-your-venue) switches on the useful ones. The `Next`
 line says what to do now: upload the ZIP. After a passing `inspect` or `check`,
 it names the next command instead.
+
+```{note}
+New after Fledge 0.4.0: the `Next:` line and this wording of the `Not checked` line.
+[Install the development version](installation.md#install-development-version)
+to see this output before the next release.
+```
+
 Not-applicable results are notes about checks outside this run's scope. One of
 them, `TEX009`, records that no generated `main.bbl` is shipped, which matters
 only for a service that compiles without running BibTeX or Biber. Add

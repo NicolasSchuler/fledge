@@ -27,24 +27,31 @@ fledge prepare examples/nested-paper --main main.tex --layout flat \
 `uv tool install .` or another package manager also exposes the `fledge`
 executable.
 
-The `dev` extra provides pytest with pytest-xdist, Ruff, pyrefly and pygls; `docs` provides Sphinx and MyST; `build`
+The `dev` extra provides pytest with pytest-xdist, Ruff, pyrefly and pygls; `docs` provides Sphinx, MyST, the Furo theme and its extensions; `build`
 provides the Python distribution builder; `lsp` provides pygls alone, for the language server (`fledge lsp`).
 None installs TeX or PDF tools. The tests of the language server are skipped where pygls is missing.
 
 ## Build the documentation
 
-From the source root, install the documentation extra and build HTML:
+From a checkout, use the [locked environment](#run-checks) and build HTML:
 
 ```sh
-python -m pip install -e '.[docs]'
-python -m sphinx -n -W --keep-going -b html docs docs/_build/html
+uv sync --locked --python 3.13 --extra dev --extra docs
+uv run --no-sync python -m sphinx -n -W --keep-going -b html docs docs/_build/html
 ```
 
-Open `docs/_build/html/index.html` in a browser. The build uses Sphinx's built-in
-Alabaster theme and MyST Markdown, with warnings treated as errors and no warning
-suppression. This build needs no TeX, online checks, or external theme. Its local
-source/test/example links are copied into the HTML output as downloads. The
-HTML build does not validate the current availability of external websites.
+An extracted source distribution has no `uv.lock`: install the extra with
+`python -m pip install -e '.[docs]'` and run the same `python -m sphinx` command.
+
+Open `docs/_build/html/index.html` in a browser. The pages are written in MyST
+Markdown and use one external theme, [Furo](https://pradyunsg.me/furo/), with three
+extensions: sphinx-copybutton puts a copy button on shell, TOML, YAML and Emacs Lisp blocks,
+sphinx-design draws the tabs, and sphinx-notfound-page writes the 404 page.
+`uv.lock` pins their versions, and the deploy workflow installs exactly those. The
+build stays offline and strict: it needs no network, TeX or online checks, treats
+warnings as errors and suppresses none. Its local source/test/example links are
+copied into the HTML output as downloads. The HTML build does not validate the
+current availability of external websites.
 
 The [Sphinx Markdown documentation](https://www.sphinx-doc.org/en/master/usage/markdown.html)
 describes enabling MyST, and the
@@ -55,9 +62,9 @@ describes document and download links.
 
 The [Deploy documentation workflow](https://github.com/NicolasSchuler/fledge/actions/workflows/docs.yml)
 publishes this site to GitHub Pages from `main` when documentation or its included
-source, tests, examples, scripts, or project metadata change. It installs the
-`docs` extra and runs the strict Sphinx build above, then deploys the HTML in a
-separate job only after the build succeeds. Only `main` can publish.
+source, tests, examples, scripts, or project metadata change. It syncs the
+`docs` extra from `uv.lock` and runs the strict Sphinx build above, then deploys
+the HTML in a separate job only after the build succeeds. Only `main` can publish.
 
 The repository's **Settings → Pages → Build and deployment → Source** must be
 **GitHub Actions**. To publish manually, open the workflow link, choose **Run
@@ -476,6 +483,10 @@ tag they name with every release until then.
    version's heading in `CHANGELOG.md` its release date. The workflow
    (`python scripts/release_checks.py version`) refuses to build if the version
    is defined anywhere else or if the release tag is not `v` followed by that version.
+   Remove the notes "New after Fledge X.Y.Z: ..." that mark sections the previous
+   release lacked (`git grep -n "New after Fledge" docs`); the documentation site's
+   banner goes with them, and a test fails while a note names a version other than
+   `__version__`.
 2. Merge to `main` and wait for the Tests workflow to pass. Run the live jobs
    from the Actions tab when the release depends on them.
 3. Optional dry run: on the Release workflow page choose **Run workflow** on

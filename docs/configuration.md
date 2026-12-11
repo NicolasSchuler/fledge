@@ -38,6 +38,14 @@ image resolution stay as placeholders for you to fill in.
 
 % End generated presets.
 
+```{note}
+New after Fledge 0.4.0: the `academic-prose` preset, the prose checks of the
+`camera-ready` preset, and the review presets' `[checks] advisory` lists. The
+`anonymous-review` and `camera-ready` presets of 0.4.0 still block on `MAN012`,
+`MAN014` and `MAN015`. [Install the development version](installation.md#install-development-version)
+to use the presets as described here before the next release.
+```
+
 ```sh
 fledge init --list
 fledge init /path/to/paper --preset arxiv
@@ -141,6 +149,12 @@ Three more depend on what the receiving service runs, which you describe as
 shown below: a missing generated `.bbl` (`TEX009`) or index and glossary file
 (`TEX012`), and an engine the service does not offer (`TEX013`).
 
+```{note}
+New after Fledge 0.4.0: `TEX014` to `TEX021`, `PKG009` and `PDF116`.
+[Install the development version](installation.md#install-development-version)
+to run these checks before the next release.
+```
+
 Related opt-in policies check review line numbers (`MAN017`), output driver
 options such as `[pdftex]` and the `psfig` package, which break on a service
 that chooses the engine (`MAN018`, `manuscript_checks.forbid_output_drivers`, on
@@ -152,6 +166,11 @@ shipped `.bbl` covers every cited key (`BIB109`) and whether a shipped biblatex
 `submission_checks.biblatex_bbl_format_version`).
 
 ### Report a check without letting it block
+
+```{note}
+New after Fledge 0.4.0: `[checks] advisory`. [Install the development version](installation.md#install-development-version)
+to use it before the next release.
+```
 
 A check that you switch on, such as `require_float_labels`, is a requirement: a
 violation, or a result that cannot be decided, is an error and blocks the run.

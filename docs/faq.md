@@ -92,6 +92,12 @@ It depends on its severity:
 - An **error** of a check you switched on that should not stop the run: list
   its code under `[checks] advisory`, and it is reported as a warning
   ([configuration](configuration.md#report-a-check-without-letting-it-block)).
+
+  ```{note}
+  New after Fledge 0.4.0: `[checks] advisory`. [Install the development version](installation.md#install-development-version)
+  to use it before the next release.
+  ```
+
 - An **error**: fix it. A few eligible failures, such as an intended visual
   change, can be accepted with a reason under `[[reporting.accepted_exceptions]]`;
   the run then exits with 2. See

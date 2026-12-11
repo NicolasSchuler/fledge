@@ -243,16 +243,16 @@ class SourceArchiveTests(unittest.TestCase):
                 self.assertTrue(any(fnmatch.fnmatch(path.name, pattern) for pattern in patterns))
 
     def test_the_source_archive_ships_the_static_documentation_files_and_the_examples(self) -> None:
-        # The README image and its demo paper among them; hidden files such as .DS_Store
-        # are not part of the source.
-        for directory in ("docs/_static", "examples"):
+        # The README image and its demo paper among them, and the theme template that the
+        # docs build uses; hidden files such as .DS_Store are not part of the source.
+        for directory in ("docs/_static", "docs/_templates", "examples"):
             patterns = self.manifest_patterns("recursive-include", directory)
             files = sorted(
                 path
                 for path in (ROOT / directory).rglob("*")
                 if path.is_file() and not path.name.startswith(".")
             )
-            self.assertGreater(len(files), 3)
+            self.assertTrue(files, directory)
             for path in files:
                 with self.subTest(file=path.relative_to(ROOT).as_posix()):
                     self.assertTrue(

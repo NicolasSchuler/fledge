@@ -1,4 +1,4 @@
-"""Guard the locked quality gate, live runs, scheduled alert and pre-release tests.
+"""Guard the locked quality gate and deploy, live runs, scheduled alert and pre-release tests.
 
 CI was red for three weeks without anyone noticing, and the release workflow once built and
 published without running a test. Each test reads the workflow files or ``pyproject.toml`` and
@@ -50,7 +50,7 @@ def needs_of(job: str) -> set[str]:
 
 @unittest.skipUnless(WORKFLOWS.is_dir(), "the workflow files are not part of the source archive")
 class WorkflowSafeguardTests(unittest.TestCase):
-    """What the Tests and Release workflows must keep doing."""
+    """What the Tests, Release and Deploy documentation workflows must keep doing."""
 
     def test_the_release_builds_only_after_its_tests_pass_and_publishes_only_after_the_build(self):
         jobs = jobs_of("release.yml")
@@ -120,6 +120,18 @@ class WorkflowSafeguardTests(unittest.TestCase):
         self.assertIn("path: ${{ runner.temp }}/docs-html", steps[upload])
         self.assertIn("if-no-files-found: error", steps[upload])
         self.assertIn("retention-days: 7", steps[upload])
+
+    def test_the_published_documentation_is_built_from_the_checked_in_lock(self):
+        # Furo has calendar versions with a floor only, so an unlocked install could publish
+        # pages built with a theme version that no pull request built.
+        build = jobs_of("docs.yml")["build"]
+        self.assertIn("uv sync --locked --python 3.13 --extra docs", build)
+        self.assertIn("uv run --no-sync python -m sphinx -n -W --keep-going -b html", build)
+        self.assertIn('-D html_baseurl="$PAGES_BASE_URL/"', build)
+        self.assertNotIn("pip install '.[docs]'", build)
+        # A lock-only update, such as a newer Furo, must redeploy the site too.
+        triggers = (WORKFLOWS / "docs.yml").read_text(encoding="utf-8").split("\njobs:\n")[0]
+        self.assertIn('      - "uv.lock"\n', triggers)
 
     def test_only_the_locked_quality_job_enforces_the_branch_coverage_gate(self):
         jobs = jobs_of("tests.yml")

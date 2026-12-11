@@ -14,6 +14,13 @@ limit, start with [configuration](configuration.md). The [check catalogue](check
 explains what each check looks for and how to fix its findings. The tables below are
 generated from Fledge's code, so they match this version of Fledge.
 
+```{note}
+New after Fledge 0.4.0: this page follows the development version, so it lists
+settings that 0.4.0 does not have, such as `[checks] advisory`, `missing_optional_tools`
+and the `[prose_checks]` table. [Install the development version](installation.md#install-development-version)
+to use them before the next release.
+```
+
 % Begin generated settings: run scripts/generate_check_docs.py; do not edit by hand.
 
 The top-level settings come first, then the 18 configuration tables in alphabetical order, then the 9 record schemas of nested tables. Former setting names that still work: `figure_artwork` (now `included_figure_artwork`), `format` (now `apply_formatting`), `pdf_artwork` (now `rendered_pdf_artwork`).

@@ -64,6 +64,13 @@ and the example files {download}`checks.toml <../examples/checks.toml>` and
 The tables below are generated from the rule registry. A final regeneration
 happens whenever a rule changes, so the code list always matches `fledge rules`.
 
+```{note}
+New after Fledge 0.4.0: many checks in these tables, such as `TEX014` and `TEX328`.
+`fledge rule CODE` says whether the version you installed has a check.
+[Install the development version](installation.md#install-development-version)
+to use the newer ones before the next release.
+```
+
 % Begin generated catalogue: run scripts/generate_check_docs.py; do not edit by hand.
 
 ### On by default
