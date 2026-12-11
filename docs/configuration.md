@@ -220,7 +220,7 @@ reports the gap:
 - `skip`: record an informational skipped note without changing the exit code.
 
 A missing optional tool never counts as a pass under any policy. See
-[optional tools](installation.md#optional-tools) for the full list of optional
+[optional tools](workflow-reference.md#optional-tools) for the full list of optional
 tools and the checks that use them.
 
 ### Describe the receiving service

@@ -634,11 +634,16 @@ class DocumentationTests(unittest.TestCase):
                             f"{rule.code} references unknown setting {table_name}.{field_name}",
                         )
 
-    def test_every_optional_tool_is_documented_in_installation_guide(self) -> None:
-        guide = (ROOT / "docs" / "installation.md").read_text(encoding="utf-8")
+    def test_every_optional_tool_is_documented_in_the_technical_reference(self) -> None:
+        """Check that the optional-tools table of docs/workflow-reference.md lists every tool.
+
+        docs/installation.md links that table under the label ``(optional-tools)=``.
+        """
+        reference = (ROOT / "docs" / "workflow-reference.md").read_text(encoding="utf-8")
+        self.assertIn("(optional-tools)=\n## Optional tools\n", reference)
         for tool in sorted(OPTIONAL_TOOLS | {"biber"}):
             with self.subTest(tool=tool):
-                self.assertIn(f"| `{tool}` |", guide)
+                self.assertIn(f"| `{tool}` |", reference)
 
     def test_sections_newer_than_the_release_carry_one_note_naming_it(self) -> None:
         """Check the notes that mark what only the development version has.
