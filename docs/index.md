@@ -106,6 +106,7 @@ limitations
 
 troubleshooting
 faq
+upgrade
 ```
 
 ```{toctree}

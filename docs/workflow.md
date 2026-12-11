@@ -135,39 +135,6 @@ phase, the start and end of each build, and any step that did not end cleanly.
 `--quiet` (`-q`) turns progress off; the final report still goes to standard
 output.
 
-## Shell completion
-
-Fledge can complete commands, options, check codes for `--select`, `--ignore` and
-`fledge rule`, and the `.tex` files inside INPUT for `--main`. Enable it once for
-your shell. For bash 4.4 or later, add this line to `~/.bashrc`:
-
-```sh
-eval "$(_FLEDGE_COMPLETE=bash_source fledge)"
-```
-
-For zsh, add this line to `~/.zshrc`:
-
-```sh
-eval "$(_FLEDGE_COMPLETE=zsh_source fledge)"
-```
-
-For fish, put this line into `~/.config/fish/completions/fledge.fish`:
-
-```sh
-_FLEDGE_COMPLETE=fish_source fledge | source
-```
-
-The `eval` lines run `fledge` each time a shell starts. To start shells faster,
-save the script once and load the file instead, for example
-`_FLEDGE_COMPLETE=zsh_source fledge > ~/.fledge-complete.zsh` and
-`source ~/.fledge-complete.zsh` in `~/.zshrc`; save it again after upgrading
-Fledge.
-
-`--main` offers only files whose paths consist of letters, digits and `_.+-/`. Bash
-inserts a completion as it is, so a name with a space, a quote or another shell
-character would split into several words or run as a command; type such a name
-yourself, quoted.
-
 ## What a pass means
 
 A passing `prepare` means the ZIP contains what the build needed, rebuilds

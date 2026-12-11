@@ -202,7 +202,7 @@ An optional tool is needed only for the checks or transforms that use it. When a
 configured check's optional tool is missing, `missing_optional_tools` (`fail`,
 `warn` or `skip`; see [missing optional tools](configuration.md#missing-optional-tools))
 controls how the gap is reported; a missing tool never counts as a pass. Fledge
-never installs tools during a run. [Install Fledge](installation.md#notes-on-optional-prose-figure-and-jvm-tools)
+never installs tools during a run. [Install Fledge](installation.md#optional-tool-notes)
 says where to install them and what some of them need.
 
 ```{note}

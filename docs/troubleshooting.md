@@ -247,7 +247,7 @@ pipx puts commands in `~/.local/bin`. Run `pipx ensurepath`, then open a new ter
 | Problem | Next step |
 | --- | --- |
 | Command not found | With the installer, use `~/.local/bin/fledge`; with manual setup, activate the environment and try `python -m latexprep --help`. |
-| Installer refuses an existing destination | Choose a fresh `--prefix` and a `--bin-dir` without a `fledge` launcher, or [uninstall](installation.md#upgrade-or-uninstall) first. |
+| Installer refuses an existing destination | Choose a fresh `--prefix` and a `--bin-dir` without a `fledge` launcher, or [uninstall](upgrade.md#upgrade-macos-installer) first. |
 | Exit code 64 | Invalid command-line syntax; see `fledge COMMAND --help`. [Other exit codes](reports.md#exit-codes). |
 | `Error:` and `Hint:` on stderr (exit 4) | The command cannot run as given: an unusable `--output` or report path, a missing input, a `--main` that names no document (the message lists the ones found), an unknown selector or an invalid setting value. The two lines name the problem and the fix; nothing was built. With `--json`, the report holds them as an `execution.request` finding. |
 | `execution.internal` finding, or an `execution.task` finding with a `traceback` detail (exit 70) | A defect, not a problem with your paper. Keep the command and the JSON report when reporting it, and rerun with `--debug` to print the traceback. The other checks' results are still in the report. |
