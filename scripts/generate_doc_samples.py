@@ -146,6 +146,13 @@ SAMPLES = (
     Sample("rule-tex005", "findings.md", ("rule", "TEX005"), exit_code=0),
     Sample("missing-input", "reports.md", ("inspect", "paper"), exit_code=4, stream="stderr"),
     Sample(
+        "submission-text-preview",
+        "submission-text.md",
+        ("submission-text", "paper"),
+        exit_code=0,
+        paper=DEMO_PAPER,
+    ),
+    Sample(
         "inspect-compact",
         "report-format.md",
         (*INSPECT_ARGUMENTS, "--output-format", "compact"),
