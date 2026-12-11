@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import posixpath
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from types import MappingProxyType
@@ -532,6 +532,20 @@ def _report_case_mismatch(
     return True
 
 
+def _looked_for(candidates: Sequence[str]) -> str:
+    """Say which files a lookup tried, as a sentence that follows a message.
+
+    Args:
+        candidates: The files the lookup tried, in order; a repeated name counts once.
+
+    Returns:
+        `` Fledge looked for a.pdf, a.png (+3 more).``, as :func:`listed_names` lists
+        them, or an empty string when the lookup tried none.
+    """
+    names = list(dict.fromkeys(candidates))
+    return f" Fledge looked for {listed_names(names)}." if names else ""
+
+
 def _report_missing(
     reference: Reference,
     candidates: list[str],
@@ -549,12 +563,14 @@ def _report_missing(
             it too.
     """
     command = reference.command
-    tried = list(dict.fromkeys(candidates))
+    absent = (
+        "neither the project nor the TeX installation has such a file"
+        if installation_asked
+        else "the project has no such file"
+    )
     findings.error(
         "source.missing_dependency",
-        f"Literal dependency {reference.value!r} is missing from the project"
-        f"{' and from the TeX installation' if installation_asked else ''}; "
-        f"looked for {listed_names(tried)}.",
+        f"\\{command.name} names {reference.value!r}, but {absent}.{_looked_for(candidates)}",
         reference.path,
         command.line,
         {"reference": reference.value, "candidates": candidates, "command": command.name},
@@ -651,11 +667,11 @@ def _report_unconfirmed(
             name, ``deferred`` for a reference in package code that may never run.
     """
     command = reference.command
-    tried = listed_names(list(dict.fromkeys(candidates)))
+    named = f"\\{command.name} names {reference.value!r}, but the project has no such file"
     if cause == "installation":
         message = (
-            f"Literal dependency {reference.value!r} is not in the project, and the TeX "
-            f"installation could not be asked whether it holds it; looked for {tried}."
+            f"{named}, and Fledge could not ask the TeX installation whether it has one."
+            f"{_looked_for(candidates)}"
         )
         suggestion = (
             "Run Fledge where the TeX installation's kpsewhich is on the search path, or "
@@ -663,9 +679,8 @@ def _report_unconfirmed(
         )
     else:
         message = (
-            f"Literal dependency {reference.value!r} is missing from the project; it is "
-            "named in a macro definition or conditional of package code, which runs only "
-            f"if the macro is used or the condition holds; looked for {tried}."
+            f"{named}. The name is in a macro definition or conditional of package code, so "
+            f"the file is needed only if that code runs.{_looked_for(candidates)}"
         )
         suggestion = "If the document runs this code, add the file to the project."
     findings.uncertain(

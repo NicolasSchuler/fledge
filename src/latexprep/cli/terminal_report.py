@@ -35,7 +35,9 @@ from .finding_view import (
     cancellation_line,
     change_summary,
     finding_views,
+    first_problem,
     not_run_summaries,
+    outcome_title,
     result_counts,
     selection_description,
     settings_description,
@@ -281,7 +283,7 @@ def _print_summary(
     # Only the outcome carries its color: the scope and the counts are read as text, and a
     # dimmed color is hard to read on dark and on light backgrounds alike.
     summary = Text()
-    summary.append(report.outcome.replace("_", " ").capitalize(), style=style)
+    summary.append(outcome_title(report.outcome), style=style)
     summary.append(f" — {one_line(report.scope)}")
     summary.append(f"\n{result_counts(report)}", style="dim")
     console.print(Panel(summary, border_style=style, padding=(0, 1), expand=False))
@@ -359,7 +361,7 @@ def _print_findings(
 ) -> None:
     """Print each finding with its follow-ons, then what could not run or finish.
 
-    A note that no issues were found follows when ``show_no_issues`` is true (computed
+    A note that no problems were found follows when ``show_no_issues`` is true (computed
     over the unpartitioned views so prose advisories never hide behind a clean message).
 
     Args:
@@ -379,7 +381,7 @@ def _print_findings(
         if follow_ons:
             _print_follow_ons(follow_ons, console)
     if show_no_issues:
-        console.print(Text("No issues found within this command's stated scope."))
+        console.print(Text("No problems found."))
     not_run = not_run_summaries(report)
     if not_run:
         console.print()
@@ -471,14 +473,14 @@ def _print_artifacts_and_hints(
 ) -> None:
     """Print published files, the opt-in checks left off, how to explain a check, the verdict.
 
-    The opt-in checks left off are named only after a run that passed.
+    The opt-in checks left off and the next step are printed only after a run that passed.
 
     Args:
         report: The redacted report.
         records: The execution records of the report.
         views: The finding views; a hint to explain a check follows when one of them has a
             code and did not pass.
-        options: The rendering options, which may name the settings file.
+        options: The rendering options, which may name the settings file and the next step.
         console: The console to print on.
     """
     if report.artifacts:
@@ -487,17 +489,42 @@ def _print_artifacts_and_hints(
             _detail(console, one_line(str(name)), one_line(str(path)))
     settings_file = options.settings_file or records.config_path
     if report.outcome.passed and (
-        summary := not_checked_summary(records.not_checked, settings_file)
+        summary := not_checked_summary(records.not_checked, settings_file, records.preset)
     ):
         console.print(Text(f"\n{sanitize_terminal_text(summary)}", style="dim"))
-    coded = next(
-        (view.code for view in views if view.finding.code and view.finding.status != "passed"),
-        None,
+    # The check to explain is the one the verdict says to start with, when it has a code.
+    first = first_problem(views) if report.outcome is Outcome.BLOCKED else None
+    coded = (
+        first.code
+        if first is not None and first.finding.code
+        else next(
+            (view.code for view in views if view.finding.code and view.finding.status != "passed"),
+            None,
+        )
     )
     if coded:
         console.print(Text(f"\nExplain a check: fledge rule {one_line(coded)}", style="dim"))
     style = OUTCOME_STYLES[report.outcome]
     console.print(Text(f"\n{one_line(verdict_line(report, views))}", style=style))
+    if report.outcome.passed and options.next_step:
+        print_next_step(options.next_step, console)
+
+
+def print_next_step(next_step: str, console: Console) -> None:
+    """Print what to do after a run that passed as the ``Next:`` line that ends its report.
+
+    The line is left for the terminal to wrap, so a command copied from a narrow window
+    stays one command.
+
+    Args:
+        next_step: The step, such as the next command; it is sanitized for the terminal and
+            kept on one line.
+        console: The console to print on.
+    """
+    line = Text()
+    line.append("Next: ", style="cyan")
+    line.append(one_line(next_step))
+    console.print(line, soft_wrap=True)
 
 
 def brief_status(report: RedactedReport) -> str | None:

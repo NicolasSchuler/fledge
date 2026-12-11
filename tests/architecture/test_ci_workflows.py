@@ -1,4 +1,4 @@
-"""Guard the locked quality gate, live runs, scheduled alert and pre-release tests.
+"""Guard the locked quality gate and deploy, live runs, alert, link check and release tests.
 
 CI was red for three weeks without anyone noticing, and the release workflow once built and
 published without running a test. Each test reads the workflow files or ``pyproject.toml`` and
@@ -50,7 +50,7 @@ def needs_of(job: str) -> set[str]:
 
 @unittest.skipUnless(WORKFLOWS.is_dir(), "the workflow files are not part of the source archive")
 class WorkflowSafeguardTests(unittest.TestCase):
-    """What the Tests and Release workflows must keep doing."""
+    """What the Tests, Release, Deploy documentation and Link check workflows must keep doing."""
 
     def test_the_release_builds_only_after_its_tests_pass_and_publishes_only_after_the_build(self):
         jobs = jobs_of("release.yml")
@@ -105,6 +105,54 @@ class WorkflowSafeguardTests(unittest.TestCase):
         ):
             self.assertIn(f"uv run --no-sync {command}", quality)
 
+    def test_a_pull_request_keeps_the_strictly_built_documentation_for_a_week(self):
+        steps = jobs_of("tests.yml")["quality"].split("\n      - ")
+        release = (WORKFLOWS / "release.yml").read_text(encoding="utf-8")
+        (pinned,) = set(re.findall(r"actions/upload-artifact@[0-9a-f]{40}", release))
+        (build,) = [index for index, step in enumerate(steps) if "python -m sphinx -n -W" in step]
+        (upload,) = [
+            index for index, step in enumerate(steps) if "actions/upload-artifact@" in step
+        ]
+        self.assertGreater(upload, build)
+        self.assertIn('"$RUNNER_TEMP/docs-html"', steps[build])
+        self.assertIn(f"uses: {pinned} ", steps[upload])
+        self.assertIn("if: github.event_name == 'pull_request'", steps[upload])
+        self.assertIn("path: ${{ runner.temp }}/docs-html", steps[upload])
+        self.assertIn("if-no-files-found: error", steps[upload])
+        self.assertIn("retention-days: 7", steps[upload])
+
+    def test_the_published_documentation_is_built_from_the_checked_in_lock(self):
+        # Furo has calendar versions with a floor only, so an unlocked install could publish
+        # pages built with a theme version that no pull request built.
+        build = jobs_of("docs.yml")["build"]
+        self.assertIn("uv sync --locked --python 3.13 --extra docs", build)
+        self.assertIn("uv run --no-sync python -m sphinx -n -W --keep-going -b html", build)
+        self.assertIn('-D html_baseurl="$PAGES_BASE_URL/"', build)
+        self.assertNotIn("pip install '.[docs]'", build)
+        # A lock-only update, such as a newer Furo, must redeploy the site too.
+        triggers = (WORKFLOWS / "docs.yml").read_text(encoding="utf-8").split("\njobs:\n")[0]
+        self.assertIn('      - "uv.lock"\n', triggers)
+
+    def test_the_link_check_runs_weekly_or_by_hand_from_the_lock_and_blocks_nothing(self):
+        # External sites change without a commit here: on a push or a pull request, a site that
+        # is down would block unrelated work, so the link check runs on a schedule or by hand.
+        workflow = (WORKFLOWS / "linkcheck.yml").read_text(encoding="utf-8")
+        triggers = re.search(r"(?m)^on:\n((?:(?:  .*)?\n)*)", workflow)
+        assert triggers is not None, "linkcheck.yml has no on: block"
+        self.assertEqual(
+            re.findall(r"(?m)^  ([a-z_]+):", triggers.group(1)), ["schedule", "workflow_dispatch"]
+        )
+        self.assertIn("\npermissions:\n  contents: read\n", workflow)
+        (job,) = jobs_of("linkcheck.yml").values()
+        self.assertRegex(job, r"(?m)^    timeout-minutes: \d+$")
+        self.assertIn("uv sync --locked --python 3.13 --extra docs", job)
+        self.assertIn("uv run --no-sync python -m sphinx -b linkcheck", job)
+        actions = re.findall(r"uses: (\S+)", job)
+        self.assertTrue(actions)
+        for action in actions:
+            with self.subTest(action=action):
+                self.assertRegex(action, r"@[0-9a-f]{40}$")
+
     def test_only_the_locked_quality_job_enforces_the_branch_coverage_gate(self):
         jobs = jobs_of("tests.yml")
         for name, job in jobs.items():
@@ -118,6 +166,29 @@ class WorkflowSafeguardTests(unittest.TestCase):
                     self.assertIn("$GITHUB_STEP_SUMMARY", job)
                 else:
                     self.assertEqual(gated, [])
+
+    def test_the_readme_image_and_the_tex_samples_are_each_compared_in_one_job(self):
+        # Rich draws the SVG, and only the quality job pins Rich; under a floating Rich the
+        # image would differ without anything being wrong. The documentation samples that
+        # run TeX follow the TeX distribution, so only live-macos compares them, and
+        # --with-tex leaves the image out there.
+        checks = {
+            ("tests.yml", "quality"): (
+                "run: uv run --no-sync python scripts/generate_doc_samples.py --check\n"
+            ),
+            ("tests.yml", "live-macos"): (
+                "run: python scripts/generate_doc_samples.py --check --with-tex\n"
+            ),
+        }
+        for workflow in sorted(path.name for path in WORKFLOWS.glob("*.yml")):
+            for name, job in jobs_of(workflow).items():
+                with self.subTest(workflow=workflow, job=name):
+                    check = checks.get((workflow, name))
+                    if check is None:
+                        self.assertNotIn("generate_doc_samples.py", job)
+                    else:
+                        self.assertEqual(job.count("generate_doc_samples.py"), 1)
+                        self.assertIn(check, job)
 
     def test_all_supported_python_versions_run_on_floating_dependencies(self):
         unit = jobs_of("tests.yml")["unit"]

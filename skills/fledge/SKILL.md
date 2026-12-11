@@ -12,11 +12,10 @@ empty** output directory. It never edits the user's original files.
 Run it as `fledge` (the macOS installer puts it at `~/.local/bin/fledge`; from a
 source checkout, `python -m latexprep` works too). Check it is available with
 `fledge --version`. If it is missing, ask the user before installing anything.
-Fledge is not on PyPI yet: install a release tag from GitHub, such as
-`pipx install "git+https://github.com/NicolasSchuler/fledge.git@v0.4.0"` (the
-newest tag is listed at https://github.com/NicolasSchuler/fledge/tags). The PyPI
-package named `fledge` is an unrelated project. TeX and Poppler are separate
-installs. Documentation: https://nicolasschuler.github.io/fledge/
+Fledge is on PyPI as `fledge-latex`: install it with `pipx install fledge-latex`
+or `uv tool install fledge-latex`. The PyPI package named `fledge` is an
+unrelated project. TeX and Poppler are separate installs. Documentation:
+https://nicolasschuler.github.io/fledge/
 
 ## Workflow
 
@@ -54,7 +53,7 @@ earlier step failed or the run was cancelled), and a last line starting with
 `verdict:` that names the problem to start with:
 
 ```text
-TEX005 error/failed sections/intro.tex:12 | Missing source dependencies: Literal dependency 'fig/plot' is missing from the project. | evidence: … | next: Include the missing dependency or correct the literal file path.
+TEX005 error/failed sections/intro.tex:12 | Missing source dependencies: \includegraphics names 'fig/plot', but the project has no such file. Fledge looked for … | next: Add the file to the project or correct the name in \includegraphics.
 build.failed error/failed main.tex [baseline] | caused by: TEX005 sections/intro.tex:12 | Build failed: Build tool exited with status 12.
 verdict: Blocked: 1 problem to fix. Start with TEX005 (Missing source dependencies) at sections/intro.tex:12.
 ```

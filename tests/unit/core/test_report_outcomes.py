@@ -257,7 +257,7 @@ class SuggestionTests(unittest.TestCase):
         self.assertIn("1 suggestion", terminal.splitlines()[2])
         self.assertIn("Suggestions (they never change the result or the exit code)", terminal)
         self.assertIn("1 suggestion silenced by % fledge: ignore comments", terminal)
-        self.assertIn("No issues found", terminal)
+        self.assertIn("No problems found.", terminal)
         compact = render_compact(report).splitlines()
         self.assertIn("suggestions: 1 (they never change the outcome or the exit code)", compact)
         self.assertTrue(

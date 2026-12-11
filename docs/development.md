@@ -1,4 +1,4 @@
-# Development and documentation
+# Contribute to Fledge
 
 Read the [hosted documentation](https://nicolasschuler.github.io/fledge/) without
 installing Fledge or its documentation tools.
@@ -27,24 +27,35 @@ fledge prepare examples/nested-paper --main main.tex --layout flat \
 `uv tool install .` or another package manager also exposes the `fledge`
 executable.
 
-The `dev` extra provides pytest with pytest-xdist, Ruff, pyrefly and pygls; `docs` provides Sphinx and MyST; `build`
+The `dev` extra provides pytest with pytest-xdist, Ruff, pyrefly and pygls; `docs` provides Sphinx, MyST, the Furo theme and its extensions; `build`
 provides the Python distribution builder; `lsp` provides pygls alone, for the language server (`fledge lsp`).
 None installs TeX or PDF tools. The tests of the language server are skipped where pygls is missing.
 
 ## Build the documentation
 
-From the source root, install the documentation extra and build HTML:
+From a checkout, use the [locked environment](#run-checks) and build HTML:
 
 ```sh
-python -m pip install -e '.[docs]'
-python -m sphinx -n -W --keep-going -b html docs docs/_build/html
+uv sync --locked --python 3.13 --extra dev --extra docs
+uv run --no-sync python -m sphinx -n -W --keep-going -b html docs docs/_build/html
 ```
 
-Open `docs/_build/html/index.html` in a browser. The build uses Sphinx's built-in
-Alabaster theme and MyST Markdown, with warnings treated as errors and no warning
-suppression. This build needs no TeX, online checks, or external theme. Its local
-source/test/example links are copied into the HTML output as downloads. The
-HTML build does not validate the current availability of external websites.
+An extracted source distribution has no `uv.lock`: install the extra with
+`python -m pip install -e '.[docs]'` and run the same `python -m sphinx` command.
+
+Open `docs/_build/html/index.html` in a browser. The pages are written in MyST
+Markdown and use one external theme, [Furo](https://pradyunsg.me/furo/), with three
+extensions: sphinx-copybutton puts a copy button on shell, TOML, YAML and Emacs Lisp blocks,
+sphinx-design draws the tabs, and sphinx-notfound-page writes the 404 page.
+`uv.lock` pins their versions, and the deploy workflow installs exactly those. The
+build stays offline and strict: it needs no network, TeX or online checks, treats
+warnings as errors and suppresses none. Its local source/test/example links are
+copied into the HTML output as downloads. The HTML build does not validate the
+current availability of external websites; the weekly [link check](#link-check) does.
+
+Before writing or changing a page, read [writing documentation](writing-docs.md): where
+a page goes, its word budget, the one home of each repeated fact, the words to use, and
+which test enforces each rule.
 
 The [Sphinx Markdown documentation](https://www.sphinx-doc.org/en/master/usage/markdown.html)
 describes enabling MyST, and the
@@ -55,14 +66,23 @@ describes document and download links.
 
 The [Deploy documentation workflow](https://github.com/NicolasSchuler/fledge/actions/workflows/docs.yml)
 publishes this site to GitHub Pages from `main` when documentation or its included
-source, tests, examples, scripts, or project metadata change. It installs the
-`docs` extra and runs the strict Sphinx build above, then deploys the HTML in a
-separate job only after the build succeeds. Only `main` can publish.
+source, tests, examples, scripts, or project metadata change. It syncs the
+`docs` extra from `uv.lock` and runs the strict Sphinx build above, then deploys
+the HTML in a separate job only after the build succeeds. Only `main` can publish.
 
 The repository's **Settings → Pages → Build and deployment → Source** must be
 **GitHub Actions**. To publish manually, open the workflow link, choose **Run
 workflow**, select `main`, and run it. The same page shows build and deployment
 status; the deployed site is at <https://nicolasschuler.github.io/fledge/>.
+
+The site always shows `main`, but released versions print its addresses, saved reports
+keep them, and the README links them, so keep page file names and anchors once anything
+outside the docs uses them. `test_published_documentation_urls_resolve` in
+`tests/architecture/test_docs.py` finds the addresses in `src/`, the README and the other
+files its docstring lists. Each page must exist, and each anchor must be an explicit MyST
+label on the line above its heading, such as `(build-failed)=` in `troubleshooting.md`,
+because a label keeps its anchor when the heading is reworded. Before code or the README
+links a section, give the section a label.
 
 ## Run checks
 
@@ -77,6 +97,7 @@ uv run --no-sync ruff check src tests docs/conf.py scripts
 uv run --no-sync ruff format --check src tests docs/conf.py scripts
 uv run --no-sync pyrefly check
 uv run --no-sync python -m sphinx -n -W --keep-going -b html docs docs/_build/html
+uv run --no-sync python scripts/generate_doc_samples.py --check
 uv run --no-sync python -m pytest tests -m 'not live' -n auto -ra -p no:cacheprovider --cov
 ```
 
@@ -273,16 +294,17 @@ inspection and the PDF comparison. The defaults run the real tools. Tests pass
 `controlled_backends(build=..., inspect_pdf=..., compare_pdfs=...)` from
 `tests/support.py` instead of patching module globals; each argument is an async
 function, a value to return, or an exception to raise. Patch a module global only
-to test genuinely global behaviour, such as the lookup of the host's tools or a
+to test genuinely global behavior, such as the lookup of the host's tools or a
 module-wide limit.
 
 ## Golden outputs
 
 `tests/cli/test_golden_outputs.py` compares outputs with files in `tests/golden/`:
-the `--help` text of every command (at width 100, without colour), and the JSON
+the `--help` text of every command (at width 100, without color), the JSON
 report of a `check` run with controlled backends together with its terminal
-summary and its compact, CI-annotation and HTML renderings. The JSON report and
-the run details inside the HTML are normalised first: paths, the version and
+summary and its compact, CI-annotation and HTML renderings, and the inspection of
+the demo paper that the [README image](#readme-image) shows. The JSON report and
+the run details inside the HTML are normalized first: paths, the version and
 measured times and resource figures become placeholders, so a golden changes only
 when the output does. The same report is validated against
 `docs/_static/report.schema.json`.
@@ -295,6 +317,11 @@ FLEDGE_UPDATE_GOLDEN=1 python -m pytest tests/cli/test_golden_outputs.py
 git diff tests/golden
 ```
 
+The [commands page](commands.md) includes every help golden, so regenerating them
+updates that page too. A new command needs its own section there, under the label
+`(command-NAME)=`; `test_the_commands_page_shows_the_help_of_every_command_once`
+fails until it has one.
+
 The help goldens follow the installed Click and Rich versions. When a dependency
 update changes them, first decide whether the new output is right before
 regenerating: Click 8.5.1 began to give arguments a help record, which put a bare
@@ -302,18 +329,77 @@ regenerating: Click 8.5.1 began to give arguments a help record, which put a bar
 arguments. `tests/cli/test_cli_help.py` checks that case independently of the installed
 Click.
 
+## README image
+
+The README image, `docs/_static/hero-inspect.svg`, shows `fledge inspect paper` on
+`examples/demo-paper`: a short paper with three planted problems (a missing figure, a
+citation without a bibliography entry and an unfinished-text marker), so the run is
+blocked with two errors and a warning. `scripts/generate_doc_samples.py` copies the paper
+into a temporary folder named `paper`, inspects it offline with default settings at 88
+columns and draws the colored output as an SVG with Rich. The SVG changes with the Rich
+version, so regenerate it in the locked environment after changing the demo paper or the
+terminal report, together with its plain-text golden, and look at the image before
+committing:
+
+```sh
+uv run --no-sync python scripts/generate_doc_samples.py
+FLEDGE_UPDATE_GOLDEN=1 uv run --no-sync python -m pytest tests/cli/test_golden_outputs.py
+```
+
+CI's locked quality job runs the script with `--check`, which fails when the image is out
+of date. Every unit job compares the same inspection without color with
+`tests/golden/hero-inspect.txt`, whatever Rich version it installs. The SVG asks for the
+Fira Code font. GitHub shows the SVG as an image, which cannot load web fonts, so readers
+without Fira Code installed see a fallback monospace font: the columns stay aligned, but the
+border of the summary panel can show small gaps.
+
+## Generated samples
+
+The documentation quotes Fledge's output only from generated blocks, golden files and
+pages that a test runs, such as the [tutorial](examples.md). The same script fills each
+block that starts with a `% Begin generated sample: NAME` line and ends with a
+`% End generated sample` line in `docs/*.md`. Its `SAMPLES` list gives each sample's page,
+command, paper and expected exit code. A sample runs this checkout in a new folder under
+`/tmp`, without color at 88 columns, and quotes the output with that folder left out of
+every path, so a `prepare` run shows `submission/submission.zip`. The doctor's sample
+writes `…` for each tool version.
+
+Samples that need no TeX, such as `fledge rule TEX005` and the compact inspection of the
+demo paper, are regenerated with the README image. Every unit job compares them with
+their pages, and so does the quality job's `--check`. The samples that run TeX, the
+`check`, `prepare` and `doctor` runs, follow the TeX distribution. Regenerate them with
+`--with-tex` on a Mac with MacTeX and Homebrew's Poppler:
+
+```sh
+uv run --no-sync python scripts/generate_doc_samples.py
+uv run --no-sync python scripts/generate_doc_samples.py --with-tex
+```
+
+Only the weekly and manual `live-macos` job compares them, with `--check --with-tex`,
+because its BasicTeX is the same TeX Live release; when the check fails, the job log shows
+the difference. They use the default settings, under which no check needs an optional tool
+such as qpdf or MuPDF, so their counts do not depend on which of those are installed;
+`test_no_check_that_is_on_by_default_needs_an_optional_tool` keeps it so.
+
+To quote a new sample, add it to `SAMPLES`, put an empty block where the page shows it and
+run the script.
+
 ## Continuous integration
 
 The [Tests workflow](https://github.com/NicolasSchuler/fledge/actions/workflows/tests.yml)
 runs on pushes to `main`, pull requests, manual dispatch and weekly. Every run:
 
 - runs the [locked quality gate](#run-checks) on a fresh Ubuntu runner with Python 3.13:
-  Ruff, pyrefly, the strict Sphinx build and unit tests with branch coverage. It writes the
-  coverage report to the job summary;
+  Ruff, pyrefly, the strict Sphinx build, the check of the [README image](#readme-image)
+  and of the [generated samples](#generated-samples) that need no TeX, and unit tests
+  with branch coverage. It writes the coverage report to the job summary. On a pull
+  request it also keeps the built pages for seven days as the `documentation-html`
+  artifact, which reviewers download from the run's summary page to read the change as it
+  renders;
 - lints `install.sh` with ShellCheck;
 - builds the source archive and wheel, installs the wheel into a fresh
   environment, runs `fledge --version` from another directory, inspects the
-  [offline example](examples.md) with that installation, and runs
+  [sample paper](examples.md) with that installation, and runs
   `tests/architecture/test_docs.py` and `tests/architecture/test_packaging.py` from the extracted source
   archive, so a file missing from either distribution fails the pull request;
 - runs the unit tests on macOS and Ubuntu with Python 3.11 to 3.15 using floating
@@ -344,7 +430,8 @@ JSON report to `FLEDGE_TEST_ARTIFACT_DIR`; the job uploads that directory as an
 artifact.
 
 - `live-macos` installs BasicTeX, Poppler, `tex-fmt` and Biber and also runs the
-  macOS sandbox tests.
+  macOS sandbox tests. It is the only job that compares the
+  [generated samples](#generated-samples) that run TeX.
 - `live-linux` runs the integration tests under Bubblewrap in two legs, which differ
   only in where TeX Live comes from, so that an effect of the TeX Live version does not
   pass for an effect of the platform. `ubuntu-packages` installs TeX Live 2023, Biber,
@@ -387,16 +474,34 @@ runs the unit tests, then builds and publishes to PyPI; see [release to PyPI](#r
 To run Fledge on a paper repository rather than on Fledge itself, see
 [check your paper in CI](continuous-integration.md).
 
+### Link check
+
+The [Link check workflow](https://github.com/NicolasSchuler/fledge/actions/workflows/linkcheck.yml)
+runs `sphinx -b linkcheck` every Monday and when started by hand, with the same locked
+`docs` extra as the Deploy documentation workflow. It fetches every external link of the
+pages and checks its anchor, except on github.com, which draws its anchors with JavaScript
+(the `linkcheck_*` settings in `docs/conf.py`). It fails when a link is broken or still
+times out after three tries, and its job summary lists the broken, timed-out and
+redirected links. It runs on no push or pull request, so it never blocks one, and the
+Tests workflow's alert job does not watch it: GitHub notifies only the person who last
+edited its cron line. Fix a broken link in a hand-written page at once. A link in a
+generated block comes from a rule's reference in `src/`: fix it there and regenerate. A
+site that is down for a day usually needs nothing.
+
 ## Release to PyPI
 
-Fledge's distribution is named `fledge-latex`; it is not on PyPI yet, and the
-user documentation installs release tags from GitHub until it is. The PyPI
+Fledge's distribution is named `fledge-latex`, and the user documentation installs it
+from PyPI (`pipx install fledge-latex`). The PyPI
 project named `fledge` is an unrelated project, which is why the distribution has
 a different name from the command. The `fledge` and `latex-prep` commands and the `latexprep` module are
 unchanged. The Release workflow uses PyPI trusted publishing (OpenID Connect), so
-no PyPI token is stored in GitHub.
+no PyPI token is stored in GitHub. The first upload is version 0.5.0. The tags before
+it were never uploaded, and their README installs from GitHub, which PyPI would keep
+showing: never publish a GitHub release from one of them.
 
 ### One-time setup
+
+Before the first upload, set up publishing once:
 
 1. On PyPI, sign in to the account that should own the project, which should have
    two-factor authentication enabled. Open the account menu, choose
@@ -418,12 +523,9 @@ no PyPI token is stored in GitHub.
 A pending publisher does not reserve the name, and the project does not exist
 until the first release uploads. Someone else could register `fledge-latex`
 first, so publish soon after registering. The first successful upload creates the
-project and turns the pending publisher into an ordinary one. Until then, the
-[installation guide](installation.md#install-with-pipx-or-uv), the README, the
-[CI recipe](continuous-integration.md) and the agent skill install a release tag
-from GitHub (`pipx install "git+https://github.com/NicolasSchuler/fledge.git@vX.Y.Z"`).
-After the first upload, switch them to `pipx install fledge-latex`, and update the
-tag they name with every release until then.
+project and turns the pending publisher into an ordinary one, which then belongs to
+the project: if the repository, the workflow or the environment is renamed, change it
+in the project's publishing settings on PyPI.
 
 ### Each release
 
@@ -433,21 +535,49 @@ tag they name with every release until then.
    version's heading in `CHANGELOG.md` its release date. The workflow
    (`python scripts/release_checks.py version`) refuses to build if the version
    is defined anywhere else or if the release tag is not `v` followed by that version.
-2. Merge to `main` and wait for the Tests workflow to pass. Run the live jobs
+   Remove the notes "New after Fledge X.Y.Z: ..." that mark sections the previous
+   release lacked (`git grep -n "New after Fledge" docs`); the documentation site's
+   banner goes with them, and a test fails while a note names a version other than
+   `__version__`.
+2. In the same commit, update what the README and the docs install, so that the tag
+   and the PyPI page carry it. PyPI shows the README of each upload as the project
+   description and never changes it. `tests/architecture/test_docs.py` fails while an
+   install line (`fledge.git@vX.Y.Z`, `--branch vX.Y.Z`, `fledge-latex==X.Y.Z`), a
+   `README.md` raw image tag, a tag in backticks in README.md, docs/ or the agent
+   skill, or the version placeholder in `.github/ISSUE_TEMPLATE/bug_report.yml` names
+   another version than `__version__`. In README.md:
+
+   - the install line is `pipx install fledge-latex`, not a GitHub tag;
+   - the check count matches the release: 'more than 300 checks' since 0.5.0;
+   - the logo and hero image URLs name the new tag, so the PyPI page keeps the images
+     of its own release (they load once the tag is pushed);
+   - the version and Python badges are the PyPI badges,
+     `https://img.shields.io/pypi/v/fledge-latex` and
+     `https://img.shields.io/pypi/pyversions/fledge-latex`, not a fixed text.
+
+   The installation guide, the [editor guide](editor-integration.md)
+   (`"fledge-latex[lsp]"`) and the agent skill install `fledge-latex` from PyPI; the
+   CI recipe pins the new version (`fledge-latex==X.Y.Z`). The macOS installer still
+   runs from a clone of a tag; its `git clone --branch vX.Y.Z` lines name the new
+   tag.
+3. Merge to `main` and wait for the Tests workflow to pass. Run the live jobs
    from the Actions tab when the release depends on them.
-3. Optional dry run: on the Release workflow page choose **Run workflow** on
+4. Optional dry run: on the Release workflow page choose **Run workflow** on
    `main`. It builds the source archive and wheel, installs the wheel into a fresh
    environment and checks `fledge --version`, the offline example and the packaged
    presets (`python scripts/release_checks.py wheel dist`). It then unpacks the
    source archive and runs `tests/architecture/test_docs.py` and `tests/architecture/test_packaging.py` from it
    (`python scripts/release_checks.py sdist dist`). It uploads the files as the
    `python-distributions` artifact, but never publishes.
-4. Create a GitHub release: choose or create the tag `vX.Y.Z` (for the current
-   version, `v0.4.0`) on `main` and publish the release. Publishing starts the
-   workflow, which verifies the tag, builds, tests the wheel and the source archive
-   as in the dry run, and then uploads to PyPI from the `pypi` environment. Approve
-   the deployment if you added a reviewer.
-5. Check the result in a clean environment: `pipx install fledge-latex==X.Y.Z`,
+5. Create a GitHub release: choose or create the tag `vX.Y.Z` on `main` and
+   publish the release. Publishing starts the workflow, which verifies the tag,
+   builds, tests the wheel and the source archive as in the dry run, and then
+   uploads to PyPI from the `pypi` environment. Approve the deployment if you added
+   a reviewer. With a tag, `python scripts/release_checks.py version --tag vX.Y.Z`
+   also refuses a README that installs from GitHub (`fledge.git@v` or `--branch v`),
+   says 'not on PyPI' or 'from the next release', or has a relative link or image,
+   which the PyPI page cannot resolve.
+6. Check the result in a clean environment: `pipx install fledge-latex==X.Y.Z`,
    then `fledge --version`.
 
 PyPI never accepts a replacement for a file it already has. If a release is
@@ -487,7 +617,7 @@ records: they explain why Fledge is built as it is, were written on 6 to
   interface work.
 - {download}`Requirements <../requirements.md>`: the original product requirements
   and acceptance criteria (historical design record); use
-  [what prepare does](workflow.md) and the [workflow reference](workflow-reference.md)
+  [how Fledge works](workflow.md) and the [technical reference](workflow-reference.md)
   for current scope.
 - [Check backlog](check-backlog.md): implemented subsets, partial behavior,
   outstanding implementation, and missing validation.
@@ -542,7 +672,7 @@ documentation with `python scripts/generate_check_docs.py`. It updates the
 families, catalogue and operational-diagnostics tables in `docs/checks.md`, the
 complete `docs/settings-reference.md`, the preset summary in
 `docs/configuration.md`, the suggestions table in `docs/reports.md`, and the
-optional-tools table in `docs/installation.md`. `tests/architecture/test_docs.py`
+optional-tools table in `docs/workflow-reference.md`. `tests/architecture/test_docs.py`
 and `scripts/generate_check_docs.py --check` fail while any generated section is
 stale; generated blocks are never edited by hand.
 
@@ -617,8 +747,10 @@ library configures nothing: `latexprep/__init__.py` gives the package logger a
 command when `--debug` or `FLEDGE_DEBUG=1` asks for it
 ({download}`cli/diagnostic_logging.py <../src/latexprep/cli/diagnostic_logging.py>`). That handler
 prints the time since start, the module name and the message, replaces the home and
-temporary directories as reports do, and leaves stdout to the report. See the
-[diagnostic log](troubleshooting.md#diagnostic-log) for the user's side.
+temporary directories as reports do, and leaves stdout to the report. A program that
+embeds Fledge as a library and wants the records attaches its own handler to the
+`latexprep` logger. See the [diagnostic log](troubleshooting.md#diagnostic-log) for the
+user's side.
 
 Option dataclasses validate in `__post_init__` with the kit in
 {download}`core/options/option_config.py <../src/latexprep/core/options/option_config.py>`, which also
@@ -752,3 +884,12 @@ reader and the ink, extrema and changed-pixel analysis, which use only
 C-speed byte operations). Sharing further parsed
 evidence between checkers is a future maintenance tradeoff; extending a check does
 not require a new plugin framework.
+
+```{toctree}
+:hidden:
+
+writing-docs
+modules
+check-backlog
+parallelization-benchmark
+```

@@ -431,7 +431,7 @@ def _publish(
         try:
             refused = False
             if isinstance(outputs, VerifiedPackage):
-                emit("Publishing the verified local output")
+                emit("Writing the verified submission")
                 refused = not publish_package(
                     transaction,
                     _bundle_directory(destinations),
@@ -447,7 +447,7 @@ def _publish(
                 and not request.dry_run
                 and not is_blocked(report, settings)
             ):
-                emit("Publishing the verified document packages")
+                emit("Writing the verified submission of each document")
                 refused = not publish_documents(
                     transaction,
                     _bundle_directory(destinations),

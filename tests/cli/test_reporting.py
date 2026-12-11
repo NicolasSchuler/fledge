@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import stat
 import tempfile
 import unittest
@@ -16,7 +17,8 @@ import click
 
 from latexprep.cli.ci_annotations import render_ci_annotations
 from latexprep.cli.compact_report import render_compact
-from latexprep.cli.finding_view import RenderOptions, evidence_excerpt, selection_description
+from latexprep.cli.finding_evidence import evidence_excerpt
+from latexprep.cli.finding_view import RenderOptions, selection_description
 from latexprep.cli.html_report import render_html
 from latexprep.cli.report_files import (
     ChangedReportError,
@@ -38,6 +40,7 @@ from latexprep.cli.report_formats import (
     working_directory_path,
 )
 from latexprep.cli.terminal_report import render_terminal
+from latexprep.core.documentation_links import check_url
 from latexprep.core.execution_records import CheckSelectionRecord
 from latexprep.core.findings import Finding
 from latexprep.core.measurement_findings import measurement_finding
@@ -127,13 +130,50 @@ class RenderTests(unittest.TestCase):
         self.assertNotIn("script", parser.tags)
         self.assertNotIn("img", parser.tags)
         self.assertNotIn("iframe", parser.tags)
+        # The one address that leaves the page is the check's entry in the check catalogue.
+        catalogue_entry = check_url(str(report.findings[0].code))
+        self.assertIn(("href", catalogue_entry), parser.attributes)
         for name, value in parser.attributes:
             self.assertFalse(name.startswith("on"))
             self.assertNotIn(name, {"src", "srcdoc"})
-            if name == "href":
+            if name == "href" and value != catalogue_entry:
                 self.assertFalse(value.startswith(("http:", "https:", "javascript:", "//")))
         self.assertIn("Content-Security-Policy", rendered)
         self.assertIn("Next action:", rendered)
+
+    def test_html_links_each_check_code_to_its_entry_in_the_check_catalogue(self):
+        report = Report(
+            "check",
+            outcome=Outcome.BLOCKED,
+            findings=[
+                Finding("source.edit_marker", "Unfinished text marker TODO.", path="main.tex"),
+                Finding("build.failed", "The TeX build failed.", path="main.tex"),
+                Finding(
+                    "style.prose_typos",
+                    "vale: Use 'data set' instead of 'dataset'.",
+                    severity="warning",
+                    path="main.tex",
+                    line=3,
+                    details={"tool": "vale", "linter_rule": "Vale.Terms"},
+                ),
+                Finding(
+                    "style.reference_tie",
+                    "Put a tie before \\ref.",
+                    severity="suggestion",
+                    path="main.tex",
+                    line=4,
+                ),
+            ],
+        )
+        rendered = render_html(report)
+        site = "https://nicolasschuler.github.io/fledge/checks.html"
+        for code in ("TEX001", "STY402", "STY301"):
+            with self.subTest(code=code):
+                self.assertIn(
+                    f'<a href="{site}#{code.lower()}" rel="noreferrer">{code}</a>', rendered
+                )
+        # A result without a code has no entry in the catalogue, so its name is not a link.
+        self.assertIn("<h3>build.failed — ", rendered)
 
     def test_pdf_region_diagrams_use_recorded_geometry_and_safe_local_links(self):
         report = Report(
@@ -286,6 +326,106 @@ class RenderTests(unittest.TestCase):
             "pdf.fonts", "ok", severity="info", status="passed", details={"matches": ["a.tex"]}
         )
         self.assertEqual(evidence_excerpt(passed), "")
+
+    def test_evidence_that_repeats_the_message_or_the_place_is_left_out(self):
+        tried = ["fig/a.pdf", "fig/a.png", "fig/a.jpg", "fig/a.mps"]
+        missing = Finding(
+            "source.missing_dependency",
+            "\\includegraphics names 'fig/a', but the project has no such file. Fledge looked "
+            "for fig/a.pdf, fig/a.png, fig/a.jpg, fig/a.mps.",
+            details={"candidates": tried},
+        )
+        self.assertEqual(evidence_excerpt(missing), "")
+        self.assertEqual(
+            evidence_excerpt(replace(missing, message="The file is missing.")),
+            "fig/a.pdf, fig/a.png, fig/a.jpg (+1 more)",
+        )
+        entry = {"entry": "unused2020", "path": "references.bib", "line": 2}
+        uncited = Finding(
+            "bibliography.uncited_entries",
+            "1 of 2 bibliography entries is not cited in the paper: unused2020.",
+            severity="warning",
+            path="references.bib",
+            line=2,
+            details={"entries": [entry]},
+        )
+        self.assertEqual(evidence_excerpt(uncited), "")
+        self.assertEqual(evidence_excerpt(replace(uncited, line=9)), "references.bib:2")
+        other = {"entry": "spare", "path": "references.bib", "line": 5}
+        self.assertEqual(
+            evidence_excerpt(replace(uncited, details={"entries": [entry, other]})),
+            "references.bib:2, references.bib:5",
+        )
+
+    def test_evidence_inside_a_longer_name_of_the_message_is_kept(self):
+        def excerpt(message: str) -> str:
+            return evidence_excerpt(Finding("pdf.fonts", message, details={"matches": ["a.tex"]}))
+
+        for message in ("Fledge read a.tex.", "Unreadable: a.tex, b.tex", "(a.tex)"):
+            with self.subTest(message=message):
+                self.assertEqual(excerpt(message), "")
+        for message in ("Fledge read data.tex.", "Fledge read sub/a.tex.", "See a.texture."):
+            with self.subTest(message=message):
+                self.assertEqual(excerpt(message), "a.tex")
+
+    def test_one_run_names_warnings_and_undecided_results_with_one_word_each(self):
+        # The JSON outcome passed_with_advisories and the JSON field incomplete keep their
+        # names; the text a person reads says warning and inconclusive throughout.
+        report = Report(
+            "check",
+            outcome=Outcome.PASSED_WITH_ADVISORIES,
+            findings=[
+                Finding(
+                    "source.edit_marker",
+                    "Possible unfinished editing or placeholder text: 'TODO'.",
+                    severity="warning",
+                    path="sections/results.tex",
+                    line=7,
+                ),
+                Finding(
+                    "pdf.fonts", "Fonts were not listed.", severity="info", status="inconclusive"
+                ),
+            ],
+        )
+        terminal = render_terminal(report)
+        html = re.sub(r"<pre>.*?</pre>", "", render_html(report), flags=re.DOTALL)
+        compact = render_compact(report).split(" | ", 1)[1]
+        for text in (terminal, html, compact):
+            with self.subTest(text=text[:40]):
+                self.assertNotIn("advisor", text.lower())
+                self.assertNotIn("incomplete", text)
+                self.assertIn("1 warning, 1 inconclusive, ", text)
+                self.assertIn("Passed with 1 warning to review.", text)
+        self.assertIn("Passed with warnings — ", terminal)
+        self.assertIn("<h1>Passed with warnings</h1>", html)
+        self.assertIn("[INFO / inconclusive]", terminal)
+        self.assertTrue(render_compact(report).startswith("passed_with_advisories | "))
+
+    def test_the_verdict_counts_an_undecided_warning_as_the_counts_line_does(self):
+        # A citation inside a conditional: the warning reached no decision, so the counts
+        # name it inconclusive and the verdict must not call it a warning.
+        undecided = Finding(
+            "bibliography.citation_coverage",
+            "Citation key 'nothere2020' may have no entry in refs.bib.",
+            severity="warning",
+            status="inconclusive",
+            path="sections/results.tex",
+            line=5,
+        )
+        failed = Finding("source.edit_marker", "Possible TODO.", severity="warning")
+        for findings, counts, verdict in (
+            ([undecided], "0 warnings, 1 inconclusive, ", "1 inconclusive result"),
+            (
+                [failed, undecided, replace(undecided, line=6)],
+                "1 warning, 2 inconclusive, ",
+                "1 warning and 2 inconclusive results",
+            ),
+        ):
+            report = Report("check", outcome=Outcome.PASSED_WITH_ADVISORIES, findings=findings)
+            for text in (render_terminal(report), render_compact(report), render_html(report)):
+                with self.subTest(verdict=verdict, text=text[:40]):
+                    self.assertIn(counts, text)
+                    self.assertIn(f"Passed with {verdict} to review.", text)
 
     def test_ci_and_html_show_sanitized_evidence_excerpts(self):
         secret = "SyntheticCredential_1234"

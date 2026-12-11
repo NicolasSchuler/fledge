@@ -430,7 +430,7 @@ class OutputTransactionTests(unittest.TestCase):
                 transaction.create(created)
                 raise RuntimeError("publication failed")
             self.assertFalse(created.exists())
-        self.assertEqual(messages, ["Publication failed; removing the partial output"])
+        self.assertEqual(messages, ["Writing failed; removing the partial output"])
 
     def test_successful_transaction_keeps_what_it_created(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -468,7 +468,7 @@ class CliTests(unittest.TestCase):
             data = json.loads(stdout.getvalue())
             self.assertIn(code, {0, 1})
             self.assertEqual(data["command"], "inspect")
-            self.assertIn("Importing", stderr.getvalue())
+            self.assertIn("Copying your project", stderr.getvalue())
             self.assertEqual(sorted(p.name for p in base.iterdir()), ["input"])
 
     def test_invalid_config_returns_json_error(self):

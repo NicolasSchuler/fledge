@@ -64,7 +64,7 @@ check_hardcoded_references = true # MAN007: "Figure 2" typed instead of a refere
 require_float_captions = true # MAN011: every figure and table has a caption.
 require_float_labels = true # MAN012: every figure and table has a label (a warning).
 check_float_label_order = true # MAN013: labels follow captions (figures, tables, algorithms).
-require_float_references = true # MAN014: every labelled float is referenced (a warning).
+require_float_references = true # MAN014: every labeled float is referenced (a warning).
 # MAN015: floats first referenced in source order. Off in this preset: an introduction
 # that previews a results figure, or appendix tables cited in another order, is common
 # and no venue rejects it.
@@ -88,7 +88,7 @@ check_revision_colors = true # MAN021: leftover rebuttal \textcolor/\color highl
 # max_figures = 0
 # max_tables = 0
 # max_floats = 0
-# CHK001: declarative ChkTeX overrides (apply when --select CHK001 / --suggest is used).
+# CHK001: declarative ChkTeX overrides (apply when --select ALL --select CHK001 is used).
 # chktex_disable_warnings = []
 # chktex_enable_warnings = []
 # chktex_check_preamble = false
@@ -264,7 +264,7 @@ check_local_package_shadows = true
 # BLD105: TeX Live year the publisher compiles with; warns if yours differs.
 # expected_texlive_year = 0
 
-# PDF313: colour family ("rgb" or "cmyk") the publisher requires for figures;
+# PDF313: color family ("rgb" or "cmyk") the publisher requires for figures;
 # grayscale satisfies either. Copy it from the publisher's instructions.
 [included_figure_artwork]
 # Each included PDF, PNG and JPEG figure.

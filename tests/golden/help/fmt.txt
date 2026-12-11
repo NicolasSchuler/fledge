@@ -2,6 +2,9 @@ Usage: fledge fmt [OPTIONS] INPUT
 
   Read-only tex-fmt check; show differences without editing originals.
 
+Examples:
+  fledge fmt paper --diff  Show what tex-fmt would change.
+
 Common options:
   --check                         Check only (also the default).
   --diff                          Show proposed formatting patches in terminal output.
@@ -32,6 +35,3 @@ Advanced options:
                                  waiting (default 600).  [x>=1]
   --timeout-seconds SECONDS      Longest one external tool, such as latexmk, may run, in seconds
                                  (default 120).  [x>=1]
-
-Examples:
-  fledge fmt paper --diff  Show what tex-fmt would change.

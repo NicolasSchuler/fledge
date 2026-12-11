@@ -39,6 +39,7 @@ from .job_report import is_blocked, job_outcome, record_findings
 from .main_selection import select_main
 from .package_inputs import (
     build_evidence,
+    retained_files,
     select_package_inputs,
     shipped_generated_files,
     shipped_generated_suffixes,
@@ -65,19 +66,6 @@ _ONLINE_RULE_PREFIX = "online."
 _AnalysisTask: TypeAlias = SourceTask | Task[BuildResult] | Task[InputSelection]
 
 
-def _retained_files(settings: Settings) -> set[str]:
-    """Collect the files shipped although the build does not read them.
-
-    Uses the requested (not check-filtered) settings: deselecting PKG104/PKG107
-    removes their presence checks but never changes what the package contains.
-    """
-    return {
-        *settings.package.include,
-        *(name for name, _ in settings.submission_checks.required_deliverables),
-        *(name for name, _ in settings.submission_checks.template_references),
-    }
-
-
 async def run_document(context: JobContext, report: Report) -> VerifiedPackage | None:
     """Inspect, check or prepare one project.
 
@@ -92,7 +80,7 @@ async def run_document(context: JobContext, report: Report) -> VerifiedPackage |
         The package when it is ready to publish, otherwise ``None``.
     """
     request = context.request
-    context.emit("Importing a separate project snapshot")
+    context.emit("Copying your project")
     imported = await import_input(context, report)
     reference = None
     if request.reference_pdf:
@@ -109,7 +97,7 @@ async def run_document(context: JobContext, report: Report) -> VerifiedPackage |
         imported=imported.root,
         reference=reference,
         main=main,
-        retained=_retained_files(request.settings),
+        retained=retained_files(request.settings),
     )
     return await run.run()
 
@@ -417,7 +405,7 @@ class DocumentRun:
             The staging copy, or ``None`` when the report is blocked.
         """
         context, settings, report = self.context, self.settings, self.report
-        context.emit("Planning and applying selected transformations in staging")
+        context.emit("Applying the selected changes to a copy of the sources")
         snapshot = self._analysis_snapshot()
         dependencies = set(baseline.recorder_project_inputs)
         analysis = self.completed[TaskName.SOURCE_CHECKS].value
@@ -529,7 +517,7 @@ class DocumentRun:
                 prepared,
             )
         ):
-            context.emit("Staging changed nothing: the baseline build is reused")
+            context.emit("The sources did not change; reusing the baseline build")
             self.report.stages.append(
                 {
                     "name": TRANSFORMED.label,
@@ -583,7 +571,7 @@ class DocumentRun:
         staged = await self._transformed_build(prepared, main)
         if staged is None:
             return None
-        context.emit("Selecting the transformed document's inputs for submission")
+        context.emit("Choosing the files the submission needs")
         shipment = context.work / "shipment"
         evidence = build_evidence(staged, self.retained, self._shipped_suffixes())
         selected = await context.thread_operation(

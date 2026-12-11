@@ -8,8 +8,8 @@ Usage: fledge lsp [OPTIONS]
   findings beside the text. The settings are those of the project's settings file. Needs Fledge
   installed with its 'lsp' extra.
 
-Options:
-  -h, --help  Show this message and exit.
-
 Examples:
   fledge lsp  Serve one editor; the editor starts this command itself.
+
+Options:
+  -h, --help  Show this message and exit.

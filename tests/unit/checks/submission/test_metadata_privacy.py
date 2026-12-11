@@ -12,7 +12,7 @@ from typing import Any, get_args
 from unittest.mock import patch
 
 from latexprep.checks.submission.image_metadata import ImageScanLimits, check_image_metadata
-from latexprep.cli.finding_view import evidence_excerpt
+from latexprep.cli.finding_evidence import evidence_excerpt
 from latexprep.core.errors import PreparationError
 from latexprep.core.findings import Finding, has_blockers
 from latexprep.core.options.metadata_privacy import (

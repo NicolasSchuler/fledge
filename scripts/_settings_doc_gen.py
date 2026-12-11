@@ -18,8 +18,9 @@ from typing import Any, Literal, Union, get_args, get_origin, get_type_hints
 from latexprep.core.options.option_config import Bounds
 from latexprep.core.rules.rules import RULES
 from latexprep.core.settings import (
-    FLATTENED_GROUPS,
     FORMATTING_KEYS,
+    MAX_DEFAULT_JOBS,
+    MAX_DEFAULT_RENDER_JOBS,
     OPTION_GROUP_TABLES,
     OPTION_TYPES,
     RENAMED_SETTINGS,
@@ -35,9 +36,10 @@ _RST_DOUBLE_TICK = re.compile(r"``([^`]+)``")
 _RST_ROLE = re.compile(r":[a-z]+:`~?([^`]+)`")
 _ANGLE_TAG = re.compile(r"<([A-Za-z][A-Za-z0-9_.-]*)>")
 _COMMENTED_KEY = re.compile(r"^\s*#\s*([a-z][a-z0-9_]*)\s*=", re.MULTILINE)
+# Defaults that follow the machine, stated in words instead of a machine-specific number.
 _DYNAMIC_DEFAULTS: dict[tuple[str, str], str] = {
-    ("Settings", "jobs"): "`min(4, CPUs)`",
-    ("Settings", "render_jobs"): "`min(4, max(1, CPUs // 2))`",
+    ("Settings", "jobs"): f"*the number of CPUs, at most {MAX_DEFAULT_JOBS}*",
+    ("Settings", "render_jobs"): f"*half the CPUs, between 1 and {MAX_DEFAULT_RENDER_JOBS}*",
 }
 
 RECORD_EXAMPLES: dict[str, str] = {
@@ -138,6 +140,16 @@ def _summary_line(cls: type) -> str:
     doc = inspect.getdoc(cls) or ""
     first = doc.splitlines()[0] if doc else ""
     return _clean_rst(first)
+
+
+def _lowercase_start(sentence: str) -> str:
+    """Lowercase the first letter of ``sentence`` so it can continue another one.
+
+    A first word in capitals, such as ``PDF``, keeps its case.
+    """
+    if sentence[1:2].isupper():
+        return sentence
+    return sentence[:1].lower() + sentence[1:]
 
 
 def _discover_nested_records(annotation: Any, found: dict[str, type]) -> None:
@@ -354,8 +366,8 @@ def _render_top_level_sections(
         ),
         (
             "Formatting line layout",
-            "Top-level keys of `FormattingOptions` (must be written at the top level, "
-            "not inside `[formatting_options]`).",
+            "These formatting settings are written at the top level, not inside "
+            "`[formatting_options]`.",
             OPTION_TYPES["formatting_options"],
             defaults.formatting_options,
             set(FORMATTING_KEYS),
@@ -418,7 +430,7 @@ def _render_table_sections(
             )
         for extra_group in sorted(shared_by_table.get(table_name, ())):
             extra_cls = OPTION_TYPES[extra_group]
-            notes.append(f"Also holds `{extra_group}` options: {_summary_line(extra_cls)}")
+            notes.append(f"This table also sets {_lowercase_start(_summary_line(extra_cls))}")
             rows.extend(
                 _setting_rows(
                     extra_cls,
@@ -439,7 +451,8 @@ def _render_nested_record_sections() -> list[str]:
         raise ValueError(f"Missing RECORD_EXAMPLES for: {', '.join(missing_examples)}")
     parts = [
         "## Nested record schemas\n\n",
-        "Structured table-array settings use the record schemas below.\n\n",
+        "Settings that hold tables of their own, such as `[workflow.comparison]` or "
+        "`[[workflow.documents]]`, use the record schemas below.\n\n",
     ]
     for name, cls in records.items():
         hints = get_type_hints(cls)
@@ -477,13 +490,11 @@ def render_settings_reference() -> str:
     """Generate the complete settings reference body for ``docs/settings-reference.md``."""
     defaults = Settings()
     rule_index = _rules_by_setting()
-    aliases = ", ".join(f"`{old}` -> `{new}`" for old, new in sorted(RENAMED_SETTINGS.items()))
+    aliases = ", ".join(f"`{old}` (now `{new}`)" for old, new in sorted(RENAMED_SETTINGS.items()))
     summary = (
-        f"Every setting accepted in `fledge.toml` or `[tool.fledge]` in `pyproject.toml`, "
-        f"generated directly from `Settings` ({len(OPTION_GROUP_TABLES)} configuration tables, "
-        f"{len(FLATTENED_GROUPS)} flattened top-level policy groups, and "
-        f"{len(nested_record_classes())} nested record schemas). "
-        f"Accepted legacy aliases: {aliases}.\n\n"
+        f"The top-level settings come first, then the {len(OPTION_GROUP_TABLES)} configuration "
+        f"tables in alphabetical order, then the {len(nested_record_classes())} record schemas "
+        f"of nested tables. Former setting names that still work: {aliases}.\n\n"
     )
     parts = [
         summary,

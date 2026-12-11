@@ -399,10 +399,10 @@ class RuntimeIntegrationTests(LiveProjectTestCase):
 
         A missed ``job_timeout_seconds`` deadline blocks the run with ``execution.deadline``.
 
-        Verifies docs/configuration.md (the deadline bounds the whole job, so the build is
-        cancelled rather than timed out), docs/workflow-reference.md (cancellation drains
-        running tools: no TeX process survives) and docs/reports.md (a run that Fledge could
-        not check ends as an error and writes no bundle).
+        Verifies docs/workflow-reference.md (the deadline bounds the whole job, so the build
+        is cancelled rather than timed out; cancellation drains running tools: no TeX
+        process survives) and docs/reports.md (a run that Fledge could not check ends as an
+        error and writes no bundle).
         """
         run = self._prepare_endless_document("deadline", tool_timeout=600, job_timeout=5)
         findings = run.report.findings
@@ -420,7 +420,7 @@ class RuntimeIntegrationTests(LiveProjectTestCase):
 
         A build longer than ``timeout_seconds`` is stopped and reported as ``build.timeout``.
 
-        Verifies docs/configuration.md (the limit bounds one tool command, not the job: no
+        Verifies docs/workflow-reference.md (the limit bounds one tool command, not the job: no
         ``execution.deadline``), docs/reports.md (a timeout is an error, exit code 4, and
         writes no bundle) and that the stopped build leaves no TeX process behind.
         """
@@ -445,7 +445,7 @@ class RuntimeIntegrationTests(LiveProjectTestCase):
 
         Verifies the ``fmt`` and ``--diff`` help (read-only check; the patch appears in the
         terminal report), docs/checks.md FMT001 (a warning, exit 1) and
-        docs/workflow-reference.md (compact output summarizes the change instead of printing
+        docs/report-format.md (compact output summarizes the change instead of printing
         the patch).
         """
         self.require_tools("tex-fmt")
@@ -495,7 +495,7 @@ class RuntimeIntegrationTests(LiveProjectTestCase):
 
         ``doctor --json`` passes on a complete setup and records each core tool's version.
 
-        Verifies docs/doctor.md: the outcome is passed or passed with advisories, with exit
+        Verifies docs/doctor.md: the outcome is passed or passed with warnings, with exit
         code 0 or 1 to match, and the JSON report records latexmk, pdflatex and pdfinfo as
         found on PATH, version verified under isolation and exercised by the built-in fixture.
         """

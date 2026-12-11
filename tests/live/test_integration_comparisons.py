@@ -364,8 +364,8 @@ class LiveComparisonTests(LiveProjectTestCase):
 
         A supplied reference PDF is compared page by page, exactly, in check and pdf check.
 
-        Documented in docs/preparation-options.md ("Reports and standalone PDF inspection")
-        and docs/workflow-reference.md ("Supported source syntax"): ``--reference-pdf``
+        Documented in docs/report-format.md ("Check an existing PDF") and
+        docs/findings.md ("Allow a small visual difference"): ``--reference-pdf``
         compares page counts, extracted text and exact 144-DPI renders (CMP001 to CMP003);
         supplied reference PDFs are compared exactly, and a difference blocks the run.
         """
@@ -408,8 +408,8 @@ class LiveComparisonTests(LiveProjectTestCase):
     def test_an_accepted_comparison_exception_releases_the_reviewed_edit(self) -> None:
         """Check that accepted exceptions release an intended change and keep its evidence visible.
 
-        Documented in docs/preparation-options.md ("Preservation and explicit exceptions")
-        and docs/reports.md ("Exit codes", "Visual PDF differences"): accepted exceptions
+        Documented in docs/findings.md ("Accept an error") and docs/reports.md
+        ("Exit codes", "Visual PDF differences"): accepted exceptions
         keep the original failed result, a release with them reports
         ``accepted_exceptions`` (exit 2), and ineligible decisions are reported: here one
         decision targets the archive rebuild comparison, which passed, and is reported as
@@ -446,7 +446,7 @@ class LiveComparisonTests(LiveProjectTestCase):
 
         Grayscale previews are one PNG per page, saved beside the bundle, never inside it.
 
-        Documented in docs/preparation-options.md ("Reports and standalone PDF inspection"):
+        Documented in docs/report-format.md ("Grayscale page previews"):
         grayscale previews are PNG pages kept outside the source ZIP, in a new
         ``--preview-output`` directory for ``check`` and under ``previews/`` in a
         preparation output; PDF311 records each retained preview.
@@ -481,8 +481,8 @@ class LiveComparisonTests(LiveProjectTestCase):
     def test_repeated_baselines_block_a_document_that_builds_differently(self) -> None:
         """Check that repeated baseline builds match exactly, or preparation stops.
 
-        Documented in docs/preparation-options.md ("Preservation and explicit exceptions"),
-        docs/workflow-reference.md ("Supported source syntax") and the CMP101 catalogue
+        Documented in docs/findings.md ("Allow a small visual difference"),
+        docs/limitations.md ("Source and PDF coverage") and the CMP101 catalogue
         entry: ``workflow.baseline_runs`` builds the unmodified sources again and requires
         identical page counts, text and exact renders before any transformation; a
         mismatch blocks the run (exit 3), so no bundle is written.

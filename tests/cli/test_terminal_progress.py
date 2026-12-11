@@ -39,7 +39,7 @@ class FakeClock:
 
 # The messages of a short `check` run, as the job emits them.
 CHECK_RUN = (
-    "Importing a separate project snapshot",
+    "Copying your project",
     "Starting baseline build",
     "Starting source checks",
     "Starting source privacy and bundle checks",
@@ -48,9 +48,9 @@ CHECK_RUN = (
     "baseline build: succeeded (4.7s)",
     "Starting baseline PDF inspection",
     "baseline PDF inspection: failed (0.3s)",
-    "Rebuilding archive sources",
-    "archive build: succeeded (3.9s)",
-    "Publishing the verified local output",
+    "Rebuilding the paper from the ZIP",
+    "Rebuilding the paper from the ZIP: succeeded (3.9s)",
+    "Writing the verified submission",
 )
 
 
@@ -91,7 +91,18 @@ class ProgressMessageTests(unittest.TestCase):
                 "paper: baseline build",
                 "paper: baseline build: done (2.0s)",
             ),
-            ("Rebuilding archive sources", "phase", "Rebuilding archive sources", None),
+            (
+                "Rebuilding the paper from the ZIP",
+                "phase",
+                "Rebuilding the paper from the ZIP",
+                None,
+            ),
+            (
+                "paper: Rebuilding the paper from the ZIP: failed (3.9s)",
+                "finished",
+                "paper: Rebuilding the paper from the ZIP",
+                None,
+            ),
         )
         for message, kind, stage, text in cases:
             with self.subTest(message=message):
@@ -101,13 +112,15 @@ class ProgressMessageTests(unittest.TestCase):
 
     def test_phase_level_means_phases_builds_cancellations_and_unclean_endings(self):
         expected = {
-            "Importing a separate project snapshot": True,
+            "Copying your project": True,
             "Starting baseline build": True,
             "Starting source checks": False,
             "source checks: succeeded (0.0s)": False,
             "source checks: done, 1 error (0.0s)": True,
             "baseline PDF inspection: failed (0.3s)": True,
-            "archive build: succeeded (3.9s)": True,
+            "Rebuilding the paper from the ZIP: succeeded (3.9s)": True,
+            "paper: Rebuilding the paper from the ZIP: succeeded (3.9s)": True,
+            "paper: baseline build: succeeded (2.0s)": True,
             "Cancelled source checks": True,
         }
         for message, phase_level in expected.items():
@@ -128,13 +141,13 @@ class RedirectedProgressTests(unittest.TestCase):
         self.assertEqual(
             output.getvalue().splitlines(),
             [
-                "Importing a separate project snapshot",
+                "Copying your project",
                 "Starting baseline build",
                 "baseline build: done (4.7s)",
                 "baseline PDF inspection: failed (0.3s)",
-                "Rebuilding archive sources",
-                "archive build: done (3.9s)",
-                "Publishing the verified local output",
+                "Rebuilding the paper from the ZIP",
+                "Rebuilding the paper from the ZIP: done (3.9s)",
+                "Writing the verified submission",
             ],
         )
 
@@ -167,7 +180,7 @@ class RedirectedProgressTests(unittest.TestCase):
             Console(file=output, force_terminal=True, color_system=None), quiet=True
         )
         progress.update("Starting baseline build")
-        progress.update("Rebuilding archive sources")
+        progress.update("Rebuilding the paper from the ZIP")
         self.assertEqual(output.getvalue(), "")
         self.assertEqual(progress.describe().plain, "Starting")
 
@@ -193,11 +206,9 @@ class LiveProgressTests(unittest.TestCase):
         progress, clock = self.live()
         with progress as update:
             assert update is not None
-            update("Importing a separate project snapshot")
+            update("Copying your project")
             clock.now += 1
-            self.assertEqual(
-                progress.describe().plain, "Importing a separate project snapshot (1s)"
-            )
+            self.assertEqual(progress.describe().plain, "Copying your project (1s)")
             update("Starting baseline build")
             update("Starting source checks")
             update("Starting source privacy and bundle checks")
@@ -210,9 +221,9 @@ class LiveProgressTests(unittest.TestCase):
             self.assertEqual(progress.describe().plain, "baseline build (1m05s)")
             update("baseline build: succeeded (65.0s)")
             self.assertEqual(progress.describe().plain, "baseline build: done (65.0s)")
-            update("Rebuilding archive sources")
+            update("Rebuilding the paper from the ZIP")
             clock.now += 3
-            self.assertEqual(progress.describe().plain, "Rebuilding archive sources (3s)")
+            self.assertEqual(progress.describe().plain, "Rebuilding the paper from the ZIP (3s)")
 
     def test_each_document_of_several_keeps_its_own_stages(self):
         progress, clock = self.live()

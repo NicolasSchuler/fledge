@@ -58,13 +58,13 @@ class SourceTransformOptions:
             edit marker or privacy keyword (``"private"``), or every one (``"all"``).
         merge_inputs: Whether to merge literal ``\input`` lines into the main source.
         inline_bibliography: The project-relative ``.bbl`` file to inline for the
-            ``\bibliography`` line, or ``None`` to inline nothing.
+            ``\bibliography`` line; unset inlines nothing.
         filename_overrides: Pairs of project-relative paths, each a file and the name it
             takes in a flat layout.
-        suppress_included_pdf_information: Whether to add
-            ``SUPPRESS_INCLUDED_PDF_INFORMATION`` at the start of the main source, so that
-            the built PDF does not carry each included PDF's information dictionary and
-            file name.
+        suppress_included_pdf_information: Whether to add a line at the start of the
+            main source that sets ``\pdfsuppressptexinfo`` (pdfTeX) or
+            ``\pdfvariable suppressoptionalinfo`` (LuaTeX), so that the built PDF does not
+            carry each included PDF's information dictionary and file name.
         strip_dead_regions: Whether to strip ``\begin{comment}...\end{comment}``,
             ``\iffalse...\fi`` and trailing text after ``\end{document}``/``\endinput``
             from prepared source copies.

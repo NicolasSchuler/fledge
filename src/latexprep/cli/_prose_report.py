@@ -21,7 +21,7 @@ from ..core.findings import Finding
 from ..core.report import RedactedReport
 from ..core.rules.rules import BY_NAME
 from ..core.text_safety import sanitize_terminal_text
-from ._text import escape_html
+from ._text import check_code_html, escape_html
 from .finding_view import FindingView
 
 PROSE_REPORT_RULES = frozenset(
@@ -289,7 +289,7 @@ def print_prose_section(
             )
         return
 
-    console.print(Text("\nProse and readability (advisory warnings — never block)", style="bold"))
+    console.print(Text("\nProse and readability (warnings that never block)", style="bold"))
     for summary in readability_summaries:
         console.print(
             Padding(
@@ -369,7 +369,7 @@ def prose_section_html(
         return []
     parts = ['<section id="prose-readability"><h2>Prose and readability</h2>']
     if prose_items or truncation_notes:
-        parts.append("<p>Advisory prose warnings (never block publication).</p>")
+        parts.append("<p>Prose warnings never block the submission.</p>")
     parts.extend(
         f'<p class="readability-summary">{escape_html(_readability_summary_text(summary))}</p>'
         for summary in readability_summaries
@@ -386,7 +386,7 @@ def prose_section_html(
             body, next_step = _short_prose_body(view)
             parts.append(
                 f"<tr><td>{escape_html(_short_location(view.finding))}</td>"
-                f"<td>{escape_html(view.code)}</td>"
+                f"<td>{check_code_html(view.finding)}</td>"
                 f"<td>{escape_html(prose_tool_name(view.finding))}</td>"
                 f"<td>{escape_html(body)}</td>"
                 f"<td>{escape_html(next_step or '')}</td></tr>"

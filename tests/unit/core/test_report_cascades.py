@@ -338,7 +338,7 @@ class BibliographyCascadeTests(unittest.TestCase):
         main = CITING.replace("\\begin{document}\n", "\\begin{document}\n\\input{gone}\n")
         project = write_project(self.root / "paper", {"main.tex": main, "refs.bib": BIB})
         findings = check_bibliography_coverage_and_fields(project, "main.tex", self.options)
-        self.assert_one_note(findings, "Literal dependency 'gone' is missing")
+        self.assert_one_note(findings, "\\input names 'gone', but the project has no such file")
 
     def test_missing_figure_leaves_the_bibliography_checks_complete(self):
         """Check that a missing figure, which cannot hide a citation, leaves the checks complete.
@@ -470,14 +470,14 @@ class NotCheckedFooterTests(unittest.TestCase):
         record_not_checked(report.execution, areas)
         summary = not_checked_summary(areas)
         assert summary is not None
-        self.assertTrue(
-            summary.startswith(
-                "Not checked (needs your settings): anonymity, page limit, ZIP size limit, "
-                "forbidden packages, strict font embedding, image resolution, "
-            )
+        self.assertEqual(
+            summary,
+            "Not checked (needs your settings): anonymity, page limit, ZIP size limit, "
+            "forbidden packages, strict font embedding, image resolution and other opt-in "
+            "checks. Set the ones you need in fledge.toml (choose a preset with fledge init "
+            "--list, then start from it with fledge init --preset NAME); see "
+            "https://nicolasschuler.github.io/fledge/configuration.html",
         )
-        self.assertIn("fledge init --preset camera-ready; fledge init --list", summary)
-        self.assertIn("configuration.html", summary)
         terminal = render_terminal(report)
         self.assertIn(summary, terminal.splitlines())
         self.assertNotIn("Not checked", render_compact(report))
@@ -487,16 +487,49 @@ class NotCheckedFooterTests(unittest.TestCase):
         areas = not_checked_areas(configured_opt_in_codes(Settings().top_level_values()))
         record_not_checked(report.execution, areas)
         record_settings_source(report.execution, config_path="/work/paper/fledge.toml", preset=None)
-        summary = not_checked_summary(areas, "/work/paper/fledge.toml")
+        summary = not_checked_summary(areas, "/work/paper/fledge.toml", "arxiv")
         assert summary is not None
-        self.assertIn("Add them to /work/paper/fledge.toml; see ", summary)
+        self.assertIn("Set the ones you need in /work/paper/fledge.toml; see ", summary)
         self.assertNotIn("fledge init", summary)
-        self.assertIn(summary, render_terminal(report).splitlines())
+        self.assertIn(
+            not_checked_summary(areas, "/work/paper/fledge.toml"),
+            render_terminal(report).splitlines(),
+        )
         for missing in (None, ""):
             with self.subTest(config_path=missing):
                 fallback = not_checked_summary(areas, missing)
                 assert fallback is not None
-                self.assertIn("fledge init --preset", fallback)
+                self.assertIn("fledge init --preset NAME", fallback)
+
+    def test_footer_starts_from_the_presets_the_run_applied(self):
+        areas = not_checked_areas(configured_opt_in_codes(Settings().top_level_values()))
+        report = Report("inspect", outcome=Outcome.PASSED)
+        record_not_checked(report.execution, areas)
+        record_settings_source(report.execution, config_path=None, preset="arxiv")
+        single = not_checked_summary(areas, None, "arxiv")
+        assert single is not None
+        self.assertIn(
+            "in fledge.toml (start from the arxiv preset with fledge init --preset arxiv); ",
+            single,
+        )
+        self.assertNotIn("camera-ready", single)
+        self.assertIn(single, render_terminal(report).splitlines())
+        several = not_checked_summary(areas, None, "arxiv,academic-prose")
+        assert several is not None
+        self.assertIn(
+            "(start from one of the presets arxiv, academic-prose with fledge init --preset NAME)",
+            several,
+        )
+
+    def test_footer_lists_one_area_alone_and_never_counts_the_others(self):
+        areas = not_checked_areas(configured_opt_in_codes(Settings().top_level_values()))
+        others = [area for area in areas if area.area == "other_opt_in_checks"]
+        summary = not_checked_summary(others)
+        assert summary is not None
+        self.assertTrue(
+            summary.startswith("Not checked (needs your settings): other opt-in checks. Set ")
+        )
+        self.assertNotRegex(not_checked_summary(areas) or "", r"\d+ other")
 
     def test_job_reports_not_checked_areas(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -548,7 +581,7 @@ def missing_figure_run() -> list[Finding]:
     return [
         Finding(
             "source.missing_dependency",
-            "Literal dependency 'figures/plot' is missing from the project.",
+            "\\includegraphics names 'figures/plot', but the project has no such file.",
             severity="error",
             path="sections/figs.tex",
             line=2,
@@ -646,7 +679,9 @@ class FollowOnTests(unittest.TestCase):
 
     def test_the_terminal_report_groups_follow_ons_and_ends_with_the_verdict(self):
         text = render_terminal(self.report())
-        self.assertIn("6 errors, 1 warning, 3 incomplete, 0 not applicable, 0 passed results", text)
+        self.assertIn(
+            "6 errors, 1 warning, 3 inconclusive, 0 not applicable, 0 passed results", text
+        )
         self.assertLess(text.index("TEX005  "), text.index("Follow-on results"))
         self.assertLess(text.index("Follow-on results"), text.index("BIB101  "))
         self.assertTrue(
@@ -665,8 +700,75 @@ class FollowOnTests(unittest.TestCase):
         self.assertTrue(compact[-1].startswith("verdict: Blocked: 2 problems to fix."))
         html = render_html(self.report())
         self.assertEqual(html.count('class="follow-on"'), 7)
-        self.assertIn('<p class="counts">6 errors, 1 warning, 3 incomplete', html)
+        self.assertIn('<p class="counts">6 errors, 1 warning, 3 inconclusive', html)
         self.assertIn('<p class="verdict">Blocked: 2 problems to fix.', html)
+
+    def test_the_verdict_starts_with_the_equally_urgent_problem_that_names_a_file(self):
+        # A misspelled citation key: the build log's undefined citation only names the
+        # project, while BIB101 names the file and line to fix. Like in a real run, BIB101
+        # belongs to a later stage, so it is listed after the baseline build's results.
+        findings = [
+            baseline(
+                "build.undefined_citation",
+                "LaTeX Warning: Citation `knuth1948' on page 1 undefined on input line 5.",
+            ),
+            baseline(
+                "build.undefined_reference", "LaTeX Warning: There were undefined references."
+            ),
+            Finding(
+                "bibliography.citation_coverage",
+                "Citation key 'knuth1948' has no entry in references/library.bib.",
+                severity="error",
+                path="sections/results.tex",
+                line=5,
+                details={"document": "main.tex", "stage": "bibliography coverage and fields"},
+            ),
+            baseline(
+                "build.baseline", "Required baseline build did not succeed", status="inconclusive"
+            ),
+        ]
+        report = Report("prepare", outcome=Outcome.BLOCKED, findings=findings)
+        text = render_terminal(report)
+        self.assertIn("\nExplain a check: fledge rule BIB101\n", text)
+        self.assertTrue(
+            text.endswith(
+                "Blocked: 4 problems to fix. Start with BIB101 (Source citation coverage) at "
+                "sections/results.tex:5. Nothing was published."
+            ),
+            text,
+        )
+        self.assertTrue(
+            render_compact(report).endswith(
+                "Start with BIB101 (Source citation "
+                "coverage) at sections/results.tex:5. "
+                "Nothing was published."
+            )
+        )
+
+    def test_a_more_urgent_problem_without_a_file_still_comes_first(self):
+        # A confirmed failure at the project outranks a file whose check could not decide.
+        findings = [
+            Finding(
+                "bibliography.citation_coverage",
+                "Citation key 'knuth1948' has no entry in references/library.bib.",
+                severity="error",
+                status="inconclusive",
+                path="sections/results.tex",
+                line=5,
+                details={"document": "main.tex", "stage": "bibliography coverage and fields"},
+            ),
+            baseline(
+                "build.undefined_reference", "LaTeX Warning: There were undefined references."
+            ),
+        ]
+        text = render_terminal(Report("check", outcome=Outcome.BLOCKED, findings=findings))
+        self.assertTrue(
+            text.endswith(
+                "Blocked: 2 problems to fix. Start with BLD002 (Undefined references in build log) "
+                "at project."
+            ),
+            text,
+        )
 
     def test_a_stopped_build_follows_its_cause_and_could_not_be_checked(self):
         findings = [

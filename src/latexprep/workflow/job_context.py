@@ -93,6 +93,9 @@ class JobRequest:
             document of a multi-document job, else ``None``.
         force: Whether an output or preview directory that Fledge published earlier may be
             replaced, once the new run has succeeded.
+        settings_file: The settings file that ``settings`` were read from, or ``None``.
+            The source identity-term scan leaves it out while it lies in the input folder
+            and does not ship: it lists the terms, so it would always match them.
     """
 
     command: JobCommand
@@ -105,6 +108,7 @@ class JobRequest:
     pdf_previews: PdfPreviewStore | None = None
     document_name: str | None = None
     force: bool = False
+    settings_file: Path | None = None
 
     def __post_init__(self) -> None:
         # Interfaces may pass the command's string value; an unknown one fails up front.

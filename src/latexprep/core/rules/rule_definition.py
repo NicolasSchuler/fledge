@@ -58,7 +58,7 @@ class Rule:
         title: The short title shown in the list of checks and in an explanation.
         description: What the check examines and what it cannot establish.
         tests: The dotted ids (``tests.test_module.Class.test_name``) of the tests that
-            demonstrate the behaviour; a test verifies that each one exists. They document
+            demonstrate the behavior; a test verifies that each one exists. They document
             the check for developers and are shown only in the JSON form of
             ``fledge rule``.
         fix: The generic next step for a failure of this check; a finding may carry a more
@@ -87,7 +87,8 @@ class Rule:
             the check runs when enabled, such as ``("qpdf",)`` or ``("mutool",)``.
         tuning_settings: Companion ``(group, field_name)`` settings (``group`` is ``None``
             for top-level settings) that adjust how the check runs without activating it on
-            their own.
+            their own. The group is an option group of ``Settings``, which is not always
+            the TOML table; ``settings.setting_key`` spells the name a settings file uses.
     """
 
     code: str

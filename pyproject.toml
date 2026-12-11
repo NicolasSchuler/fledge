@@ -7,13 +7,25 @@ build-backend = "setuptools.build_meta"
 name = "fledge-latex"
 # The version is defined once, as latexprep.__version__; setuptools reads it without importing.
 dynamic = ["version"]
-description = "Fledge prepares verified LaTeX submission bundles without changing the original project"
+description = "Turn your LaTeX project into a submission ZIP that is proven to rebuild the same PDF."
 readme = "README.md"
 license = "MIT"
 # The bundled Vale style adapts rules from other MIT-licensed projects; NOTICE names them.
 license-files = ["LICENSE", "src/latexprep/vale_styles/FledgeAcademic/NOTICE"]
 authors = [{ name = "Nicolas Schuler" }]
-keywords = ["latex", "submission", "arxiv", "reproducibility", "pdf", "bibliography", "linter"]
+keywords = [
+    "latex",
+    "submission",
+    "arxiv",
+    "overleaf",
+    "camera-ready",
+    "double-blind",
+    "reproducibility",
+    "pdf",
+    "bibliography",
+    "linter",
+    "language-server",
+]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: Console",
@@ -26,6 +38,7 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
     "Programming Language :: Python :: 3.15",
+    "Topic :: Scientific/Engineering",
     "Topic :: Text Processing :: Markup :: LaTeX",
 ]
 requires-python = ">=3.11"
@@ -41,7 +54,16 @@ Issues = "https://github.com/NicolasSchuler/fledge/issues"
 Changelog = "https://github.com/NicolasSchuler/fledge/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
-docs = ["sphinx>=8,<10", "myst-parser>=4,<6"]
+# Furo uses calendar versions with no promise of compatibility, so it has a floor only and
+# uv.lock pins the version that the strict build is tested with.
+docs = [
+    "sphinx>=8,<10",
+    "myst-parser>=4,<6",
+    "furo>=2025.12.19",
+    "sphinx-copybutton>=0.5.2,<0.6",
+    "sphinx-design>=0.8,<0.9",
+    "sphinx-notfound-page>=1.1,<2",
+]
 build = ["build>=1.2,<2"]
 # The language server (`fledge lsp`) is the only part that needs pygls; every other
 # command runs without it.

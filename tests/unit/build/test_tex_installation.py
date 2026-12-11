@@ -228,7 +228,7 @@ class InstallationResolutionTests(ProjectTestCase):
         message = self.missing(InstalledInputs(frozenset({"glyphtounicode.tex"}), {}))[
             "glyphtounicode"
         ]
-        self.assertIn("missing from the project and from the TeX installation", message)
+        self.assertIn("neither the project nor the TeX installation has such a file", message)
 
 
 class UnansweredInstallationTests(ProjectTestCase):
@@ -260,7 +260,7 @@ class UnansweredInstallationTests(ProjectTestCase):
             with self.subTest(name=name):
                 item = found[name]
                 self.assertEqual((item.status, item.severity), ("inconclusive", "warning"))
-                self.assertIn("the TeX installation could not be asked", item.message)
+                self.assertIn("Fledge could not ask the TeX installation", item.message)
 
     def test_a_name_with_a_directory_or_only_the_project_could_hold_is_still_missing(
         self,

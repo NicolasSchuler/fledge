@@ -50,10 +50,10 @@ def _simple_rgb(node: ET.Element) -> Rgb | None:
     """Interpret only opaque DeviceRGB/Gray values under an explicit sRGB assumption.
 
     Returns:
-        The colour as sRGB components from 0 to 1, or ``None`` for any other colour.
+        The color as sRGB components from 0 to 1, or ``None`` for any other color.
 
     Raises:
-        PreparationError: The alpha or a colour component is not a finite number.
+        PreparationError: The alpha or a color component is not a finite number.
     """
     if finite_number(node.get("alpha", "1")) != 1:
         return None
@@ -162,14 +162,14 @@ def _stroke_width_finding(trace: TracedDocument, minimum: float) -> Finding:
 
 
 def _color_space_finding(trace: TracedDocument, allowed: Sequence[str]) -> Finding:
-    """Compare the colour-space name of every painted operation with ``allowed``.
+    """Compare the color-space name of every painted operation with ``allowed``.
 
     Args:
         trace: The MuPDF trace.
-        allowed: The colour-space names that rendering may use.
+        allowed: The color-space names that rendering may use.
 
     Returns:
-        The finding, incomplete when an operation names no colour space or there is none.
+        The finding, incomplete when an operation names no color space or there is none.
     """
     colors: list[object] = []
     uncertain = False
@@ -229,7 +229,7 @@ def _measure_text_contrast(
         The comparison.
 
     Raises:
-        PreparationError: A colour component is not a finite number.
+        PreparationError: A color component is not a finite number.
     """
     result = _TextContrast(uncertain=uncertain)
     background_luminance = relative_luminance(background)
@@ -255,8 +255,8 @@ class _PagePalettes:
     """The distinct opaque colors of each page, in page order, each sorted.
 
     Attributes:
-        pages: The page number and the sorted colours of every page.
-        uncertain: Whether some colours could not be kept or interpreted, or the trace
+        pages: The page number and the sorted colors of every page.
+        uncertain: Whether some colors could not be kept or interpreted, or the trace
             blends.
     """
 
@@ -265,7 +265,7 @@ class _PagePalettes:
 
     @property
     def entries(self) -> int:
-        """The number of colours across all pages."""
+        """The number of colors across all pages."""
         return sum(len(colors) for _, colors in self.pages)
 
 
@@ -280,7 +280,7 @@ def _page_palettes(trace: TracedDocument, *, uncertain: bool) -> _PagePalettes:
         The palettes.
 
     Raises:
-        PreparationError: A colour component is not a finite number.
+        PreparationError: A color component is not a finite number.
     """
     result = _PagePalettes(uncertain=uncertain)
     for number, page in trace.pages:
@@ -313,12 +313,12 @@ class _PairScan:
 def _close_pairs(
     palettes: _PagePalettes, minimum_difference: float, scan: _PairScan
 ) -> Iterator[tuple[int, Rgb, Rgb, float]]:
-    """Yield each pair of colours of a page whose luminance is closer than allowed.
+    """Yield each pair of colors of a page whose luminance is closer than allowed.
 
     At most ``MAX_PAIR_CHECKS`` pairs are compared overall.
 
     Args:
-        palettes: The distinct colours of each page.
+        palettes: The distinct colors of each page.
         minimum_difference: The smallest luminance difference allowed.
         scan: Counts the compared pairs and records whether the cap was reached.
 
@@ -357,7 +357,7 @@ def _has_compositing(trace: TracedDocument) -> bool:
 
 
 def _text_contrast_finding(options: PdfCheckOptions, contrast: _TextContrast) -> Finding:
-    """Report the text colours that contrast too little with the assumed background."""
+    """Report the text colors that contrast too little with the assumed background."""
     return heuristic_finding(
         PdfRule.ASSUMED_TEXT_CONTRAST,
         "Compared opaque text colors with the supplied background.",
@@ -375,10 +375,10 @@ def _text_contrast_finding(options: PdfCheckOptions, contrast: _TextContrast) ->
 
 
 def _separation_finding(palettes: _PagePalettes, minimum_difference: float) -> Finding:
-    """Report the pairs of colours of a page whose nominal luminance is too close.
+    """Report the pairs of colors of a page whose nominal luminance is too close.
 
     Args:
-        palettes: The distinct colours of each page.
+        palettes: The distinct colors of each page.
         minimum_difference: The smallest luminance difference allowed.
 
     Returns:
@@ -497,7 +497,7 @@ def _trace_findings(output: str, pages: int, options: PdfCheckOptions) -> list[F
         options: The PDF check options.
 
     Returns:
-        The findings: stroke width, colour space, text contrast, grayscale separation and
+        The findings: stroke width, color space, text contrast, grayscale separation and
         invisible text.
 
     Raises:

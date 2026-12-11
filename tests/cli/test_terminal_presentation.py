@@ -204,18 +204,20 @@ class TerminalPresentationTests(unittest.TestCase):
         self.assertTrue(all(line.startswith("  ") for line in next_lines), next_lines)
 
     def test_outcomes_have_semantic_colors(self):
-        for outcome, ansi in (
-            (Outcome.PASSED, "32"),
-            (Outcome.PLANNED, "36"),
-            (Outcome.PASSED_WITH_ADVISORIES, "33"),
-            (Outcome.ACCEPTED_EXCEPTIONS, "33"),
-            (Outcome.BLOCKED, "31"),
-            (Outcome.ERROR, "31"),
+        # A run with open warnings is titled with the word its counts and verdict use; the
+        # JSON report keeps the identifier passed_with_advisories.
+        for outcome, ansi, title in (
+            (Outcome.PASSED, "32", "Passed"),
+            (Outcome.PLANNED, "36", "Planned"),
+            (Outcome.PASSED_WITH_ADVISORIES, "33", "Passed with warnings"),
+            (Outcome.ACCEPTED_EXCEPTIONS, "33", "Accepted exceptions"),
+            (Outcome.BLOCKED, "31", "Blocked"),
+            (Outcome.ERROR, "31", "Error"),
         ):
             with self.subTest(outcome=outcome):
                 text = render(Report("check", outcome=outcome), 80, color=True)
                 self.assertRegex(text, rf"\x1b\[[0-9;]*{ansi}m")
-                self.assertIn(outcome.replace("_", " ").capitalize(), text)
+                self.assertIn(title, text)
 
     def test_only_the_outcome_carries_its_colour_in_the_summary(self):
         # The scope and the counts are read as text: in the outcome's colour, and dimmed
@@ -272,6 +274,31 @@ class TerminalPresentationTests(unittest.TestCase):
         follow_on = next(piece for piece in styles if piece.startswith("PKG301"))
         self.assertEqual(styles[follow_on], {"red"})
         self.assertFalse([piece for piece in styles if "failed verification" in piece])
+
+    def test_a_location_names_its_document_only_when_the_header_does_not(self):
+        def problem(document: str, line: int) -> Finding:
+            return Finding(
+                "build.tex_error",
+                "Undefined control sequence.",
+                severity="error",
+                path="shared.tex",
+                line=line,
+                details={"document": document, "stage": "baseline"},
+            )
+
+        report = Report(
+            "check",
+            outcome=Outcome.BLOCKED,
+            main="main.tex",
+            findings=[problem("main.tex", 3), problem("supplement.tex", 5)],
+        )
+        plain = render(report, 100)
+        # The header names main.tex, so its own finding does not repeat it; a finding of
+        # another document still says which one.
+        self.assertIn("Document: main.tex", plain)
+        self.assertIn("Where: shared.tex:3 [baseline]", plain)
+        self.assertIn("Where: supplement.tex: shared.tex:5 [baseline]", plain)
+        self.assertNotIn("main.tex: shared.tex", plain)
 
     def test_a_diff_marks_removed_and_added_lines_and_changes_are_labelled(self):
         diff = "--- main.tex\n+++ main.tex\n@@ -1,2 +1,2 @@\n \\title{A}\n-% note\n+%\n"
@@ -381,7 +408,7 @@ class TerminalPresentationTests(unittest.TestCase):
         self.assertEqual(
             render_compact(report).splitlines(),
             [
-                "planned | 0 errors, 0 warnings, 0 incomplete, 0 not applicable, "
+                "planned | 0 errors, 0 warnings, 0 inconclusive, 0 not applicable, "
                 "0 passed results | scope: source analysis",
                 "verdict: Planned: a dry run; nothing was verified or written.",
             ],
@@ -438,12 +465,12 @@ class OnlineDisclosureTests(unittest.TestCase):
             self.assertIn("share DOI identifiers", text)
             self.assertNotIn("Metadata inventory", text)
 
-    def test_other_passed_results_stay_hidden_and_the_no_issues_line_remains(self):
+    def test_other_passed_results_stay_hidden_and_the_no_problems_line_remains(self):
         text = render_terminal(self.report())
-        self.assertIn("No issues found within this command's stated scope.", text)
+        self.assertIn("No problems found.", text)
         shown = render_terminal(self.report(), options=RenderOptions(show_passed=True))
         self.assertIn("Metadata inventory", shown)
-        self.assertNotIn("No issues found", shown)
+        self.assertNotIn("No problems found.", shown)
 
 
 class ProsePresentationTests(unittest.TestCase):
@@ -540,7 +567,7 @@ class ProsePresentationTests(unittest.TestCase):
         terminal = render_terminal(report)
         self.assertIn("Missing included file", terminal)
         self.assertIn("Tool unavailable", terminal)
-        self.assertIn("Prose and readability (advisory warnings — never block)", terminal)
+        self.assertIn("Prose and readability (warnings that never block)", terminal)
         self.assertNotIn("exit 1", terminal)
         self.assertIn(
             "Readability: 142 sentences, avg 21.5 words, 14% passive, Kincaid 12.4.", terminal
@@ -550,9 +577,9 @@ class ProsePresentationTests(unittest.TestCase):
         self.assertIn("Repeated unknown words:", terminal)
         self.assertIn("'ResNet' (2x: main.tex:18, main.tex:42)", terminal)
         self.assertIn('accept_words = ["ResNet"]', terminal)
-        self.assertNotIn("No issues found", terminal)
+        self.assertNotIn("No problems found.", terminal)
 
-        # Prose-only warning report must NOT print "No issues found".
+        # Prose-only warning report must NOT print "No problems found.".
         prose_only = Report(
             "inspect",
             main="main.tex",
@@ -570,8 +597,8 @@ class ProsePresentationTests(unittest.TestCase):
             ],
         )
         prose_only_term = render_terminal(prose_only)
-        self.assertNotIn("No issues found", prose_only_term)
-        self.assertIn("Prose and readability (advisory warnings — never block)", prose_only_term)
+        self.assertNotIn("No problems found.", prose_only_term)
+        self.assertIn("Prose and readability (warnings that never block)", prose_only_term)
 
         # Clean readability-only report shows the Readability line without warning header.
         clean_readability = Report(
@@ -590,14 +617,14 @@ class ProsePresentationTests(unittest.TestCase):
             ],
         )
         clean_term = render_terminal(clean_readability)
-        self.assertIn("No issues found within this command's stated scope.", clean_term)
+        self.assertIn("No problems found.", clean_term)
         self.assertIn(
             "Readability: 50 sentences, avg 18.0 words, 10% passive, Kincaid 11.2.", clean_term
         )
-        self.assertNotIn("advisory warnings", clean_term)
+        self.assertNotIn("warnings that never block", clean_term)
         clean_html = render_html(clean_readability)
         self.assertIn('class="readability-summary"', clean_html)
-        self.assertNotIn("Advisory prose warnings", clean_html)
+        self.assertNotIn("Prose warnings never block", clean_html)
         self.assertNotIn("exit 1", clean_html)
 
         # HTML renders a dedicated prose table + readability strip + accept_words snippet.

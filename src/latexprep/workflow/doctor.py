@@ -532,7 +532,7 @@ async def _probe_sandbox(run: _DoctorRun) -> bool:
     Returns:
         Whether the command ran; ``False`` when the sandbox refuses.
     """
-    run.emit("Testing restricted execution with a built-in command")
+    run.emit("Testing the sandbox with a built-in command")
     work = run.root / "sandbox"
     work.mkdir()
     try:
@@ -796,7 +796,7 @@ async def _compile_stage(run: _DoctorRun, source: Path, engine: Engine) -> Path 
     if not run.ready(tools):
         run.skip_stage(stage)
         return None
-    run.emit(f"Compiling the built-in setup fixture with {engine}")
+    run.emit(f"Compiling a built-in test document with {engine}")
     # No bibliography in auto's fixture. Select BibTeX isolation so the normal builder
     # does not warm up an unused installed Biber.
     built, findings = await _build_fixture(
@@ -816,7 +816,7 @@ async def _pdf_pipeline_stage(run: _DoctorRun, engine: Engine, pdf: Path) -> Non
     if not run.ready(set(_PDF_PIPELINE_TOOLS)):
         run.skip_stage(stage)
         return
-    run.emit(f"Inspecting, extracting text and rendering the built-in {engine} PDF")
+    run.emit(f"Reading the {engine} test PDF, extracting its text and rendering its pages")
     inspected = await inspect_pdf_inventory(
         pdf,
         run.root / f"inspect-{engine}",
@@ -861,7 +861,7 @@ async def _diagnose_bibliographies(run: _DoctorRun) -> None:
             continue
         source = run.root / f"source-{backend}"
         _fixture(source, backend)
-        run.emit(f"Compiling the built-in {backend} bibliography fixture with {engine}")
+        run.emit(f"Compiling a built-in test bibliography with {backend} and {engine}")
         built, findings = await _build_fixture(run, source, engine, backend, backend)
         if run.record_stage(stage, findings, required=False) and built.success:
             run.mark_exercised(tools)

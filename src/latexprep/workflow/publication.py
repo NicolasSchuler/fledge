@@ -282,7 +282,7 @@ class OutputTransaction:
     def _roll_back(self, cause: BaseException | None) -> None:
         """Remove the directories the transaction created; announce it and name what stays."""
         if self._staged:
-            self._progress("Publication failed; removing the partial output")
+            self._progress("Writing failed; removing the partial output")
         # Try every directory: one that cannot be removed must not hide the original error.
         for item in reversed(self._staged):
             self._remove_staging(item, cause)

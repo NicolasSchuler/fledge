@@ -1,6 +1,6 @@
 # Use Fledge from an AI agent
 
-Fledge ships an [Agent Skill](https://docs.claude.com/en/docs/claude-code/skills) that
+Fledge ships an [Agent Skill](https://code.claude.com/docs/en/skills) that
 teaches an LLM agent the inspect → fix → check → prepare loop, how to read the
 compact and JSON reports, what each exit code means, and which safety rules apply.
 The skill only describes the installed `fledge` command; it adds no network access
@@ -9,12 +9,15 @@ or permissions.
 ## Install the skill
 
 From a source checkout or extracted source distribution, copy the skill folder into
-the agent's skill directory. For Claude Code:
+the agent's skill directory. For Claude Code, install it for all your projects:
 
 ```sh
-# For all your projects:
 mkdir -p ~/.claude/skills && cp -R skills/fledge ~/.claude/skills/
-# Or only for one paper repository:
+```
+
+Or install it only for one paper repository:
+
+```sh
 mkdir -p /path/to/paper/.claude/skills && cp -R skills/fledge /path/to/paper/.claude/skills/
 ```
 
@@ -37,5 +40,6 @@ apply venue-oriented checks, the skill uses `--preset NAME` and narrows runs wit
 `--select` and `--ignore`. The
 skill tells the agent not to edit scientific content to silence heuristics, not to
 enable online checks without asking, and to report a submission as ready only after
-`prepare` released `submission.zip`. A test keeps every command and option named in
-the skill in sync with the CLI.
+`prepare` wrote `submission.zip`.
+
+Next: [how Fledge works](workflow.md).

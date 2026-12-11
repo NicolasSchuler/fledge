@@ -1,3 +1,7 @@
+---
+nosearch: true
+---
+
 # Module map
 
 Fledge organizes `latexprep` into a two-dimensional subpackage architecture with strict
@@ -30,8 +34,8 @@ modules and symbols are confined to their own subpackage; only `cli` imports `cl
 `rich`; and `cli` calls `workflow` solely through `latexprep.workflow` public exports.
 These rules are enforced by `tests/architecture/test_module_boundaries.py` against `tests/module_layers.py`.
 
-Module docstrings state each responsibility in more detail. The [development notes](development.md)
-describe how the subpackages work together.
+Module docstrings state each responsibility in more detail, and
+the [contributor guide](development.md) describes how the subpackages work together.
 
 ## Package root
 
@@ -291,7 +295,7 @@ Eight horizontally isolated check slices (`bibliography`, `manuscript`, `pdf`, `
 | `checks.pdf._type3_glyphs` | Type 3 glyph programs: do declared glyphs paint images, vector shapes, or both? |
 | `checks.pdf.artwork` | Opt-in advisory artwork measurements of one PDF, composed from the artwork modules |
 | `checks.pdf.comparison` | Bounded rendered and extracted-text comparison of two PDFs, with optional previews |
-| `checks.pdf.geometry` | Page geometry, colour and render-size arithmetic shared by the PDF measurements |
+| `checks.pdf.geometry` | Page geometry, color and render-size arithmetic shared by the PDF measurements |
 | `checks.pdf.inventory` | Bounded single-PDF inspection and explicitly configured acceptance policies |
 | `checks.pdf.job_sessions` | The frozen PDFs, remembered measurements and page-render digests that one job shares |
 | `checks.pdf.measurements` | Optional, bounded PDF measurements with explicit evidence boundaries |
@@ -327,7 +331,7 @@ Eight horizontally isolated check slices (`bibliography`, `manuscript`, `pdf`, `
 | `checks.submission.bundle_checks` | Bounded, local submission-policy checks; never edit sources or execute TeX |
 | `checks.submission.content_scan` | The single pass over every supplied file that finds identity terms, secrets and notes |
 | `checks.submission.cross_doc_and_arxiv` | Cross-document `xr`/`xr-hyper` checks (`TEX021`) and arXiv `00README` validation/emission (`PKG009`) |
-| `checks.submission.figure_color_space` | The colour space of raster figures against the family a venue requires (`PDF313`) |
+| `checks.submission.figure_color_space` | The color space of raster figures against the family a venue requires (`PDF313`) |
 | `checks.submission.generated_file_checks` | Shipped generated index, glossary and nomenclature files, and lists a build never got |
 | `checks.submission.image_metadata` | Bounded scan of figure metadata for identity terms and home-folder paths |
 | `checks.submission.metadata_compare` | Compare extracted manuscript submission fields against a portal metadata JSON file |
@@ -396,7 +400,7 @@ The `fledge` CLI entry points, exit codes, option helpers, terminal/compact/HTML
 | `cli._previews` | The PDF-differences section of the HTML report: before and after page images |
 | `cli._prose_report` | Compact prose section, repeated unknown-word digest and readability line across report formats |
 | `cli._regions` | SVG diagrams of the page regions a PDF finding reports, for the HTML report |
-| `cli._text` | Escaping of report values for the HTML renderers |
+| `cli._text` | Escaping of report values for the HTML renderers, and the links of check codes |
 | `cli.app` | The `fledge` command line: commands, options and exit codes |
 | `cli.bib_edits_export` | Export reviewable `[[bibliography_transform.field_edits]]` TOML drafts from online findings |
 | `cli.ci_annotations` | GitHub Actions workflow annotations for a report, one escaped command per line |
@@ -410,6 +414,7 @@ The `fledge` CLI entry points, exit codes, option helpers, terminal/compact/HTML
 | `cli.diagnostic_logging` | Opt-in diagnostic log lines on stderr, for people reporting or investigating a problem |
 | `cli.doctor_command` | CLI adapter for bounded local setup diagnostics |
 | `cli.exit_codes` | Process exit codes for CLI commands and job outcomes |
+| `cli.finding_evidence` | The place of a finding and the evidence excerpt reports show for it |
 | `cli.finding_view` | One display view per finding, shared by every report renderer |
 | `cli.html_report` | The offline HTML report: escaped evidence and no executable or remote resources |
 | `cli.init_command` | `fledge init`: write a starter or preset fledge.toml without prompting |

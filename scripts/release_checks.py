@@ -3,7 +3,11 @@
 
 ``version [--tag TAG]``
     The distribution name, the single version definition (``latexprep.__version__``)
-    and an optional release tag must agree. Reads files only; nothing is imported.
+    and an optional release tag must agree. With a tag, README.md must also be ready
+    to be the PyPI description of the release: it installs from PyPI rather than from
+    a GitHub tag, does not say that Fledge is not on PyPI or that something comes with
+    the next release, and links no relative address. Reads files only; nothing is
+    imported.
 ``wheel DIST_DIRECTORY``
     Install the one built wheel into a fresh virtual environment and run it from
     another directory, so a file missing from the wheel cannot be hidden by the
@@ -24,6 +28,7 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import re
 import subprocess
 import sys
 import tarfile
@@ -76,6 +81,23 @@ SDIST_TESTS = (
     "tests/architecture/test_packaging.py",
 )
 SDIST_TEST_REQUIREMENT = "pytest>=9,<10"
+# PyPI shows the README of each upload as the project description, without the repository
+# around it, and never changes it. A release README therefore installs from PyPI, says
+# nothing that the upload itself makes untrue, and links only absolute addresses.
+README_GIT_INSTALL = re.compile(r"fledge\.git@v|--branch v")
+README_RAW_IMAGE_TAG = re.compile(
+    r"https://raw\.githubusercontent\.com/NicolasSchuler/fledge/(v\d+\.\d+\.\d+)/"
+)
+README_STALE_PHRASES = ("not on PyPI", "from the next release")
+# Code shows its text literally, so a link-like text inside it is no link.
+README_CODE = re.compile(r"```.*?```|`[^`\n]+`", re.DOTALL)
+README_ADDRESS = re.compile(
+    r"\]\(\s*<?([^)\s>]*)"  # a Markdown link or image: [text](address), ![alt](address)
+    r"|^ {0,3}\[[^\]]+\]:\s*<?([^\s>]+)"  # a link reference definition: [name]: address
+    r"|\b(?:href|src)\s*=\s*[\"']([^\"']*)[\"']",  # an HTML attribute
+    re.MULTILINE | re.IGNORECASE,
+)
+ABSOLUTE_ADDRESS = re.compile(r"[a-z][a-z0-9+.-]*:", re.IGNORECASE)
 
 
 def declared_version(root: Path = ROOT) -> str:
@@ -118,6 +140,54 @@ def version_problems(root: Path = ROOT, tag: str = "") -> list[str]:
             f"release tag {tag!r} does not match {VERSION_ATTRIBUTE} {version} "
             f"(expected 'v{version}')"
         )
+    if tag:
+        problems.extend(readme_problems(root, tag=tag))
+    return problems
+
+
+def readme_problems(root: Path = ROOT, *, tag: str = "") -> list[str]:
+    """Describe what keeps README.md from being the PyPI description of a release.
+
+    Args:
+        root: The source tree that holds README.md.
+        tag: Optional release tag (such as ``v0.5.0``); when given, any
+            ``raw.githubusercontent.com`` image URL pinned to a tag must match it.
+
+    Returns:
+        One sentence per problem: an installation from a GitHub tag, a stale raw
+        image tag, a phrase that the upload makes untrue, and each relative link or
+        image.
+    """
+    path = root / "README.md"
+    if not path.is_file():
+        return ["README.md is missing; it is the PyPI description of the release"]
+    readme = path.read_text(encoding="utf-8")
+    problems = []
+    if README_GIT_INSTALL.search(readme):
+        problems.append(
+            "README.md installs Fledge from a GitHub tag (fledge.git@v or --branch v); "
+            "the release commit switches it to pipx install fledge-latex"
+        )
+    if tag:
+        for match in README_RAW_IMAGE_TAG.finditer(readme):
+            pinned = match.group(1)
+            if pinned != tag:
+                problems.append(
+                    f"README.md pins a raw image URL to {pinned!r}, not {tag!r}; "
+                    "update the image tag in the release commit"
+                )
+    problems.extend(
+        f"README.md says {phrase!r}, which the PyPI page of the release would keep showing"
+        for phrase in README_STALE_PHRASES
+        if phrase.lower() in readme.lower()
+    )
+    for match in README_ADDRESS.finditer(README_CODE.sub("", readme)):
+        address = next(group for group in match.groups() if group is not None)
+        if not ABSOLUTE_ADDRESS.match(address):
+            problems.append(
+                f"README.md links the relative address {address!r}, which PyPI cannot "
+                "resolve; use an absolute https:// URL"
+            )
     return problems
 
 
@@ -385,7 +455,7 @@ def main(arguments: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     commands = parser.add_subparsers(dest="command", required=True)
     version = commands.add_parser("version", help="check the name, version and release tag")
-    version.add_argument("--tag", default="", help="release tag such as v0.3.0; empty to skip")
+    version.add_argument("--tag", default="", help="release tag such as vX.Y.Z; empty to skip")
     wheel = commands.add_parser("wheel", help="install and run the built wheel")
     wheel.add_argument("dist", type=Path, help="directory holding exactly one built wheel")
     sdist = commands.add_parser("sdist", help="run the docs and packaging tests from the sdist")

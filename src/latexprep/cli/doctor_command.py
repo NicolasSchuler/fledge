@@ -2,12 +2,14 @@
 
 Resolves the settings file for an optional project path or ``--config`` option, applies
 any ``--engine`` override, runs :func:`latexprep.workflow.doctor.run_doctor`, and writes the
-redacted terminal or JSON setup report followed by the verified tool version table.
+redacted terminal or JSON setup report. The terminal report is followed by the verified
+tool version table and, after a pass, the command that checks a paper next.
 """
 
 from __future__ import annotations
 
 import asyncio
+import shlex
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
@@ -38,6 +40,7 @@ from .finding_view import RenderOptions
 from .report_formats import get_report_format, resolve_output_format, write_redacted_report
 from .terminal_console import stderr_console, stdout_console
 from .terminal_progress import TerminalProgress
+from .terminal_report import print_next_step
 
 DOCTOR_EXAMPLES = (
     ("fledge doctor", "Test TeX and the PDF tools with the default settings."),
@@ -87,6 +90,36 @@ def print_tool_versions(tools: Mapping[str, object], console: Console) -> None:
         )
     console.print()
     console.print(table)
+
+
+def _shell_path(path: Path) -> str:
+    """Quote a path for the shell, writing the home folder as ``~`` as the tool list does.
+
+    Other folders, such as the temporary one that the tool list shows as ``<tmp>``, stay as
+    given, so the command can still be run.
+    """
+    try:
+        inside_home = path.relative_to(Path.home())
+    except (ValueError, RuntimeError):  # outside the home folder, or no home folder
+        return shlex.quote(str(path))
+    if inside_home == Path():
+        return "~"
+    return f"~/{shlex.quote(inside_home.as_posix())}"
+
+
+def next_step_after_doctor(project: Path | None) -> str:
+    """Suggest how to check a paper once the setup passed: ``fledge inspect`` on it.
+
+    Args:
+        project: The INPUT of the doctor run, or ``None``; the step names it when given and
+            otherwise explains the placeholder PATH.
+
+    Returns:
+        The step, with a given INPUT shell-quoted and a home folder in it written as ``~``.
+    """
+    if project is None:
+        return "fledge inspect PATH, where PATH is your paper's folder or ZIP"
+    return f"fledge inspect {_shell_path(project)}"
 
 
 @click.command(
@@ -193,6 +226,9 @@ def doctor_command(
         )
         if get_report_format(output_format).uses_console:
             print_tool_versions(public.tools, console)
+            if public.outcome.passed:
+                console.print()
+                print_next_step(next_step_after_doctor(project), console)
     except BrokenPipeError:
         # The reader of stdout stopped early; the verdict is still the exit code.
         discard_closed_stdout()

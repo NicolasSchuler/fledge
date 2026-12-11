@@ -103,8 +103,29 @@ class BibliographyCheckTests(ProjectTestCase):
         self.assertEqual(rows[0].severity, "error")
         self.assertEqual(rows[0].code, "BIB101")
         self.assertEqual(rows[0].path, "main.tex")
+        self.assertEqual(rows[0].message, "Citation key 'missing' has no entry in references.bib.")
+        self.assertEqual(
+            rows[0].next_step,
+            "Correct the citation key, or add an entry with this key to the bibliography file.",
+        )
         self.write("references.bib", "@article{used,title={A work}}\n@misc{missing}")
         self.assertEqual([row.status for row in self.rows("citation_coverage")], ["passed"])
+
+    def test_a_missing_citation_names_every_bibliography_file_the_document_reads(self) -> None:
+        self.manuscript("\\cite{missing}", resources="first,second")
+        self.write("first.bib", "@misc{one}")
+        self.write("second.bib", "@misc{two}")
+        (row,) = self.rows("citation_coverage")
+        self.assertEqual(
+            row.message, "Citation key 'missing' has no entry in first.bib or second.bib."
+        )
+        self.write("third.bib", "@misc{three}")
+        self.manuscript("\\cite{missing}", resources="first,second,third")
+        (row,) = self.rows("citation_coverage")
+        self.assertEqual(
+            row.message,
+            "Citation key 'missing' has no entry in first.bib, second.bib or third.bib.",
+        )
 
     def test_dynamic_and_incomplete_coverage_is_inconclusive(self) -> None:
         cases = (
@@ -123,6 +144,16 @@ class BibliographyCheckTests(ProjectTestCase):
                 self.assertTrue(rows)
                 self.assertTrue(all(row.status == "inconclusive" for row in rows))
                 self.assertFalse(any(row.severity == "error" for row in rows))
+                missing = [row for row in rows if row.details.get("key") == "missing"]
+                self.assertTrue(
+                    all(
+                        row.message.endswith(
+                            "This is not certain: Fledge could not read every "
+                            "citation or bibliography entry."
+                        )
+                        for row in missing
+                    )
+                )
 
     def test_citations_from_a_local_package_wrapper_make_coverage_inconclusive(self) -> None:
         self.write(
@@ -168,7 +199,9 @@ class BibliographyCheckTests(ProjectTestCase):
         rows = self.rows("uncited_entries")
         self.assertEqual([row.status for row in rows], ["failed"])
         self.assertEqual([item["entry"] for item in listed(rows[0], "entries")], ["unused"])
-        self.assertEqual(rows[0].message, "1 of 8 entries have no scanned use: unused")
+        self.assertEqual(
+            rows[0].message, "1 of 8 bibliography entries is not cited in the paper: unused."
+        )
         self.assertEqual((rows[0].path, rows[0].line), ("references.bib", 8))
         self.assertEqual(rows[0].code, "BIB102")
         self.assertEqual(rows[0].severity, "warning")
@@ -250,7 +283,9 @@ class BibliographyCheckTests(ProjectTestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0].status, "failed")
         self.assertEqual(
-            rows[0].message, "5 of 6 entries have no scanned use: spare1, spare2, spare3 (+2 more)"
+            rows[0].message,
+            "5 of 6 bibliography entries are not cited in the paper: spare1, spare2, spare3 "
+            "(+2 more).",
         )
         self.assertEqual(
             [(item["entry"], item["path"], item["line"]) for item in listed(rows[0], "entries")],

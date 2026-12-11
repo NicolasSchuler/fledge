@@ -33,18 +33,32 @@ is marked on the first line of the file you saved.
 ## Install the server
 
 The server needs the `pygls` package, which Fledge installs only with its `lsp` extra;
-every other command works without it. The language server is newer than the `v0.4.0`
-tag, so until a newer tag is on the
-[tags page](https://github.com/NicolasSchuler/fledge/tags), install the `main` branch:
+every other command works without it. Install Fledge with the extra; `--force` replaces
+an installation without it:
+
+::::{tab-set}
+:sync-group: installer
+
+:::{tab-item} pipx
+:sync: pipx
 
 ```sh
-pipx install --force "fledge-latex[lsp] @ git+https://github.com/NicolasSchuler/fledge.git@main"
-# or
-uv tool install --force "fledge-latex[lsp] @ git+https://github.com/NicolasSchuler/fledge.git@main"
+pipx install --force "fledge-latex[lsp]"
 ```
 
-With a newer tag, write it in place of `main`. If you installed Fledge with the
-[macOS installer](installation.md#macos-installer) from a clone that has the server,
+:::
+
+:::{tab-item} uv
+:sync: uv
+
+```sh
+uv tool install --force "fledge-latex[lsp]"
+```
+
+:::
+::::
+
+If you installed Fledge with the [macOS installer](installation.md#macos-installer),
 add the package to that installation instead:
 
 ```sh
@@ -71,7 +85,7 @@ A file that matches none of these is not checked.
 server checks the folder you opened in the editor. That is right when you opened the
 paper's folder, but a repository that holds more than the paper is then checked as a
 whole, and Fledge refuses a folder that contains a symbolic link, such as a Python
-`.venv`, or more files than [`max_files`](configuration.md#size-time-and-memory-limits)
+`.venv`, or more files than [`max_files`](workflow-reference.md#size-time-and-memory-limits)
 allows.
 
 The settings are those that `fledge inspect FOLDER` would use for that folder, with one
@@ -109,7 +123,7 @@ other LaTeX extensions; it adds marks and changes nothing else.
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
-| `fledge.server.command` | `fledge` | The command that starts Fledge; set the full path, such as `~/.local/bin/fledge`, when the editor does not find it |
+| `fledge.server.command` | `fledge` | The command that starts Fledge; set the full path, such as `/Users/you/.local/bin/fledge` (write out `~`), when the editor does not find it |
 | `fledge.server.args` | `["lsp"]` | The arguments of that command |
 | `fledge.presets` | `[]` | Presets to apply, as with `--preset` |
 | `fledge.suggest` | `false` | Also show the optional suggestions, as with `--suggest` |
@@ -198,3 +212,5 @@ completion, hover or formatting.
 - **macOS and Linux only**, as for the rest of Fledge.
 
 [Limitations](limitations.md#editors) lists these with the other limits.
+
+Next: [check your paper in CI](continuous-integration.md).

@@ -1,25 +1,101 @@
 # Prepare an arXiv upload
 
-arXiv compiles your LaTeX source itself and publishes that source next to the
-paper, so two things matter: the upload must build on arXiv's side with the
-tools arXiv runs, and it must not reveal anything you would not publish. The
-`arxiv` preset switches on the checks for both. It is a starting point, not an
-arXiv policy: Fledge maintains no venue rules, and passing the preset does not
-mean that arXiv will accept the upload. Read arXiv's current submission
-instructions alongside this page.
+arXiv compiles your source itself and publishes it next to the paper. The `arxiv`
+preset checks that your upload builds with arXiv's tools and holds nothing you
+would not want public.
 
-## Run it
-
-```sh
-fledge init paper --preset arxiv          # writes paper/fledge.toml to edit
-fledge check paper --main main.tex        # build and check with those settings
-fledge prepare paper --main main.tex -o arxiv-upload
+```{note}
+Fledge checks what it can see in your project, not arXiv's full rules, so a pass
+is not arXiv's approval; see [venue rules](limitations.md#venue-rules).
 ```
 
-Upload `arxiv-upload/submission.zip`. To try the preset without writing a
-settings file, add `--preset arxiv` to `check` or `prepare` instead of running
-`fledge init`. `arxiv-upload/manuscript.pdf` is the PDF Fledge rebuilt from that
-ZIP with your TeX installation; arXiv builds its own.
+## Write the settings file
+
+```sh
+fledge init paper --preset arxiv
+```
+
+This writes `paper/fledge.toml` and names the main file of a one-document
+project, so no command needs `--main`; for several documents, see
+[`TEX324`](troubleshooting.md#tex324-ambiguous-main-file).
+
+## Fill in the values
+
+Uncomment these placeholders in `paper/fledge.toml` and copy each value from
+arXiv's current instructions:
+
+1. `max_archive_bytes` under `[submission_checks]` (`PKG105`): the upload size
+   limit.
+2. `filename_allowed_characters` under `[submission_checks]` (`PKG102`): the
+   characters arXiv accepts in file names.
+3. `expected_texlive_year` under `[build_checks]` (`BLD105`): the TeX Live
+   release arXiv compiles with.
+4. Optionally, under `[source_transforms]`: `emit_arxiv_readme = true` (`PKG202`)
+   writes a `00README.json` naming the main file and engine;
+   `convert_svg_to_pdf`, `optimize_pdf_figures` and `optimize_raster_figures`
+   (`PKG203`) convert SVG figures, which arXiv does not, and shrink large ones.
+
+## Check the paper
+
+```sh
+fledge check paper
+```
+
+`check` builds the PDF and runs the preset's checks. Fix every error and decide
+on every warning: `fledge rule CODE` explains a code, and
+[fix or accept a finding](findings.md) shows how.
+
+The run ends with a "Not checked" line. For arXiv, only the ZIP size limit in it
+matters (step 1); anonymity, the page limit and image resolution concern review
+and print. "Other opt-in checks" always stays: it groups the checks of every
+venue.
+
+## Prepare the upload
+
+```sh
+fledge prepare paper -o submission
+```
+
+Upload `submission/submission.zip`. `submission/manuscript.pdf` is the PDF Fledge
+rebuilt from that ZIP; arXiv builds its own.
+
+## Before you upload
+
+- Every error is fixed and every warning decided.
+- `submission/sources` holds what arXiv will publish. Look through it for
+  comments and files you would not show
+  ([which comments `prepare` removes](#comment-policy)).
+- Check the PDF arXiv shows you before you announce the paper.
+
+(comment-policy)=
+## Comments in the published source
+
+Because arXiv publishes your source, the preset sets `comment_policy = "private"`
+in `[source_transforms]`: `prepare` removes every comment that contains
+`TODO`, `FIXME`, `XXX`, `private`, `internal`, `confidential` or `note to self`
+from the copy. License blocks and formatter directives stay. Set `"all"` to
+remove every removable comment, or `"retain"` to keep them all.
+
+Fledge never rewrites a source file that is not UTF-8 (`TEX328`), so `prepare`
+stops with `TEX201` when it would remove comments there.
+[Convert the file](troubleshooting.md#tex328-a-source-file-that-is-not-utf-8),
+or set `"retain"` and remove the comments yourself.
+
+## Upload a `.bbl` on purpose
+
+An uploaded `.bbl` takes precedence over arXiv's own BibTeX or Biber run, so a
+stale one replaces your bibliography. To upload one anyway, set:
+
+```toml
+[submission_checks]
+venue_runs_bibliography_tools = false
+check_bbl_coverage = true
+```
+
+With biblatex, also set `biblatex_bbl_format_version` (`BIB110`) to the format on
+the second line of a `.bbl` built with arXiv's TeX Live release.
+[Should you ship the `.bbl`?](packaging.md#ship-the-bbl) explains what `prepare`
+then ships and checks.
 
 ## What the preset checks
 
@@ -28,66 +104,10 @@ ZIP with your TeX installation; arXiv builds its own.
 | Engine | `TEX013` warns when the document builds with an engine arXiv does not offer; the preset lists pdfLaTeX and XeLaTeX, not LuaLaTeX | Build with `--engine pdflatex` or `xelatex`, or a `% !TEX program` comment, if the document allows it |
 | Figures | `TEX011` blocks EPS and PS figures without a converted PDF, because arXiv converts no figures | Convert each figure to PDF (`epstopdf figure.eps`) and include the PDF |
 | Output drivers | `MAN018` reports driver options such as `[pdftex]` or `[dvips]` and the `psfig` package, which break when arXiv picks the TeX processor | Remove the option and let the package detect the driver; use `graphicx` instead of `psfig` |
-| Generated lists | arXiv runs neither makeindex nor makeglossaries, so `prepare` ships the index, glossary and nomenclature files its build generated; `TEX012` warns when one is missing | Run `prepare`, or keep the generated file next to the main file |
-| Bibliography | arXiv runs BibTeX or Biber when no `.bbl` is uploaded, so `prepare` ships your `.bib` files and no `.bbl` | Nothing, unless you want to upload a `.bbl`; see below |
-| Published source | Private notes and TODO markers in comments (`PRV005`), credential-shaped text (`PRV004`), shell-escape constructs (`PRV006`) and files the paper does not use (`PKG106`) | Remove the text or file from your project; `prepare` also removes comments with private markers from the copy (`comment_policy = "private"`) |
+| Generated lists | arXiv runs neither makeindex nor makeglossaries, so `prepare` ships the index, glossary and nomenclature files its build generated; `TEX012` warns when one is missing | Run `prepare`, or keep the generated file next to the main file; see [generated files](packaging.md#ship-generated-files) |
+| Bibliography | arXiv runs BibTeX or Biber when no `.bbl` is uploaded, so `prepare` ships your `.bib` files and no `.bbl` | Nothing, unless you want to upload a `.bbl`; see above |
+| Published source | Private notes and TODO markers in comments (`PRV005`), credential-shaped text (`PRV004`), shell-escape constructs (`PRV006`) and files the paper does not use (`PKG106`) | Remove the text or file from your project; `prepare` also removes [comments with private markers](#comment-policy) from the copy |
 | Draft leftovers | `TEX102` reports the `draft` class option, which replaces figures with boxes, and `TEX103` the `showframe` package, which draws page frames | Remove the option or the package declaration |
 | Fonts | `PDF104` requires embedded fonts in your local build; uncomment `forbid_type3_fonts = true` to also reject Type 3 fonts (`PDF105`), which often come from bitmap fonts in figures | Re-export the figure or load a font that embeds |
 
-`comment_policy = "private"` removes only comments that contain `TODO`, `FIXME`,
-`XXX`, `private`, `internal`, `confidential` or `note to self`. Check the
-prepared copy, or set `comment_policy = "all"` in `[source_transforms]` to remove
-every removable comment.
-
-Comments cannot be removed from a source file that is not UTF-8, such as Latin-1
-(`TEX328`), because Fledge never rewrites such a file; `prepare` then stops with
-`TEX201`. [Convert the file](troubleshooting.md#tex328-a-source-file-that-is-not-utf-8),
-or set `comment_policy = "retain"` and remove the comments yourself.
-
-## Fill in the placeholders
-
-The generated `fledge.toml` leaves values that change over time as commented
-placeholders. Copy them from arXiv's current instructions, not from memory:
-
-- `max_archive_bytes` (`PKG105`): the upload size limit;
-- `filename_allowed_characters` (`PKG102`): the characters arXiv accepts in file
-  names;
-- `expected_texlive_year` under `[build_checks]` (`BLD105`): the TeX Live release
-  arXiv compiles with, so a different local release is reported;
-- `emit_arxiv_readme = true` (`PKG202`) and opt-in copy-only figure preparation
-  (`optimize_pdf_figures`, `optimize_raster_figures`, `convert_svg_to_pdf`,
-  `externalize_tikz`, `PKG203`) under `[source_transforms]`.
-
-## Upload a `.bbl` on purpose
-
-An uploaded `.bbl` takes precedence over arXiv's own BibTeX or Biber run, so a
-stale one replaces your bibliography. If you want to upload one anyway, set this
-in `fledge.toml`:
-
-```toml
-[submission_checks]
-venue_runs_bibliography_tools = false
-check_bbl_coverage = true                # BIB109: the .bbl contains every cited key
-# biblatex_bbl_format_version = "3.3"    # BIB110, biblatex only: the format of arXiv's TeX Live
-```
-
-`prepare` then ships the `.bbl` its verified build generated, and a missing one is
-a warning (`TEX009`). A project that already holds only the `.bbl` named after the
-main file, without the `.bib` files, is fine as it is: the build reads that `.bbl`, so
-the missing database is not a missing file (`TEX005`), and the bibliography checks
-that read entries say that they could not. A biblatex `.bbl` must have the format version that the
-biblatex of arXiv's TeX Live release reads; the second line of a `.bbl` built
-with that release shows it.
-
-## Before you upload
-
-- Fix every error and decide on every warning; `fledge rule CODE` explains any
-  code.
-- Look at the "Not checked" line: checks that need values you have not set did
-  not run.
-- arXiv's processing is the final word: check the PDF arXiv shows you before you
-  announce the paper.
-
-See [configuration](configuration.md) for the settings and
-[generated files](preparation-options.md#generated-files) for what `prepare`
-ships.
+Next: [check your writing](prose-checks.md).

@@ -1,53 +1,55 @@
-<img src="https://raw.githubusercontent.com/NicolasSchuler/fledge/main/docs/_static/logo.png" width="128" height="128" alt="Fledge logo: an ink-blue origami swallow with an orange fold">
+<p align="center"><img src="https://raw.githubusercontent.com/NicolasSchuler/fledge/v0.5.0/docs/_static/logo-256.png" width="112" height="112" alt="Fledge logo: an ink-blue origami swallow with an orange fold"></p>
 
-# Fledge
+<h1 align="center">Fledge</h1>
 
-Fledge turns a LaTeX project into a verified submission ZIP. It copies only the
-files your paper needs, rebuilds the PDF from that exact ZIP in a sandbox, checks
-that it matches your original, and reports problems such as missing files,
-undefined citations and leftover TODOs. Your project is never edited.
+<p align="center"><strong>Turn your LaTeX project into a submission ZIP that is proven to rebuild the same PDF.</strong></p>
 
-## Install
+<p align="center">
+  <a href="https://github.com/NicolasSchuler/fledge/actions/workflows/tests.yml"><img src="https://github.com/NicolasSchuler/fledge/actions/workflows/tests.yml/badge.svg?branch=main&event=push" alt="Tests"></a>
+  <a href="https://pypi.org/project/fledge-latex/"><img src="https://img.shields.io/pypi/v/fledge-latex" alt="PyPI version"></a>
+  <img src="https://img.shields.io/pypi/pyversions/fledge-latex" alt="Supported Python versions">
+  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey" alt="macOS and Linux">
+  <a href="https://github.com/NicolasSchuler/fledge/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license"></a>
+</p>
 
-On macOS, run the installer from a clone of a release tag. It asks before
-installing anything and sets up TeX and Poppler too:
+<p align="center">
+  <a href="https://nicolasschuler.github.io/fledge/">Documentation</a> ·
+  <a href="https://nicolasschuler.github.io/fledge/examples.html">Try it on a sample paper</a> ·
+  <a href="https://nicolasschuler.github.io/fledge/quickstart.html">Your first submission</a> ·
+  <a href="https://nicolasschuler.github.io/fledge/checks.html">Checks</a>
+</p>
 
-```sh
-git clone --branch v0.4.0 https://github.com/NicolasSchuler/fledge.git
-cd fledge
-bash install.sh
-```
+<p align="center"><img src="https://raw.githubusercontent.com/NicolasSchuler/fledge/v0.5.0/docs/_static/hero-inspect.svg" width="760" alt="fledge inspect blocks a demo paper and lists a missing figure, an undefined citation and a leftover TODO, each with its file, line and next step"></p>
 
-The installer puts the `fledge` command in `~/.local/bin` and does not edit your
-shell files. If `fledge` is then "command not found", that folder is not on your
-`PATH`: run `~/.local/bin/fledge` instead, or add
-`export PATH="$HOME/.local/bin:$PATH"` to `~/.zshrc` and open a new terminal.
+arXiv and many publishers rebuild your paper from the files you upload. A figure missing
+from the ZIP breaks that build; a mistyped citation key prints [?] in the published PDF.
+Fledge finds these problems first, then proves the upload works.
 
-Elsewhere, or if TeX and Poppler are already installed, install the same tag
-with pipx (or `uv tool install` with the same argument):
+- **Finds the usual mistakes in seconds.** Missing figures, undefined citations and
+  leftover TODOs, each with its file, line and what to do next.
+- **Ships only what your paper uses.** Notes, old drafts and unused images stay out.
+  Edits such as removing private comments for arXiv happen in a separate copy.
+- **Proves the ZIP works.** Fledge rebuilds the PDF from the ZIP in a sandbox and compares
+  it with a build of your project. If a required step fails, no submission is written.
+- **Ready for your venue.** Presets for arXiv, double-blind review and camera-ready, and
+  more than 300 checks, each explained by `fledge rule CODE`.
 
-```sh
-pipx install "git+https://github.com/NicolasSchuler/fledge.git@v0.4.0"
-```
-
-Use the newest tag on the [tags page](https://github.com/NicolasSchuler/fledge/tags).
-Fledge is not on PyPI yet; a release there as `fledge-latex` is planned. The
-PyPI package named `fledge` is an unrelated project. Builds need TeX and Poppler;
-see the [installation guide](https://nicolasschuler.github.io/fledge/installation.html)
-for Linux, Windows (WSL 2) and manual setup.
-
-## Prepare your paper
+## Try it
 
 ```sh
-fledge prepare /path/to/paper --main main.tex --output /path/to/submission
+pipx install fledge-latex
+fledge inspect paper
+fledge prepare paper -o submission
 ```
 
-Read the [documentation](https://nicolasschuler.github.io/fledge/), starting
-with the [quick start](https://nicolasschuler.github.io/fledge/quickstart.html).
-To see the findings while you write, set up the
-[language server](https://nicolasschuler.github.io/fledge/editor-integration.html)
-for your editor.
+`paper` is your LaTeX folder or a ZIP exported from Overleaf. `inspect` needs no TeX.
+`prepare` needs TeX and Poppler, and `fledge doctor` tests your setup
+([installation guide](https://nicolasschuler.github.io/fledge/installation.html)).
+When `prepare` passes, upload `submission/submission.zip`.
 
-## License
+Fledge also writes an HTML report with changed pages side by side, annotations for
+[GitHub Actions](https://nicolasschuler.github.io/fledge/continuous-integration.html) and
+output for [AI agents](https://nicolasschuler.github.io/fledge/agents.html).
 
-Fledge is released under the [MIT License](https://github.com/NicolasSchuler/fledge/blob/main/LICENSE).
+Alpha software, [MIT licensed](https://github.com/NicolasSchuler/fledge/blob/main/LICENSE).
+[Report a problem](https://github.com/NicolasSchuler/fledge/issues).

@@ -1,0 +1,57 @@
+name: Bug report
+description: Fledge stopped, crashed, or reported something that looks wrong.
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Fledge version
+      description: The output of `fledge --version`.
+      placeholder: fledge, version 0.5.0
+    validations:
+      required: true
+  - type: input
+    id: operating-system
+    attributes:
+      label: Operating system
+      description: Its name and version. Say so if you run Fledge under WSL 2.
+      placeholder: macOS 15.5
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command
+      description: The exact command you ran, with all its options.
+      placeholder: fledge check paper --main main.tex
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: >-
+        The finding, error or output you saw. Paste the terminal text rather than a
+        screenshot.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: What Fledge should have done instead.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics ZIP (optional)
+      description: >-
+        Run the command again with `--diagnostics fledge-diagnostics.zip` and attach the
+        ZIP here. It holds the redacted reports of the run, not your sources or PDF, but
+        the reports name your files, quote parts of your sources and list your settings,
+        including any identity terms. This issue is public, so read the ZIP before you
+        attach it.
+    validations:
+      required: false

@@ -149,7 +149,8 @@ class Settings:
         pdf: The PDF inspection constraints.
         match_source_pdf_metadata: The source-document fields (``title``, ``author``)
             that a PDF property must match.
-        main: The main file, or ``None``.
+        main: The main file; unset picks it when exactly one file declares a document
+            class.
         layout: The package layout.
         engine: The TeX engine, or ``auto`` to follow the main file's ``% !TEX program``
             comment and otherwise build with pdfLaTeX.
@@ -157,25 +158,24 @@ class Settings:
         apply_formatting: Whether preparation applies the formatting (``--format``).
         normalize_doi: Whether preparation normalizes DOIs.
         cleanup: Whether preparation removes debris (``--no-cleanup`` turns it off).
-        jobs: The shared CPU slots; by default the CPU count, at most
-            ``MAX_DEFAULT_JOBS`` (see :func:`default_jobs`).
+        jobs: How many operations may run at once (``--jobs``); 1 runs them one after
+            another.
         build_jobs: How many builds may overlap.
-        render_jobs: How many page-pair renderers may run at once; by default half the
-            CPUs, from 1 to ``MAX_DEFAULT_RENDER_JOBS`` (see :func:`default_render_jobs`).
+        render_jobs: How many PDF pages may be rendered at once (``--render-jobs``).
         memory_mb: The memory shared by all running tools, in MiB.
         build_memory_mb: The memory of one build command, in MiB.
         timeout_seconds: The time limit of one tool command, in seconds.
         job_timeout_seconds: The deadline of the whole job, in seconds.
         max_temporary_bytes: The temporary data the whole job may hold, in bytes.
         source_date_epoch: A fixed source date for the builds, in seconds since the
-            epoch, or ``None``.
+            epoch; unset uses the time the job starts.
         max_files: How many files and folders together an import may hold.
         max_bytes: The fallback of the two byte limits below.
-        max_import_bytes: The combined size of an import, or ``None`` for ``max_bytes``.
-        max_generated_file_bytes: The size of any one file a tool writes or opens, or ``None``
-            for ``max_bytes``.
+        max_import_bytes: The combined size of an import; unset follows ``max_bytes``.
+        max_generated_file_bytes: The size of any one file a tool writes or opens; unset
+            follows ``max_bytes``.
         max_depth: How many folder levels an import may hold.
-        max_pages: The page limit of the document, or ``None``.
+        max_pages: The page limit of the document; unset means no limit.
         missing_optional_tools: How to treat checks whose optional external tool
             (such as ``qpdf``, ``mutool``, ``pdftohtml``, ``verapdf`` or ``gs``) is not
             installed: ``fail`` (exit 4), ``warn`` (downgrade errors to warnings) or
@@ -446,3 +446,16 @@ SETTING_NAMES: frozenset[str] = frozenset(
 def toml_table(group: str) -> str:
     """Name the TOML table in which a settings file writes the option group ``group``."""
     return SHARED_TABLES.get(group, group)
+
+
+def setting_key(group: str | None, name: str) -> str:
+    """Name a setting as a settings file spells it: ``table.name``, or ``name`` at the top level.
+
+    Args:
+        group: The option group that holds the setting, or ``None`` for a top-level setting.
+        name: The field name.
+
+    Returns:
+        The dotted key, with the group replaced by the TOML table that holds it.
+    """
+    return name if group is None else f"{toml_table(group)}.{name}"

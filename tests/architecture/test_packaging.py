@@ -35,17 +35,21 @@ def _release_checks():
     return module
 
 
-def _write_tree(root: Path, pyproject: str, version: str = "1.2.3") -> None:
-    """Write a minimal source tree with ``pyproject.toml`` and the package's version.
+def _write_tree(
+    root: Path, pyproject: str, version: str = "1.2.3", readme: str | None = None
+) -> None:
+    """Write a minimal source tree with ``pyproject.toml``, the version and a README.
 
     Args:
         root: The folder of the tree.
         pyproject: The text of ``pyproject.toml``.
         version: The ``__version__`` that ``src/latexprep/__init__.py`` defines.
+        readme: The text of ``README.md``; by default one that is ready for a release.
     """
     (root / "src" / "latexprep").mkdir(parents=True, exist_ok=True)
     (root / "src" / "latexprep" / "__init__.py").write_text(f'__version__ = "{version}"\n')
     (root / "pyproject.toml").write_text(pyproject)
+    (root / "README.md").write_text(RELEASE_README if readme is None else readme)
 
 
 DYNAMIC_PYPROJECT = """[project]
@@ -54,6 +58,25 @@ dynamic = ["version"]
 
 [tool.setuptools.dynamic]
 version = { attr = "latexprep.__version__" }
+"""
+
+RELEASE_README = """<p align="center"><img src="https://example.org/v1.2.3/logo.png" alt=""></p>
+
+# Fledge
+
+See the [documentation](https://example.org/docs/) and ![the image](https://example.org/a.svg).
+
+```sh
+pipx install fledge-latex
+```
+
+Code shows `[text](relative.md)` and `<img src="relative.png">` literally.
+
+```md
+[guide](docs/guide.md)
+```
+
+[reference]: https://example.org/reference
 """
 
 
@@ -95,6 +118,51 @@ class VersionTests(unittest.TestCase):
             )
             problems = checks.version_problems(root)
             self.assertTrue(any("literal version" in problem for problem in problems), problems)
+
+    def test_the_release_check_refuses_a_readme_that_the_pypi_page_would_freeze_wrongly(
+        self,
+    ) -> None:
+        checks = _release_checks()
+        refused = {
+            "a git install": (
+                'pipx install "git+https://github.com/NicolasSchuler/fledge.git@v1.2.3"',
+                "installs Fledge from a GitHub tag",
+            ),
+            "a cloned tag": (
+                "git clone --branch v1.2.3 https://github.com/NicolasSchuler/fledge.git",
+                "installs Fledge from a GitHub tag",
+            ),
+            "not on PyPI": ("Fledge is Not on PyPI yet.", "says 'not on PyPI'"),
+            "the next release": (
+                "Editors work from the next release.",
+                "says 'from the next release'",
+            ),
+            "a relative link": ("[guide](docs/installation.md)", "'docs/installation.md'"),
+            "a relative image": ("![hero](docs/_static/hero.svg)", "'docs/_static/hero.svg'"),
+            "a relative HTML image": ('<img src="docs/logo.png" alt="">', "'docs/logo.png'"),
+            "a relative HTML link": ('<a href="LICENSE">MIT</a>', "'LICENSE'"),
+            "a fragment": ("[Try it](#try-it)", "'#try-it'"),
+            "a reference definition": ("[guide]: docs/guide.md", "'docs/guide.md'"),
+            "a stale raw image tag": (
+                "![hero](https://raw.githubusercontent.com/NicolasSchuler/fledge/v1.2.2/docs/_static/hero-inspect.svg)",
+                "pins a raw image URL to 'v1.2.2', not 'v1.2.3'",
+            ),
+        }
+        for case, (line, message) in refused.items():
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                _write_tree(root, DYNAMIC_PYPROJECT, readme=f"{RELEASE_README}\n{line}\n")
+                (problem,) = checks.version_problems(root, "v1.2.3")
+                self.assertIn("README.md", problem)
+                self.assertIn(message, problem)
+                self.assertEqual(checks.version_problems(root), [], "a run without a tag")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            _write_tree(root, DYNAMIC_PYPROJECT)
+            self.assertEqual(checks.version_problems(root, "v1.2.3"), [])
+            (root / "README.md").unlink()
+            (missing,) = checks.version_problems(root, "v1.2.3")
+            self.assertIn("README.md is missing", missing)
 
 
 def _write_sdist(dist: Path, name: str, members: dict[str, str]) -> None:
@@ -245,6 +313,23 @@ class SourceArchiveTests(unittest.TestCase):
         for path in goldens:
             with self.subTest(golden=path.name):
                 self.assertTrue(any(fnmatch.fnmatch(path.name, pattern) for pattern in patterns))
+
+    def test_the_source_archive_ships_the_static_documentation_files_and_the_examples(self) -> None:
+        # The README image and its demo paper among them, and the theme template that the
+        # docs build uses; hidden files such as .DS_Store are not part of the source.
+        for directory in ("docs/_static", "docs/_templates", "examples"):
+            patterns = self.manifest_patterns("recursive-include", directory)
+            files = sorted(
+                path
+                for path in (ROOT / directory).rglob("*")
+                if path.is_file() and not path.name.startswith(".")
+            )
+            self.assertTrue(files, directory)
+            for path in files:
+                with self.subTest(file=path.relative_to(ROOT).as_posix()):
+                    self.assertTrue(
+                        any(fnmatch.fnmatch(path.name, pattern) for pattern in patterns)
+                    )
 
     def test_the_source_archive_ships_the_changelog(self) -> None:
         manifest = (ROOT / "MANIFEST.in").read_text(encoding="utf-8")

@@ -25,11 +25,11 @@ from latexprep.workflow.job_context import JobCommand, JobRequest
 from latexprep.workflow.job_runner import run_job
 from tests.support import AsyncProjectTestCase, ProjectTestCase, clean_case
 
-# Characters of hostile text; a pattern that backtracks quadratically takes minutes.
+# Characters of hostile text; a pattern that backtracks quadratically takes minutes. The
+# hostile texts are timed at a quarter of this size and at the full size, like the growth
+# tests below, because coverage tracing on a shared CI machine makes a fixed time limit
+# fail on a linear scan.
 HOSTILE_CHARACTERS = 200_000
-# A linear scan takes about 0.3 s here, and coverage tracing in CI makes it about ten
-# times slower; the budget leaves room for that and still catches quadratic backtracking.
-LINEAR_TIME_LIMIT_SECONDS = 10.0
 # A growth test compares the processor time of a count and of four times that count: a
 # linear scan takes about four times as long, one that compares every pair about sixteen
 # times as long. The limit between them leaves room for the noise of short measurements,
@@ -40,6 +40,29 @@ MAX_GROWTH_FACTOR = 8.0
 # Measurements below this are clock noise, so a fast scan is not judged on them.
 MIN_MEASURED_SECONDS = 0.05
 DOCUMENT_START = "\\documentclass{article}\n\\begin{document}\n"
+
+
+def hostile_prose(size: int) -> dict[str, str]:
+    """Return texts that make a backtracking pattern slow, by what each one attacks.
+
+    Args:
+        size: About how many characters each text has.
+
+    Returns:
+        Each text under a short label of the pattern it attacks.
+    """
+    return {
+        "long word before a reference": "a" * size + " x",
+        "digit runs": "1" * size + "-" + "2" * size + "x",
+        "unclosed quotes": '"a ' * (size // 3),
+        "periods": "." * size,
+        "spaces before footnote": "a" + " " * size + "\\footnotemark",
+        "et al runs": "et al. " * (size // 7),
+        "reference names": "Figure " * (size // 7),
+        "unclosed math": "$a " + "\\( b " * (size // 5),
+        "spelling fragments": "data " * (size // 5) + "modell " * (size // 6),
+        "unclosed environments": "\\begin{equation} " * (size // 17),
+    }
 
 
 class StyleTestCase(ProjectTestCase):
@@ -398,25 +421,28 @@ class TypographyTests(StyleTestCase):
         )
         self.assertEqual(self.suggestions(clean, "STY307"), [])
 
+    def hostile_prose_seconds(self, label: str, size: int) -> float:
+        """Return the processor time that every style suggestion takes on one hostile text.
+
+        Args:
+            label: Which hostile text to write, a key of ``hostile_prose``.
+            size: About how many characters the text has.
+
+        Returns:
+            The processor time of one run, in seconds.
+        """
+        body = hostile_prose(size)[label]
+        started = time.process_time()
+        self.suggestions(body, "STY")
+        return time.process_time() - started
+
     def test_hostile_prose_is_scanned_in_linear_time(self) -> None:
-        size = HOSTILE_CHARACTERS
-        bodies = {
-            "long word before a reference": "a" * size + " x",
-            "digit runs": "1" * size + "-" + "2" * size + "x",
-            "unclosed quotes": '"a ' * (size // 3),
-            "periods": "." * size,
-            "spaces before footnote": "a" + " " * size + "\\footnotemark",
-            "et al runs": "et al. " * (size // 7),
-            "reference names": "Figure " * (size // 7),
-            "unclosed math": "$a " + "\\( b " * (size // 5),
-            "spelling fragments": "data " * (size // 5) + "modell " * (size // 6),
-            "unclosed environments": "\\begin{equation} " * (size // 17),
-        }
-        for label, body in bodies.items():
+        small_size = HOSTILE_CHARACTERS // GROWTH_INPUT_FACTOR
+        for label in hostile_prose(small_size):
             with self.subTest(body=label):
-                started = time.perf_counter()
-                self.suggestions(body, "STY")
-                self.assertLess(time.perf_counter() - started, LINEAR_TIME_LIMIT_SECONDS)
+                small = self.hostile_prose_seconds(label, small_size)
+                large = self.hostile_prose_seconds(label, HOSTILE_CHARACTERS)
+                self.assertLess(large, MAX_GROWTH_FACTOR * max(small, MIN_MEASURED_SECONDS))
 
 
 class WordingTests(StyleTestCase):

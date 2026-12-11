@@ -2,6 +2,10 @@ Usage: fledge pdf check [OPTIONS] PDF
 
   Check PDF constraints; --reference-pdf adds an exact comparison.
 
+Examples:
+  fledge pdf check paper.pdf --max-pages 10         Check the page count of a PDF.
+  fledge pdf check new.pdf --reference-pdf old.pdf  Compare two PDFs page by page.
+
 Common options:
   --preset [academic-prose|anonymous-review|arxiv|camera-ready]
                                   Apply an example preset beneath the settings file and command-line
@@ -49,7 +53,3 @@ Advanced options:
   --missing-optional-tools [fail|warn|skip]
                                   How to treat checks whose optional tool (such as qpdf or mutool)
                                   is missing: fail (exit 4), warn, or skip (default fail).
-
-Examples:
-  fledge pdf check paper.pdf --max-pages 10         Check the page count of a PDF.
-  fledge pdf check new.pdf --reference-pdf old.pdf  Compare two PDFs page by page.

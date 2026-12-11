@@ -52,6 +52,15 @@ ignore = [] # For example ["TEX001"] to skip unfinished-text markers.
 """
 # The starter file of a project in which no main file was found.
 STARTER = _STARTER_HEAD + _MAIN_PLACEHOLDER + _STARTER_TAIL
+# The edit that comes before the first run, for a preset whose checks find nothing until it
+# is made; ``{settings}`` is the written file. The identity checks search only for the terms
+# the authors list.
+_FIRST_EDITS = {
+    "anonymous-review": (
+        "First uncomment identity_terms and image_identity_terms in {settings} and list "
+        "the authors' names, institutions and links; nothing is searched for until you do."
+    ),
+}
 
 INIT_EXAMPLES = (
     ("fledge init paper", "Write paper/fledge.toml, naming the main file it finds."),
@@ -205,21 +214,42 @@ def _nearest_config(directory: Path) -> Path | None:
         return None
 
 
-def _next_steps(directory: Path) -> list[str]:
-    """Suggest the commands to run next, as indented lines.
+def submission_folder(source: Path) -> str:
+    """Suggest where ``prepare`` writes a paper's submission: ``<name>-submission`` beside it.
+
+    The folder lies outside the paper, as ``prepare --output`` requires.
+
+    Args:
+        source: The paper's folder or ZIP file.
+
+    Returns:
+        The folder's path relative to the working directory; the name of a ZIP file loses
+        its extension.
+    """
+    resolved = source.resolve()
+    name = resolved.stem if resolved.is_file() else resolved.name
+    return os.path.relpath(resolved.parent / f"{name}-submission")
+
+
+def _next_steps(directory: Path, preset: str | None = None) -> list[str]:
+    """Suggest what to do next, as indented lines.
 
     Args:
         directory: The directory that received the settings file; it is written as ``.``
             when it is the current directory.
+        preset: The preset the settings file was written from, or ``None``.
 
     Returns:
-        A ``fledge check`` line and a ``fledge prepare`` line whose output is a sibling
-        ``<name>-submission`` folder, with shell-quoted paths.
+        The edit the preset needs before the first run, when it needs one, then a
+        ``fledge check`` line and a ``fledge prepare`` line whose output is the
+        :func:`submission_folder` of ``directory``, with shell-quoted paths.
     """
-    resolved = directory.resolve()
-    source = "." if resolved == Path.cwd().resolve() else str(directory)
-    output = os.path.relpath(resolved.parent / f"{resolved.name}-submission")
+    source = "." if directory.resolve() == Path.cwd().resolve() else str(directory)
+    output = submission_folder(directory)
+    first = _FIRST_EDITS.get(preset or "")
+    edits = [f"  {first.format(settings=directory / CONFIG_NAME)}"] if first else []
     return [
+        *edits,
         f"  fledge check {shlex.quote(source)}",
         f"  fledge prepare {shlex.quote(source)} --output {shlex.quote(output)}",
     ]
@@ -382,6 +412,6 @@ def init_command(directory: Path, preset: str | None, *, force: bool, list_prese
     else:
         click.echo("Uncomment the settings that apply to your submission.")
     click.echo("Next steps:")
-    for line in _next_steps(directory):
+    for line in _next_steps(directory, preset):
         click.echo(line)
     return 0

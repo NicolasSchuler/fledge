@@ -25,20 +25,26 @@ from .task_reporting import TaskReporter
 
 @dataclass(frozen=True, slots=True)
 class BuildStage:
-    """A rebuild of the document: its name in reports, and its workspace directory.
+    """A rebuild of the document: its name in reports, its workspace and its progress line.
 
     Attributes:
         label: The stage name in reports.
         directory: The name of the workspace directory of the build.
+        progress: The progress message that starts the rebuild, in plain words; the
+            message that ends it repeats these words. A repeat of the baseline build
+            reports no progress of its own and leaves it empty.
     """
 
     label: str
     directory: str
+    progress: str = ""
 
 
-TRANSFORMED = BuildStage("transformed", "transformed-build")
-PREPARED = BuildStage("prepared", "staged-build")
-ARCHIVE = BuildStage("archive", "archive-build")
+TRANSFORMED = BuildStage(
+    "transformed", "transformed-build", "Rebuilding the paper with the selected changes"
+)
+PREPARED = BuildStage("prepared", "staged-build", "Rebuilding the paper from the flattened files")
+ARCHIVE = BuildStage("archive", "archive-build", "Rebuilding the paper from the ZIP")
 
 
 class _TimedBuild(NamedTuple):
@@ -130,7 +136,7 @@ async def build_stage(
         The build result.
     """
     settings, report = context.settings, reporter.report
-    context.emit(f"Rebuilding {stage.label} sources")
+    context.emit(stage.progress)
     timed = await _leased_build(
         context,
         f"{stage.label} build",
@@ -149,7 +155,7 @@ async def build_stage(
         source_root=tree,
     )
     context.emit(
-        f"{stage.label} build: {'succeeded' if built else 'failed'} ({timed.elapsed_seconds:.1f}s)"
+        f"{stage.progress}: {'succeeded' if built else 'failed'} ({timed.elapsed_seconds:.1f}s)"
     )
     if result.success and result.submission_inputs is None:
         dependencies = result.tools.submission_dependencies

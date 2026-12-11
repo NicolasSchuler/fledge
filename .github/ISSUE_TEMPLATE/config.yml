@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Troubleshooting
+    url: https://nicolasschuler.github.io/fledge/troubleshooting.html
+    about: Fixes for common findings, failed builds and other problems.
+  - name: Documentation
+    url: https://nicolasschuler.github.io/fledge/
+    about: Install Fledge, prepare a submission, and look up commands, checks and settings.

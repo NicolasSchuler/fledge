@@ -1,8 +1,8 @@
-# What prepare does and its limits
+# How Fledge works
 
 `fledge prepare` turns your project into a submission ZIP that is proven to
 rebuild the same PDF. It works on a separate copy and never edits your files.
-It releases the ZIP only when every required step succeeds.
+It writes the ZIP only when every required step succeeds.
 
 ## The steps
 
@@ -15,7 +15,7 @@ your project ──copy──▶ snapshot ──build──▶ baseline PDF
                           │
                      submission.zip ──extract fresh──build──▶ archive PDF ──compare
                           │
-                   publish output only if every required step passed
+                   write output only if every required step passed
 ```
 
 1. **Snapshot.** Fledge imports the folder or ZIP into a private workspace. It
@@ -27,13 +27,12 @@ your project ──copy──▶ snapshot ──build──▶ baseline PDF
 3. **Select needed inputs.** The trace and the literal dependency graph decide
    which files ship. Unrelated drafts, images and data are left out. Files the
    build never reads but must still ship go in
-   [`[package] include`](configuration.md#package-contents). A conservative
+   [`[package] include`](packaging.md#ship-extra-files). A conservative
    cleanup also removes rebuildable debris such as `.aux`, `.log` and editor
    backups, but never a generated file that TeX reads back; `--no-cleanup`
-   skips only that cleanup. The index, glossary and nomenclature files that the
-   build generated ship for services that do not run makeindex or
-   makeglossaries, and the generated `.bbl` ships when you say the venue does not
-   run BibTeX or Biber (see [generated files](preparation-options.md#generated-files)).
+   skips only that cleanup. Generated files such as the index ship too, and the
+   `.bbl` when you say the venue needs it (see
+   [generated files](packaging.md#ship-generated-files)).
 4. **Checks.** Source, bibliography and PDF checks run on the selected inputs
    and the baseline PDF: missing files, citations, labels, TODO markers and
    anything you configured.
@@ -49,10 +48,9 @@ your project ──copy──▶ snapshot ──build──▶ baseline PDF
    runs. Generated files that ship are not regenerated here: the tools that wrote
    them are blocked, which proves the shipped files suffice. Source and
    bibliography policies run again on the extracted files.
-8. **Publish.** Only now does the verified output appear in the `--output` folder.
-   A blocked or expired preparation does not publish a package. An interruption
-   before publication commits rolls back the installation; after commit, the
-   verified output stays in place.
+8. **Write the output.** Only now does the verified output appear in the
+   `--output` folder. A blocked preparation, or one that ran out of time, writes
+   no output, and an earlier output stays as it was.
 
 ## What each command covers
 
@@ -60,7 +58,7 @@ your project ──copy──▶ snapshot ──build──▶ baseline PDF
 | --- | --- |
 | `fledge inspect INPUT` | Source and bibliography checks on the snapshot; no build, so no TeX needed |
 | `fledge check INPUT` | Those checks plus the baseline build and PDF checks |
-| `fledge prepare INPUT --dry-run` | `check` plus a preview of requested changes; no bundle (add `--diff` to see each edit) |
+| `fledge prepare INPUT --dry-run` | `check` plus a preview of requested changes; no submission ZIP (add `--diff` to see each edit) |
 | `fledge prepare INPUT --output DIR` | Every step above |
 | `fledge bib check INPUT` | Bibliography checks only |
 | `fledge fmt INPUT --check` | Read-only `tex-fmt` formatting check |
@@ -74,42 +72,45 @@ your project ──copy──▶ snapshot ──build──▶ baseline PDF
 INPUT is the paper's folder or ZIP. A `.tex` file works too: `fledge check
 paper/main.tex` means `fledge check paper --main main.tex`, and a note says so.
 `--main` is relative to INPUT, but a path into INPUT from the current folder, such
-as `--main paper/main.tex`, or an absolute one also works. Each command offers only
-the options that change what it does: `inspect` builds nothing, so it has no build
-or render limits, and only `prepare` lists the files of its package
-(`--show-files`). `fledge COMMAND --help` ends with examples.
+as `--main paper/main.tex`, or an absolute one also works.
+
+Each command offers only the options that change what it does: `inspect` builds
+nothing, so it has no build or render limits, and only `prepare` lists the files
+of its package (`--show-files`). `fledge COMMAND --help` shows examples before the
+options, and `fledge --help` ends with the inspect, check and prepare workflow and
+a link to these pages.
 
 Without `workflow.documents`, Fledge builds one document. To verify a paper and
 its supplement separately, see
-[independent packages](preparation-options.md#independent-manuscript-and-supplement-packages).
+[separate packages](packaging.md#ship-several-documents).
 
 ## Output folders and reruns
 
 `--output DIR` (`-o DIR`) must lie outside INPUT and be new or an empty folder of
 your own; `prepare` without it, and without `--dry-run`, stops with a usage error
-that names both. Every folder that Fledge publishes, the output and a
-`--preview-output` folder alike, holds a hidden `.fledge-output` file. To rerun
-into the same folder, add `--force`: Fledge then replaces a folder of yours holding
-that file, and only such a folder, and only after the new run has passed. Any other
-existing folder or file is still refused, and report files (`--json-report`,
-`--html-report`, `--diagnostics`) must lie outside the output folders.
+that names both. Report files (`--json-report`, `--html-report`, `--diagnostics`)
+must lie outside the output folders.
 
-Fledge writes each output into a private sibling folder (`.fledge-staging-…`) before
-moving it into place. If another run creates the destination in the meantime,
-publication fails rather than replacing it. For an existing destination, Fledge
-checks that it is still the folder it accepted: a folder that was empty must
-still be empty, and an earlier output must still hold the marker. The folder
-that holds DIR must therefore be writable, and DIR cannot be a mount point,
-such as a volume mounted into a container; give a new folder inside it instead.
-A preparation blocked before installation leaves earlier outputs untouched,
-including an older `--preview-output` folder. If installation fails or is
-interrupted, Fledge restores the earlier folders without overwriting new arrivals.
-Fledge commits once all moves finish, then removes the old folders. An
-interruption during that cleanup leaves the new outputs in place.
+Every folder that Fledge writes, the output and a `--preview-output` folder
+alike, holds a hidden `.fledge-output` file. To rerun into the same folder, add
+`--force`: Fledge then replaces a folder of yours holding that file, and only such
+a folder, and only after the new run has passed. Any other existing folder or file
+is still refused.
+
+Until a run has passed, an earlier output stays as it was;
+[how Fledge writes the output folder](workflow-reference.md#output-folder) explains
+why DIR therefore cannot be a mount point.
+
+The first run writes into a new or empty folder:
 
 ```sh
-fledge prepare paper -o submission          # first run: new or empty folder
-fledge prepare paper -o submission --force  # rerun: replaces the earlier output
+fledge prepare paper -o submission
+```
+
+A rerun into the same folder adds `--force` and replaces the earlier output:
+
+```sh
+fledge prepare paper -o submission --force
 ```
 
 ## Progress
@@ -121,38 +122,16 @@ phase, the start and end of each build, and any step that did not end cleanly.
 `--quiet` (`-q`) turns progress off; the final report still goes to standard
 output.
 
-## Shell completion
-
-Fledge can complete commands, options, check codes for `--select`, `--ignore` and
-`fledge rule`, and the `.tex` files inside INPUT for `--main`. Enable it once for
-your shell:
-
-```sh
-# bash 4.4 or later, in ~/.bashrc
-eval "$(_FLEDGE_COMPLETE=bash_source fledge)"
-# zsh, in ~/.zshrc
-eval "$(_FLEDGE_COMPLETE=zsh_source fledge)"
-# fish, in ~/.config/fish/completions/fledge.fish
-_FLEDGE_COMPLETE=fish_source fledge | source
-```
-
-The `eval` lines run `fledge` each time a shell starts. To start shells faster,
-save the script once and load the file instead, for example
-`_FLEDGE_COMPLETE=zsh_source fledge > ~/.fledge-complete.zsh` and
-`source ~/.fledge-complete.zsh` in `~/.zshrc`; save it again after upgrading
-Fledge.
-
-`--main` offers only files whose paths consist of letters, digits and `_.+-/`. Bash
-inserts a completion as it is, so a name with a space, a quote or another shell
-character would split into several words or run as a command; type such a name
-yourself, quoted.
-
 ## What a pass means
 
 A passing `prepare` means the ZIP contains what the build needed, rebuilds
-from a fresh extraction and matches your original PDF within the stated
-comparison. It does not mean the paper meets a venue's rules unless you
+from a fresh extraction and matches the PDF of your unchanged project within the
+stated comparison. It does not mean the paper meets a venue's rules unless you
 configured those rules, and it does not judge the content. The
-[limitations](limitations.md) page lists what Fledge cannot establish, and the
-[workflow reference](workflow-reference.md) covers package selection, report
-formats, redaction and resource limits in detail.
+[limitations](limitations.md) page lists what Fledge cannot establish.
+[Choose what goes into the ZIP](packaging.md) explains package selection,
+[report formats](report-format.md) the report in each format, and
+[sandbox, limits and external tools](workflow-reference.md) the resource limits and
+how external tools run.
+
+Next: [what a pass does not cover](limitations.md).

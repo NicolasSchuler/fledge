@@ -260,7 +260,7 @@ class LiveSourceProjectTests(AsyncLiveProjectTestCase):
     def assert_blocked(self, prepared: Prepared) -> None:
         """Assert the blocked outcome, which publishes nothing.
 
-        See docs/workflow.md, step "Publish": the report has no artifacts and the output
+        See docs/workflow.md, step "Write the output": the report has no artifacts and the output
         folder does not exist.
         """
         self.assert_outcome(prepared.report, Outcome.BLOCKED)
@@ -375,7 +375,7 @@ class LiveSourceProjectTests(AsyncLiveProjectTestCase):
 
         Documented claim: a ``.bbl`` that the build reads without regenerating it, because
         no ``.bib`` file exists, is an ordinary input and always ships
-        (docs/preparation-options.md, "Generated files"), so the missing database is not a
+        (docs/packaging.md, "Should you ship the .bbl?"), so the missing database is not a
         missing dependency (docs/checks.md, TEX005). Without the ``.bbl`` it still is.
         """
         self.require_tools("bibtex")
@@ -436,7 +436,7 @@ class LiveSourceProjectTests(AsyncLiveProjectTestCase):
 
         Documented claims: TEX006 rejects absolute and escaping literal references and is
         mandatory (docs/checks.md, docs/check-backlog.md); a blocked run publishes nothing
-        (docs/workflow.md, step "Publish").
+        (docs/workflow.md, step "Write the output").
         """
         prepared = await self.prepare_files(
             "absolute-input",
@@ -484,7 +484,7 @@ class LiveSourceProjectTests(AsyncLiveProjectTestCase):
         """Check that flat layout rewrites literal import and subimport paths and renders the same.
 
         Documented claims: flattening supports literal import/subimport
-        (docs/workflow-reference.md, "Supported source syntax"), and the prepared PDF must
+        (docs/limitations.md, "LaTeX that Fledge reads"), and the prepared PDF must
         match the baseline's rendered pages (CMP003, docs/checks.md).
         """
         self.installed_tex_file("import.sty", LATEX_EXTRA.format("import"))
@@ -503,7 +503,7 @@ class LiveSourceProjectTests(AsyncLiveProjectTestCase):
         """Check that flat layout supports a constrained subfile and inspect resolves the subfile.
 
         Documented claims: flattening supports constrained subfile bodies
-        (docs/workflow-reference.md, "Supported source syntax"), and TEX005 reports a
+        (docs/limitations.md, "LaTeX that Fledge reads"), and TEX005 reports a
         missing literal dependency (docs/checks.md). Observed outcome:
         passed_with_advisories, from the inconclusive bibliography checks of subfile
         content that docs/check-backlog.md lists as unsupported.
@@ -531,8 +531,9 @@ class LiveSourceProjectTests(AsyncLiveProjectTestCase):
 
         Documented claims: flattening rewrites literal include, includegraphics,
         graphicspath, bibliography and bibliographystyle references, and local class and
-        style identities constrain renaming (docs/workflow-reference.md, "Supported source
-        syntax"); the preserve layout keeps the project's folders.
+        style identities constrain renaming (docs/limitations.md, "LaTeX that Fledge reads",
+        and docs/preparation-options.md, "Flatten the folders"); the preserve layout keeps
+        the project's folders.
         """
         bst = self.installed_tex_file("plain.bst", "it ships with BibTeX (TeX Live package bibtex)")
         files = {

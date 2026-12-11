@@ -1,6 +1,6 @@
 Usage: fledge [OPTIONS] COMMAND [ARGS]...
 
-  Fledge checks and prepares a separate LaTeX submission copy.
+  Turn your LaTeX project into a submission ZIP that is proven to rebuild the same PDF.
 
   INPUT is a source folder or ZIP. Originals are never edited. Each check has a stable code such as
   TEX001; 'fledge rules' lists the checks and 'fledge rule CODE' explains one. Reports list
@@ -25,3 +25,10 @@ Commands:
   doctor           Test that your TeX setup works.
   init             Write a starter fledge.toml settings file.
   lsp              Show findings in an editor (language server).
+
+Typical workflow:
+  fledge inspect paper                Check the sources and bibliography; no TeX needed.
+  fledge check paper                  Also build the PDF and check it.
+  fledge prepare paper -o submission  Write the ZIP and prove it rebuilds the same PDF.
+
+  Documentation: https://nicolasschuler.github.io/fledge/

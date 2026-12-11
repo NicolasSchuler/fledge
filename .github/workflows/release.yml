@@ -54,7 +54,9 @@ jobs:
         with:
           python-version: "3.13"
       # Fail before building when the project metadata, the module and the
-      # release tag disagree about the version, or the distribution is misnamed.
+      # release tag disagree about the version, the distribution is misnamed, or
+      # README.md, which PyPI keeps as the project description, still installs
+      # from GitHub, says it is not on PyPI or links a relative address.
       - name: Verify the release tag matches the package version
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name }}

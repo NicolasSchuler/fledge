@@ -219,6 +219,7 @@ def check_bundle_policies(
     *,
     limits: ScanLimits = DEFAULT_SCAN_LIMITS,
     analysed: AnalysedSource | None = None,
+    settings_file: str | None = None,
 ) -> list[Finding]:
     """Inspect local files without modifying or excluding any bundle contents.
 
@@ -232,6 +233,10 @@ def check_bundle_policies(
         options: The submission options that select and configure the checks.
         limits: The limits of the scans.
         analysed: The shared source analysis of ``root`` and ``main``, if one exists.
+        settings_file: The project path of the settings file that lists the identity
+            terms, which the identity-term scan leaves out, or ``None`` to search every
+            file. Pass it only for a file that does not ship; every other scan still
+            reads it.
 
     Returns:
         The findings of the selected checks, with every discovered secret value redacted;
@@ -241,7 +246,7 @@ def check_bundle_policies(
         return []
     files, inventory_issues = inventory_files(root)
     findings = _filename_findings(files, inventory_issues, options, limits)
-    content = ContentScan(options, inventory_issues, limits)
+    content = ContentScan(options, inventory_issues, limits, settings_file=settings_file)
     for name, path in files.items():
         cancellation_point()
         content.scan(name, path)

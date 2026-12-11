@@ -191,11 +191,11 @@ class PresentationTests(unittest.TestCase):
         self.assertNotIn("Online checks were not requested", text)
         self.assertNotIn("No bibliography backend", text)
         self.assertIn("Fonts unavailable", text)
-        self.assertIn("1 incomplete, 2 not applicable, 1 passed result", text)
+        self.assertIn("1 inconclusive, 2 not applicable, 1 passed result", text)
         # Each result is counted once: an error that reached no decision is incomplete.
         self.assertEqual(
             render_compact(report).splitlines()[0].split(" | ")[1],
-            "0 errors, 0 warnings, 1 incomplete, 2 not applicable, 1 passed result",
+            "0 errors, 0 warnings, 1 inconclusive, 2 not applicable, 1 passed result",
         )
         shown = render_terminal(report, options=RenderOptions(show_passed=True))
         self.assertIn("Online checks were not requested", shown)
@@ -207,10 +207,10 @@ class PresentationTests(unittest.TestCase):
         )
         only_notes = Report("check", outcome=Outcome.PASSED, findings=report.findings[:2])
         quiet = render_terminal(only_notes)
-        self.assertIn("No issues found", quiet)
+        self.assertIn("No problems found.", quiet)
         self.assertNotIn("fledge rule", quiet)
         self.assertEqual(len(render_compact(only_notes).splitlines()), 2)
-        self.assertIn("0 incomplete, 2 not applicable", render_compact(only_notes))
+        self.assertIn("0 inconclusive, 2 not applicable", render_compact(only_notes))
 
     def test_many_changes_are_summarized_by_kind_unless_diffs_are_requested(self):
         changes = (

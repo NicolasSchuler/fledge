@@ -248,7 +248,7 @@ class RenderedArtworkTests(unittest.IsolatedAsyncioTestCase):
         varied = rgb_raster(alternate=(1, 1, 1))
         uneven = await self.status(options, "inconclusive", rgb=varied)
         self.assertIn(
-            "has uneven colours (channel values vary by up to 1; the allowed spread is 0)",
+            "has uneven colors (channel values vary by up to 1; the allowed spread is 0)",
             uneven.message,
         )
         self.assertIn("max_channel_spread", uneven.message)

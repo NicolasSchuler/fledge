@@ -100,7 +100,7 @@ class InclusionTests(ProjectTestCase):
         for body, reason in (
             ("\\newcommand{\\wrap}[1]{}\\wrap{\\input{pic}}", "nonliteral or grouped inclusion"),
             ("\\unknownmacro{\\input{pic}}", "nonliteral or grouped inclusion"),
-            ("\\input{missing}", "missing from the project"),
+            ("\\input{missing}", "the project has no such file"),
             ("\\input[x]{pic}", "optional syntax precedes the file name"),
         ):
             with self.subTest(body=body):

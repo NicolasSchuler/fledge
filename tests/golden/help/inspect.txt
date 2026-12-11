@@ -2,6 +2,11 @@ Usage: fledge inspect [OPTIONS] INPUT
 
   Run source, manuscript and bibliography checks without running TeX.
 
+Examples:
+  fledge inspect paper                  Check the sources in the folder paper; no TeX needed.
+  fledge inspect paper.zip -m main.tex  Name the main file of a project with several.
+  fledge inspect paper --select TEX001  Run one check; fledge rules lists them all.
+
 Common options:
   -m, --main FILE                 Main .tex file of the document, relative to INPUT; needed when
                                   INPUT holds several documents.
@@ -45,8 +50,3 @@ Advanced options:
                                  waiting (default 600).  [x>=1]
   --timeout-seconds SECONDS      Longest one external tool, such as latexmk, may run, in seconds
                                  (default 120).  [x>=1]
-
-Examples:
-  fledge inspect paper                  Check the sources in the folder paper; no TeX needed.
-  fledge inspect paper.zip -m main.tex  Name the main file of a project with several.
-  fledge inspect paper --select TEX001  Run one check; fledge rules lists them all.

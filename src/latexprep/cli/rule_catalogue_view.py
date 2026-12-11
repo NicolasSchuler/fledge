@@ -14,8 +14,9 @@ from rich.console import Console
 from rich.table import Table
 from rich.text import Text
 
+from ..core.documentation_links import check_url
 from ..core.rules.rule_definition import Rule
-from ..core.settings import Settings
+from ..core.settings import Settings, setting_key
 from ..workflow import (
     ALWAYS,
     DEFAULT,
@@ -42,7 +43,8 @@ def rule_payload(rule: Rule, defaults: Settings) -> dict[str, object]:
         defaults: The settings without any configuration, which decide its activation.
 
     Returns:
-        The fields of the rule with its ``activation`` and the settings that enable it.
+        The fields of the rule with its ``activation``, the settings that enable it and
+        the address of its entry in the check catalogue.
     """
     activation = rule_activation(rule, defaults)
     return {
@@ -51,6 +53,7 @@ def rule_payload(rule: Rule, defaults: Settings) -> dict[str, object]:
         "enabled_by": list(activation_options(activation)),
         "commands": list(rule_commands(rule)),
         "optional_tools": list(rule.optional_tools),
+        "documentation_url": check_url(rule.code),
     }
 
 
@@ -107,11 +110,11 @@ _TUNING_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
 
 
 def _print_tuning_settings(rule: Rule, console: Console) -> None:
-    """Print tuning settings, grouped cleanly by tool when a rule has many prose knobs."""
+    """Print tuning settings as a settings file spells them, grouped by tool when many."""
     if not rule.tuning_settings:
         return
     if len(rule.tuning_settings) <= 6:
-        rendered = ", ".join(f"{group}.{field}" for group, field in rule.tuning_settings)
+        rendered = ", ".join(setting_key(group, field) for group, field in rule.tuning_settings)
         console.print(Text(f"Tuning: {rendered}"))
         return
     grouped: dict[str, list[str]] = {}
@@ -120,14 +123,14 @@ def _print_tuning_settings(rule: Rule, console: Console) -> None:
             (name for name, prefixes in _TUNING_GROUPS if field.startswith(prefixes)),
             "Shared",
         )
-        grouped.setdefault(label, []).append(f"{group}.{field}")
+        grouped.setdefault(label, []).append(setting_key(group, field))
     console.print(Text("Tuning:"))
     for label, fields in grouped.items():
         console.print(Text(f"  {label}: {', '.join(fields)}"))
 
 
 def print_rule_explanation(rule: Rule, console: Console, *, defaults: Settings) -> None:
-    """Explain one check: what it examines, when it runs, the suggested fix and its name.
+    """Explain one check: what it examines, when it runs, the fix, its page and its name.
 
     Args:
         rule: The check to explain.
@@ -150,4 +153,6 @@ def print_rule_explanation(rule: Rule, console: Console, *, defaults: Settings) 
     console.print(Text(f"Next: {rule.fix}"))
     if rule.reference_url:
         console.print(Text(f"Reference: {rule.reference_url}"))
+    # Printed unwrapped, so that a narrow terminal does not split the address.
+    console.print(Text(f"Docs: {check_url(rule.code)}"), soft_wrap=True)
     console.print(Text(f"Diagnostic name: {rule.name}"))

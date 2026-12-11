@@ -280,11 +280,12 @@ class LiveBibliographyPreparationTests(AsyncLiveProjectTestCase):
 
         Key renames, a merge, field removal and cited-only output keep the Biber rendering.
 
-        Verifies docs/preparation-options.md, "Bibliography and source transformations":
-        renames update the literal citations and the resource together, a merge keeps the
-        target's metadata and drops the donor, cited-only output removes unreachable entries,
-        selected fields are removed and values are preserved, every edit is made to the separate
-        copy only, and that copy must still match the baseline PDF (CMP002, CMP003).
+        Verifies docs/preparation-options.md, "Tidy the bibliography" and "Rename or merge
+        citation keys": renames update the literal citations and the resource together, a
+        merge keeps the target's metadata and drops the donor, cited-only output removes
+        unreachable entries, selected fields are removed and values are preserved, every edit
+        is made to the separate copy only, and that copy must still match the baseline PDF
+        (CMP002, CMP003).
         """
         self.require_tools("latexmk", "pdflatex", "biber", *POPPLER_TOOLS)
         source = write_project(
@@ -316,9 +317,9 @@ class LiveBibliographyPreparationTests(AsyncLiveProjectTestCase):
 
         A supplied BibTeX .bbl replaces the bibliography command and renders like the baseline.
 
-        Verifies docs/preparation-options.md, "Bibliography and source transformations":
+        Verifies docs/preparation-options.md, "Inline the bibliography or merge input files":
         bibliography inlining accepts an explicitly supplied literal BibTeX thebibliography
-        file; and docs/workflow-reference.md, "How package contents are selected": the final
+        file; and docs/packaging.md, "How Fledge selects the files": the final
         input set is recomputed after the transformations, so the copy, whose rebuild reads
         neither the .bib nor the .bbl, ships neither of them.
         """
@@ -352,7 +353,7 @@ class LiveBibliographyPreparationTests(AsyncLiveProjectTestCase):
     async def test_a_venue_without_bibtex_gets_the_bbl_the_verified_build_generated(self) -> None:
         """Ship the .bbl the verified build generated where the venue runs no BibTeX.
 
-        Verifies docs/preparation-options.md, "Generated files": with
+        Verifies docs/packaging.md, "Should you ship the .bbl?": with
         submission_checks.venue_runs_bibliography_tools = false, prepare ships main.bbl
         beside main.tex, the one its build generated from refs.bib rather than the stale
         supplied one, which the build workspace seeds into the aux folder and BibTeX

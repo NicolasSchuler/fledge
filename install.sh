@@ -299,7 +299,7 @@ main() {
     done
     if "$uninstall" && "$optional"; then fail "--with-optional only applies to installation."; fi
     [[ "$(uname -s)" = Darwin ]] ||
-        fail "This installer supports macOS only. Linux and Windows require manual setup; see docs/installation.md."
+        fail "This installer supports macOS only. Linux and Windows require manual setup; see https://nicolasschuler.github.io/fledge/installation.html"
     [[ "$(id -u)" != 0 ]] || fail "Run this script as your normal user, without sudo."
 
     [[ "$prefix" = /* ]] || prefix="$PWD/$prefix"
@@ -447,12 +447,16 @@ main() {
     current_step='verifying the launcher'
     "$launcher" --help >/dev/null
     trap - ERR
-    printf '\nFledge installed. Run from any directory:\n'
-    print_command "$launcher" --help
-    printf 'For the short command in this terminal only, run:\n'
-    # shellcheck disable=SC2016 # Print a command for the user's shell.
-    printf '  export PATH=%q:"$PATH"\n' "$bin_dir"
-    printf '  fledge --help\n'
+    printf '\nFledge installed. Check that TeX and the PDF tools work:\n'
+    case ":${PATH-}:" in
+        *":$bin_dir:"*) printf '  fledge doctor\n' ;;
+        *)
+            print_command "$launcher" doctor
+            printf 'To type just fledge, add this line to ~/.zshrc and open a new terminal:\n'
+            # shellcheck disable=SC2016 # Print a line for the user's shell startup file.
+            printf '  export PATH=%q:"$PATH"\n' "$bin_dir"
+            ;;
+    esac
 }
 
 if [[ "${BASH_SOURCE[0]}" = "$0" ]]; then main "$@"; fi

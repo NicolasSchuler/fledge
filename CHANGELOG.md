@@ -9,7 +9,63 @@ The version is defined once, as `__version__` in `src/latexprep/__init__.py`.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-11
+
+The first release on PyPI: install it with `pipx install fledge-latex` or
+`uv tool install fledge-latex`.
+
+### Highlights
+
+- **Findings in your editor.** `fledge lsp` is a language server: whenever you open or
+  save a file of the paper, it checks the paper as `fledge inspect` does and shows the
+  findings beside the source. The source includes a VS Code and Cursor extension, and
+  the documentation shows the setup for Helix and Emacs. Install the server with
+  `pipx install "fledge-latex[lsp]"`.
+- **Checks of your writing.** The new `academic-prose` preset runs the prose tools:
+  Vale with the bundled `FledgeAcademic` style and its 21 rules, Harper, Proselint,
+  typos and GNU style, and LanguageTool with `--online`. Their findings are warnings that
+  never block. `[checks] advisory` reports any check you switch on as a warning instead
+  of an error.
+- **Output that says what to do next.** Messages use plain words, a blocked run starts
+  with the problem that has a file and line, and a passing run names the next command.
+  `fledge rule`, the HTML report and the editor link each check to its own entry in the
+  check catalogue.
+- **313 checks, up from 239, and fewer false blocks.** New checks include `TEX014`, a
+  package the engine cannot run, and `TEX328`, a source file that is not UTF-8. Trials
+  on published papers and venue templates led to fixes that stop false blocks of IEEE,
+  ACM, LNCS, LIPIcs, JMLR and CVPR papers, above all under the review presets.
+- **Rebuilt documentation,** with a landing page, a tutorial that needs no TeX, a short
+  guide for each venue, a page with the help of every command, and a guide to fixing or
+  accepting a finding.
+
+### Upgrading
+
+- **Installed with pipx or uv from a GitHub tag?** Switch to the PyPI package once with
+  `pipx install --force fledge-latex` or `uv tool install --force fledge-latex`. After
+  that, `pipx upgrade fledge-latex` or `uv tool upgrade fledge-latex` upgrades it. The
+  macOS installer still runs from a clone of a tag: uninstall, then install from a
+  clone of `v0.5.0`.
+- **No setting was renamed, and JSON reports are still `schema_version` 3.** The names
+  that 0.3.0 replaced (`format`, `pdf_artwork` and `figure_artwork`) still work. JSON
+  reports gain fields such as `execution.check_selection.advisory`, and the JSON of
+  `fledge rule` and `fledge rules` gains `documentation_url`. The renamed settings and
+  the history of the report schema are listed in
+  [Upgrade Fledge](https://nicolasschuler.github.io/fledge/upgrade.html).
+- **The review presets block less.** `anonymous-review` and `camera-ready` report
+  `MAN012` and `MAN014` as warnings (and `camera-ready` also reports `MAN017` as a
+  warning); set `advisory = []` under `[checks]` to make them block again. They no
+  longer switch on `MAN015`; set `check_float_reference_order = true` under
+  `[manuscript_checks]` to keep it.
+- **The terminal report is worded differently.** A script that reads it should read
+  the JSON report instead, whose outcomes and fields are unchanged.
+
 ### Added
+
+- **Every check has its own address, and Fledge's outputs link to it.** The check
+  catalogue gives each code an anchor, such as `checks.html#tex005`. `fledge rule CODE`
+  prints it on a new `Docs:` line, the JSON of `fledge rule` and `fledge rules` carries
+  it as `documentation_url`, the HTML report links each check code to it, and in an
+  editor a diagnostic's code opens it when the check cites no page of its own.
 
 - **`fledge lsp` shows findings in an editor as you write.** The new language server
   checks a paper whenever one of its LaTeX or bibliography files is opened or saved and
@@ -54,6 +110,19 @@ The version is defined once, as `__version__` in `src/latexprep/__init__.py`.
 
 ### Fixed
 
+- **`PRV001` no longer reports the settings file that lists the identity terms.** After
+  you followed the anonymous-review guide and listed the authors in `identity_terms`,
+  `fledge inspect` and `fledge check` blocked on `fledge.toml` itself. The settings file
+  the run uses is now left out of the source identity-term scan while it lies in the
+  project and does not ship; a settings file that ships through `[package] include`,
+  `required_deliverables` or `template_references` is still searched.
+
+- **`fledge rule` names tuning settings as a settings file writes them.** The Tuning
+  line of eleven checks (TEX009, TEX012, FMT001, PDF101, PDF102, PDF103, PDF109, PDF114,
+  PDF115, PKG303 and MAN201) printed names that a settings file rejects, such as
+  `None.page_size_tolerance_pt` or `bbl_checks.venue_runs_bibliography_tools`. It now
+  prints the real keys, and a test loads every printed name from a settings file.
+
 - **Overlapping preparations no longer share a partially written output folder.** Fledge
   stages each output privately. If a destination appears before commit, the run leaves
   it alone rather than replacing it or removing it during rollback.
@@ -95,10 +164,6 @@ The version is defined once, as `__version__` in `src/latexprep/__init__.py`.
   `docs/checks.md`, and the documentation keeps straight quotes, so rules about literal
   quotes and punctuation show the characters they mean. The guides now say that native
   Windows is not supported and WSL 2 is the route, and which commands need no TeX.
-- **The Release workflow tests the source archive before it uploads.** Besides
-  installing the wheel into a fresh environment, it unpacks the source archive and runs
-  `tests/test_docs.py` and `tests/test_packaging.py` from it
-  (`python scripts/release_checks.py sdist dist`), as the Tests workflow does.
 
 - **Files of the TeX installation named by `\bibliography` or `\includegraphics` are no
   longer missing.** `\bibliography{IEEEabrv,references}`, as IEEE's template asks, and
@@ -363,7 +428,59 @@ The version is defined once, as `__version__` in `src/latexprep/__init__.py`.
 - **The `arxiv` preset's description no longer claims that it ships a `.bbl`.** It
   ships the `.bib` files for arXiv's own BibTeX run.
 
+- **`BIB113` links the ISSN's title word abbreviations at their current address,**
+  `https://portal.issn.org/ltwa`; the old page answers 403.
+
 ### Changed
+
+- **The first output reads in plain words.** A missing file (TEX005) says which command
+  names it and where Fledge looked; a missing citation (BIB101) names the bibliography
+  files searched; uncited entries (BIB102) say how many entries the paper does not cite.
+  An Evidence line that only repeats the message or the finding's place is no longer
+  printed.
+
+- **A blocked run starts with the problem that has a file location.** The "Start with"
+  line and the "Explain a check" hint name the most urgent problem with a file and line:
+  a misspelled citation key points to BIB101 at its line instead of the build log's
+  BLD001 "at project".
+
+- **A finding's location names its document only when it differs from the report's.**
+  The header already says `Document: main.tex`, so a citation finding reads `Where:
+  sections/results.tex:2` instead of `Where: main.tex: sections/results.tex:2`. In a run
+  over several documents, a finding of another document still starts with its name.
+
+- **Reports use one word per concept.** A run with open warnings is titled "Passed with
+  warnings" in the terminal and HTML reports, and the counts say "inconclusive", like
+  each result's status. The JSON outcome `passed_with_advisories` and the JSON
+  `incomplete` field are unchanged. Progress lines use plain words, such as "Copying
+  your project", "Writing the ZIP" and "Rebuilding the paper from the ZIP".
+
+- **A passing run says what to do next.** `inspect` suggests `fledge check` and `check`
+  suggests `fledge prepare`, keeping the input and the options that decided the result;
+  `prepare` names the ZIP to upload, and `doctor` suggests `fledge inspect`. Compact, CI
+  and JSON output are unchanged.
+
+- **The "Not checked" hint follows the run's preset.** It no longer suggests the
+  camera-ready preset whatever the run used and no longer counts the other opt-in
+  checks; without a preset it points to `fledge init --list`.
+
+- **`fledge --help` leads with what Fledge does.** It starts with "Turn your LaTeX
+  project into a submission ZIP that is proven to rebuild the same PDF." and ends with
+  the inspect, check and prepare workflow and a link to the documentation. Every
+  command's help shows its examples before its options.
+
+- **`fledge init --preset anonymous-review` names `identity_terms` and
+  `image_identity_terms` first,** because the identity checks search for nothing until
+  they are filled in.
+
+- **The macOS installer ends with `fledge doctor`** and, when `~/.local/bin` is not on
+  PATH, the line to add to `~/.zshrc`. On other systems it points to the installation
+  page of the documentation site.
+
+- **The settings reference speaks TOML instead of Python.** Descriptions say *unset*
+  where they said `None`, defaults such as the number of jobs are written in words, and
+  lists are shown as TOML arrays. Rule texts, the PDF313 color-space messages and the
+  preset comments use American spelling.
 
 - **Spelling fills at most half of a prose linter's listing (`STY402`).** Each linter
   lists at most 50 suggestions. Every unknown word of jargon counted as a distinct
@@ -420,10 +537,156 @@ The version is defined once, as `__version__` in `src/latexprep/__init__.py`.
   paper whose introduction previews a results figure, or whose appendix tables are cited
   in another order, was blocked. Thirteen of forty-one published papers tried were, and
   no venue rejects for it. The setting is now a commented-out line of both presets;
-  captions, labels, label placement and references (`MAN011`–`MAN014`) still block.
+  captions and label placement (`MAN011`, `MAN013`) still block, and missing labels
+  and unreferenced floats (`MAN012`, `MAN014`) still run as warnings.
 - **Clearer evidence for DBLP's escaped underscores (`BIB006`, `BIB106`).** A DOI or URL
   that contains `\_` now says that a style reading the field verbatim keeps the backslash,
   and to write a plain underscore, instead of a generic note about markup.
+
+### Documentation
+
+- **Documentation addresses that Fledge prints are checked.** A test resolves every
+  address of the documentation site found in the code, the README, the editor extension,
+  the agent skill and the report schema: the page must exist, and an anchor such as
+  `troubleshooting.html#build-failed` must be an explicit label, so rewording a heading
+  no longer moves an address that released versions and saved reports keep. Pull
+  requests keep the built documentation for seven days as the `documentation-html`
+  artifact.
+
+- **A README image generated from a demo paper.** `docs/_static/hero-inspect.svg` shows
+  `fledge inspect paper` on `examples/demo-paper`, a short paper with three planted
+  problems. `scripts/generate_doc_samples.py` regenerates it, CI checks that it is
+  current, and every unit job compares the same run as plain text with
+  `tests/golden/hero-inspect.txt`.
+
+- **The documentation site uses the Furo theme.** Pages have a menu button on a phone,
+  follow the system's dark mode, scroll wide tables on their own and show a 404 page for
+  a missing address. Shell, TOML, YAML and Emacs Lisp blocks have a copy button, and the
+  pipx and uv commands are tabs. The deploy workflow installs the documentation tools
+  from `uv.lock`.
+
+- **Between releases, sections about what the newest release lacks are marked.** They
+  start with a note such as "New after Fledge 0.4.0", and a banner links to installing
+  the development version from main while such notes exist. A release removes the notes.
+
+- **The documentation opens on a landing page** with the tagline, an example of a
+  blocked run, a Start here path, the three commands and links by question. The sidebar
+  is grouped by what you want to do (Get started, Prepare for a venue, Guides,
+  Integrations, How it works, Help, Reference, Contributing). Eleven pages have task
+  titles, such as Install Fledge, Your first submission and Read the report, and keep
+  their addresses. Every Get started and Guides page ends with a link to the next one,
+  and contributor pages sit behind one Contributing entry and are left out of search.
+
+- **The README is a short introduction:** logo, badges, the example run, what Fledge
+  does and how to try it.
+
+- **A commands page** shows the `--help` text of every command, each with a one-line
+  purpose, a link to its guide and an address such as `commands.html#command-bib-check`.
+  The text comes from the golden help files the tests compare with the real output.
+
+- **Copyable shell blocks hold no comments,** which macOS's default zsh passed to the
+  command ("Got unexpected extra arguments"); a test rejects them. The quickstart and
+  the venue guides no longer pass `--main` for a project with one document, and the
+  quoted terminal output matches the current CLI again.
+
+- **The glossary lists all four presets** and defines "warning" and "inconclusive" in
+  place of "advisory" and "incomplete"; the settings reference no longer names internal
+  option groups.
+
+- **Install Fledge reaches `fledge doctor` quickly on every route.** Each route (macOS
+  installer, pipx or uv, Linux, Windows through WSL 2, the development version) is short
+  and ends with the doctor check and its expected result; installer options sit in a
+  dropdown, and shell completion moved here from How Fledge works. The optional-tools
+  table moved to the technical reference. A new Upgrade Fledge page covers upgrading,
+  uninstalling and moving from `latex-prep`, and Check your setup is cut to running
+  `fledge doctor`, what it tests and what to do if it fails.
+
+- **Try Fledge on a sample paper is a break-and-fix tutorial** that needs no TeX: write a
+  small paper, see `inspect` pass, misspell a citation key and leave a TODO, read the
+  blocked report and `fledge rule BIB101`, fix it and pass again. Your first submission
+  takes your own paper through `inspect`, `check` and `prepare` in three commands, shows
+  the README's blocked run and says what to upload. The glossary defines sandbox,
+  snapshot, not applicable, opt-in and venue, and the Get started pages link the terms.
+
+- **Fix or accept a finding** is a new guide: how to read a finding, what to fix first,
+  `fledge rule`, exit codes 3 and 4, and the ways to disagree (an ignore comment,
+  `--ignore`, a suppression, `[checks] advisory`, an accepted exception).
+  Troubleshooting starts with a table by symptom, the FAQ gives short linked answers, and
+  the exit codes are listed in full only in Read the report.
+
+- **Configure Fledge is a how-to.** It starts from the report's "Not checked (needs
+  your settings)" line: list the presets, write `fledge.toml` from one, fill in the
+  placeholders and check again. The example settings files open in place. A new page,
+  Choose what goes into the ZIP, is the one place for `[package] include`, generated
+  files, the `.bbl` question and separate packages for several documents. Limits and
+  tool isolation moved to Sandbox, limits and external tools, and renamed settings to
+  Upgrade Fledge; the old addresses keep a short section that links the new place. The
+  settings reference now says that a missing `.bbl` is a warning when the venue runs no
+  BibTeX or Biber, and that a document's `include` patterns narrow its files rather than
+  add any.
+
+- **The venue guides fit on a screen.** The arXiv, double-blind and camera-ready guides
+  each say what the preset is for, then run `fledge init`, list the three or four values
+  to fill in, and run `check` and `prepare`; reference tables follow. The double-blind
+  guide starts with `identity_terms`. A new page, Check your writing, covers the
+  `academic-prose` preset, Vale with the bundled FledgeAcademic style, Harper,
+  Proselint, Hunspell, LanguageTool with `--online` and chktex, and takes in the
+  prose-tool notes from the install page.
+
+- **Read the report, Report formats and Change the submitted copy.** Read the report
+  is a reading guide: the summary, a blocked report, what is in the submission and the
+  exit codes, with colors and progress last. A new Report formats page holds the JSON
+  report and its schema policy, redaction, the compact, HTML and CI formats, and `fledge
+  pdf check`. Change the submitted copy has one short section per edit, each saying when
+  to use it. Accepted exceptions and comparison tolerances moved to Fix or accept a
+  finding, the report schema history to Upgrade Fledge, how the output folder is written
+  to the technical reference, and the LaTeX that Fledge reads to What a pass does not
+  cover. The copy-text page shows a generated preview. Old addresses still resolve.
+
+- **A guide for writing the documentation.** Writing documentation, under Contributing,
+  says which page type goes where, the word budgets, the one page that holds each
+  repeated fact, the words to use and avoid, how quoted output stays current and which
+  addresses must keep working. A test keeps "receiving service", "fixture" and
+  "bundle" out of the user pages.
+
+### Development
+
+- **The Release workflow tests the source archive before it uploads.** Besides
+  installing the wheel into a fresh environment, it unpacks the source archive and runs
+  `tests/architecture/test_docs.py` and `tests/architecture/test_packaging.py` from it
+  (`python scripts/release_checks.py sdist dist`), as the Tests workflow does.
+
+- **`scripts/release_checks.py version --tag` guards the README.** It refuses a README
+  that installs from GitHub, says that Fledge is not on PyPI or that something comes in
+  the next release, or uses a relative link or image. A test keeps the install pins in
+  the README, the docs and the agent skill at the current version, and another keeps the
+  tagline equal in the package description, the README, the landing page and `fledge
+  --help`.
+
+- **A bug report form and a CONTRIBUTING pointer.** New issues ask for `fledge
+  --version`, the operating system, the command, what happened and, optionally, the
+  `--diagnostics` ZIP, with a note to read it before attaching it to a public issue.
+
+- **The sample-paper tutorial runs as a test.** The test writes the paper, applies the
+  page's edits in order, runs every `fledge` command, compares each quoted output with the
+  real one and checks the exit codes and the codes of the blocked findings. Its `check`
+  and `prepare` steps run in the live macOS job.
+
+- **The unit jobs pass on Linux and under coverage again.** A seatbelt profile test runs
+  on macOS only, and two tests that compared a scan with a fixed number of seconds now
+  compare it with a scan of a quarter of the input.
+
+- **Terminal output quoted in the docs is generated.** `scripts/generate_doc_samples.py`
+  fills the samples in Read the report, Check your setup, Fix or accept a finding,
+  Report formats and Copy text into a submission form from real runs. Samples that need
+  no TeX are compared in the unit
+  jobs and the quality job; those that need TeX, with paths and tool versions
+  normalized, only in the weekly live macOS job. `docs/development.md` says how to
+  regenerate them.
+
+- **A weekly link check.** A scheduled workflow runs Sphinx's link check on the
+  documentation every Monday and can be started by hand; it never runs on a push or a
+  pull request.
 
 ## [0.4.0] - 2026-11-13
 
@@ -1054,6 +1317,8 @@ the first release of `fledge-latex` is 0.3.0.
   stays untested (other distributions, WSL 2); the CI guide shows the steps for a
   Linux runner.
 
+[Unreleased]: https://github.com/NicolasSchuler/fledge/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/NicolasSchuler/fledge/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/NicolasSchuler/fledge/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/NicolasSchuler/fledge/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/NicolasSchuler/fledge/compare/v0.2.0...v0.3.0
