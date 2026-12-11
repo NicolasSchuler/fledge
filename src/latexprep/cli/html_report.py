@@ -2,7 +2,8 @@
 
 Owns the page structure and the findings, changes and package sections. The PDF
 previews and region diagrams are in ``html_report_previews`` and ``html_report_regions``,
-the style sheet in ``report.css``. Every value shown passes through ``escape_html``.
+the style sheet in ``report.css``. Every value shown passes through ``escape_html``,
+and each check code links to its entry in the published check catalogue.
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ from ._prose_report import (
     prose_section_html,
 )
 from ._regions import regions_html
-from ._text import escape_html
+from ._text import check_code_html, escape_html
 from .finding_view import (
     FindingView,
     finding_views,
@@ -131,7 +132,7 @@ def _finding_html(view: FindingView, index: int, report: RedactedReport) -> list
     finding = view.finding
     css = ' class="follow-on"' if view.cause else ""
     parts = [
-        f'<article id="finding-{index}"{css}><h3>{escape_html(view.code)} — '
+        f'<article id="finding-{index}"{css}><h3>{check_code_html(finding)} — '
         f"{escape_html(view.title)}</h3><p>{escape_html(finding.severity)} / "
         f"{escape_html(view.status_label)}</p>",
         f'<p class="location">{escape_html(view.location)}</p>',

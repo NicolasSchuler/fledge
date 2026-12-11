@@ -334,7 +334,8 @@ what switches on an opt-in check or a suggestion, such as `"max_pages"`,
 `"required_fields in [bibliography_checks]"` or `"--select ALL --select STY101"`,
 and is empty for the others. `commands` lists the CLI commands that can run the
 check (such as `["inspect", "check", "prepare"]`), and `optional_tools` lists any
-optional external tools it invokes (such as `["qpdf"]`).
+optional external tools it invokes (such as `["qpdf"]`). `documentation_url` is the
+address of the check's entry in the [check catalogue](checks.md).
 
 Version 3 added the outcome `internal_error` (exit 70) and the severity
 `suggestion`, and moved runs that Fledge could not check, such as a missing tool,

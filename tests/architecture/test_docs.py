@@ -14,6 +14,7 @@ from typing import Any
 import click
 
 from latexprep.cli import cli
+from latexprep.core.documentation_links import check_url
 from latexprep.core.options.submission_options import DELIVERABLE_KINDS, SubmissionOptions
 from latexprep.core.options.workflow_options import (
     MAX_DOCUMENT_NAME_CHARACTERS,
@@ -42,6 +43,10 @@ README_IMAGE = re.compile(
     r"https://raw\.githubusercontent\.com/NicolasSchuler/fledge/[^/\s\"'<>()]+/([^\s\"'<>()?#]+)"
 )
 EXPLICIT_LABEL = re.compile(r"^\(([^()\s]+)\)=$", re.MULTILINE)
+# A MyST inline attribute on a code span, such as `TEX005`{#tex005}: the anchor of a check.
+INLINE_ID = re.compile(r"`\{#([\w-]+)\}")
+# A row of the check catalogue: the code, with its anchor, and the rest of the row.
+CATALOGUE_ROW = re.compile(r"^\| `([A-Z]{3}\d{3})`\{#([\w-]+)\} \|(.*)$", re.MULTILINE)
 PUBLISHED_TEXT_FILES = (
     "README.md",
     "editors/vscode/README.md",
@@ -82,6 +87,37 @@ def _generator():
     return module
 
 
+def _myst_settings() -> dict[str, object]:
+    """Return the docutils settings that parse a page with the MyST syntax the docs build uses.
+
+    Returns:
+        Settings that silence parser messages and enable the MyST extensions that
+        ``myst_enable_extensions`` in docs/conf.py names.
+    """
+    extensions: list[str] = []
+    for node in ast.parse((ROOT / "docs" / "conf.py").read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id == "myst_enable_extensions"
+            for target in node.targets
+        ):
+            extensions = list(ast.literal_eval(node.value))
+    return {"report_level": 5, "myst_enable_extensions": extensions}
+
+
+def _catalogue_row(catalogue: str, code: str) -> str:
+    """Return the line of the check catalogue's table that describes one check.
+
+    Args:
+        catalogue: The text of docs/checks.md.
+        code: The check code.
+
+    Returns:
+        The table row, from the code cell to the end of the line.
+    """
+    [row] = [match.group(0) for match in CATALOGUE_ROW.finditer(catalogue) if match[1] == code]
+    return row
+
+
 def _defined_tests() -> tuple[set[str], dict[str, set[str]]]:
     """Collect every test function name in ``tests/`` and the methods of each class.
 
@@ -113,6 +149,7 @@ class DocumentationTests(unittest.TestCase):
         import tomllib
 
         from latexprep.core.documentation_links import (
+            CHECK_CATALOGUE,
             CONFIGURATION_GUIDE,
             DOCUMENTATION_URL,
             EDITOR_GUIDE,
@@ -125,6 +162,8 @@ class DocumentationTests(unittest.TestCase):
         self.assertEqual(INSTALLATION_GUIDE, declared + "installation.html")
         self.assertEqual(CONFIGURATION_GUIDE, declared + "configuration.html")
         self.assertEqual(EDITOR_GUIDE, declared + "editor-integration.html")
+        self.assertEqual(CHECK_CATALOGUE, declared + "checks.html")
+        self.assertEqual(check_url("TEX005"), declared + "checks.html#tex005")
         self.assertTrue((ROOT / "docs" / "editor-integration.md").is_file())
 
     def test_published_documentation_urls_resolve(self) -> None:
@@ -136,9 +175,12 @@ class DocumentationTests(unittest.TestCase):
         that hold an address filled in (DOCUMENTATION_URL, INSTALLATION_GUIDE, CHECKS_PAGE and
         the like), and from README.md, the editor extension's README.md and package.json,
         skills/fledge/SKILL.md, the report schema, install.sh, requirements.md, architecture.md
-        and the docs pages. A page ``<name>.html`` must exist as docs/<name>.md, any other path
-        must exist under docs/, and an anchor must be an explicit MyST label ``(anchor)=`` in
-        its page, so that rewording the heading cannot move it.
+        and the docs pages. The address of every registered check, from ``check_url``, is
+        checked too, because a finding's code links to it. A page ``<name>.html`` must exist
+        as docs/<name>.md, any other path must exist under docs/, and an anchor must be an
+        explicit MyST label ``(anchor)=`` in its page, so that rewording the heading cannot
+        move it, or an inline attribute on a code span, as `TEX005`{#tex005} is in the
+        check catalogue.
 
         These addresses are frozen and checked even when nothing links them any more: the root,
         installation.html, quickstart.html, configuration.html,
@@ -158,7 +200,8 @@ class DocumentationTests(unittest.TestCase):
         frozen = {
             ("the frozen addresses", PUBLISHED_SITE + path) for path in FROZEN_PUBLISHED_PATHS
         }
-        for source, url in sorted(collected | frozen):
+        checks = {("check_url", check_url(rule.code)) for rule in RULES}
+        for source, url in sorted(collected | frozen | checks):
             with self.subTest(source=source, url=url):
                 self.assertIsNone(_published_url_problem(url), f"{source} publishes {url}")
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
@@ -179,8 +222,8 @@ class DocumentationTests(unittest.TestCase):
         from latexprep.core.rules.rules import RULES
 
         catalogue = (ROOT / "docs" / "checks.md").read_text(encoding="utf-8")
-        rows = re.findall(r"^\| `([A-Z]{3}\d{3})` \|", catalogue, flags=re.MULTILINE)
-        self.assertCountEqual(rows, [rule.code for rule in RULES])
+        rows = [(match[1], match[2]) for match in CATALOGUE_ROW.finditer(catalogue)]
+        self.assertCountEqual(rows, [(rule.code, rule.code.lower()) for rule in RULES])
 
     @unittest.skipUnless(
         importlib.util.find_spec("myst_parser"), "needs MyST-Parser from the docs extra"
@@ -200,7 +243,7 @@ class DocumentationTests(unittest.TestCase):
         doctree = publish_doctree(
             (ROOT / "docs" / "checks.md").read_text(encoding="utf-8"),
             parser=Parser(),
-            settings_overrides={"report_level": 5},
+            settings_overrides=_myst_settings(),
         )
         self.assertEqual(list(doctree.findall(nodes.raw)), [], "raw HTML in the catalogue")
         rows = {}
@@ -218,9 +261,31 @@ class DocumentationTests(unittest.TestCase):
         self.assertIn(r"/Users/<name>/, /home/<name>/ or C:\Users\<name>\ ", rows["PRV104"][1])
         self.assertIn("ships the <main>.bbl", rows["TEX009"][-1])
 
+    @unittest.skipUnless(
+        importlib.util.find_spec("myst_parser"), "needs MyST-Parser from the docs extra"
+    )
+    def test_check_catalogue_gives_every_check_an_html_id_of_its_own(self) -> None:
+        """Check that the HTML of the catalogue has ``id="<code>"`` for every registered code.
+
+        ``check_url`` sends the language server, the HTML report and ``fledge rule CODE`` to
+        checks.html#tex005; the page renders with the MyST extensions of docs/conf.py.
+        """
+        from docutils.core import publish_string
+        from myst_parser.parsers.docutils_ import Parser
+
+        html = publish_string(
+            (ROOT / "docs" / "checks.md").read_text(encoding="utf-8"),
+            parser=Parser(),
+            writer="html5",
+            settings_overrides=_myst_settings(),
+        ).decode("utf-8")
+        ids = re.findall(r'<(?:code|span) class="[^"]*\bliteral\b[^"]*" id="([^"]+)"', html)
+        self.assertCountEqual(ids, [rule.code.lower() for rule in RULES])
+        self.assertIn('id="tex005"', html)
+
     def test_check_catalogue_names_both_pdf207_settings_in_their_own_scope(self) -> None:
         catalogue = (ROOT / "docs" / "checks.md").read_text(encoding="utf-8")
-        [row] = [line for line in catalogue.splitlines() if line.startswith("| `PDF207` |")]
+        row = _catalogue_row(catalogue, "PDF207")
         self.assertIn(
             " | `match_source_pdf_metadata` or `expected_metadata` in `pdf_checks`. ", row
         )
@@ -238,10 +303,7 @@ class DocumentationTests(unittest.TestCase):
             ("FMT001", " | `fledge fmt`. No setting switches on this diagnostic."),
         ):
             with self.subTest(code=code):
-                [row] = [
-                    line for line in catalogue.splitlines() if line.startswith(f"| `{code}` |")
-                ]
-                self.assertIn(expected, row)
+                self.assertIn(expected, _catalogue_row(catalogue, code))
 
     def test_agent_skill_uses_existing_commands_and_options(self) -> None:
         import re
@@ -330,7 +392,7 @@ class DocumentationTests(unittest.TestCase):
             from myst_parser.parsers.docutils_ import Parser
 
             doctree = publish_doctree(
-                reference, parser=Parser(), settings_overrides={"report_level": 5}
+                reference, parser=Parser(), settings_overrides=_myst_settings()
             )
             self.assertEqual(list(doctree.findall(nodes.raw)), [], "raw HTML in settings reference")
 
@@ -579,8 +641,9 @@ def _published_url_problem(url: str) -> str | None:
     )
     if not (ROOT / page).is_file():
         return f"{page} is missing"
-    if anchor and anchor not in EXPLICIT_LABEL.findall((ROOT / page).read_text(encoding="utf-8")):
-        return f"{page} lacks the label ({anchor})= above the heading"
+    text = (ROOT / page).read_text(encoding="utf-8")
+    if anchor and anchor not in {*EXPLICIT_LABEL.findall(text), *INLINE_ID.findall(text)}:
+        return f"{page} lacks a label ({anchor})= or a code span with the attribute {{#{anchor}}}"
     return None
 
 

@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Literal, NamedTuple
 
-from ..core.documentation_links import DOCUMENTATION_URL
+from ..core.documentation_links import DOCUMENTATION_URL, check_url
 from ..core.file_safety import read_regular_file
 from ..core.findings import DetailKey, Finding
 from ..core.limits import MAX_SOURCE_BYTES
@@ -166,7 +166,7 @@ def _href(finding: Finding) -> str | None:
     rule = BY_NAME.get(finding.rule)
     if rule is None:
         return None
-    return rule.reference_url or CHECKS_PAGE
+    return rule.reference_url or check_url(rule.code)
 
 
 def _project_file(base: Path, relative: object) -> Path | None:

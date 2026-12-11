@@ -6,7 +6,6 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from latexprep.cli.lsp_diagnostics import (
-    CHECKS_PAGE,
     MAX_PLACES_PER_FINDING,
     FileDiagnostic,
     report_diagnostics,
@@ -96,7 +95,10 @@ class PlacementTests(DiagnosticsTestCase):
     def test_a_finding_marks_the_written_part_of_its_line(self):
         mark = self.only_mark([marker()])
         self.assertEqual((mark.line, mark.start, mark.end), (1, 2, 10))
-        self.assertEqual((mark.severity, mark.code, mark.href), ("error", "TEX001", CHECKS_PAGE))
+        self.assertEqual(
+            (mark.severity, mark.code, mark.href),
+            ("error", "TEX001", "https://nicolasschuler.github.io/fledge/checks.html#tex001"),
+        )
         self.assertTrue(mark.message.startswith("Unfinished text marker TODO.\nNext: "))
 
     def test_a_carriage_return_is_not_part_of_the_line(self):
@@ -327,6 +329,20 @@ class TextTests(DiagnosticsTestCase):
         self.assertEqual(
             (mark.code, mark.href), ("BIB111", "https://info.arxiv.org/help/jref.html")
         )
+
+    def test_a_check_without_a_reference_page_links_to_its_entry_in_the_catalogue(self):
+        missing = Finding(
+            "source.missing_dependency",
+            "Literal dependency 'sections/missing' is missing.",
+            path="main.tex",
+            line=2,
+        )
+        for finding, anchor in ((marker(), "tex001"), (missing, "tex005")):
+            with self.subTest(rule=finding.rule):
+                self.assertEqual(
+                    self.only_mark([finding]).href,
+                    f"https://nicolasschuler.github.io/fledge/checks.html#{anchor}",
+                )
 
     def test_a_result_without_a_check_code_carries_its_rule_name_and_no_link(self):
         finding = Finding(

@@ -263,6 +263,15 @@ def _scope_traits_cell(rule: Rule) -> str:
     return "; ".join(parts)
 
 
+def _code_cell(code: str) -> str:
+    """Return a rule's code cell, which gives the code its own anchor on the page.
+
+    The MyST inline attribute ``{#tex005}`` becomes ``id="tex005"`` on the code, the
+    address that ``check_url`` in ``latexprep.core.documentation_links`` hands out.
+    """
+    return f"`{code}`{{#{code.lower()}}}"
+
+
 def _table(rules: list[tuple[Rule, str]], *, with_setting: bool) -> str:
     columns = [
         "Code",
@@ -273,7 +282,7 @@ def _table(rules: list[tuple[Rule, str]], *, with_setting: bool) -> str:
     ]
     lines = ["| " + " | ".join(columns) + " |", "|" + " --- |" * len(columns)]
     for rule, setting in rules:
-        cells = [f"`{rule.code}`", f"**{_cell(rule.title)}.** {_cell(rule.description)}"]
+        cells = [_code_cell(rule.code), f"**{_cell(rule.title)}.** {_cell(rule.description)}"]
         if with_setting:
             cells.append(setting)
         cells.append(_scope_traits_cell(rule))

@@ -21,7 +21,7 @@ from ..core.findings import Finding
 from ..core.report import RedactedReport
 from ..core.rules.rules import BY_NAME
 from ..core.text_safety import sanitize_terminal_text
-from ._text import escape_html
+from ._text import check_code_html, escape_html
 from .finding_view import FindingView
 
 PROSE_REPORT_RULES = frozenset(
@@ -386,7 +386,7 @@ def prose_section_html(
             body, next_step = _short_prose_body(view)
             parts.append(
                 f"<tr><td>{escape_html(_short_location(view.finding))}</td>"
-                f"<td>{escape_html(view.code)}</td>"
+                f"<td>{check_code_html(view.finding)}</td>"
                 f"<td>{escape_html(prose_tool_name(view.finding))}</td>"
                 f"<td>{escape_html(body)}</td>"
                 f"<td>{escape_html(next_step or '')}</td></tr>"
