@@ -605,6 +605,13 @@ The version is defined once, as `__version__` in `src/latexprep/__init__.py`.
   on macOS only, and two tests that compared a scan with a fixed number of seconds now
   compare it with a scan of a quarter of the input.
 
+- **Terminal output quoted in the docs is generated.** `scripts/generate_doc_samples.py`
+  fills the samples in Read the report, Check your setup, Fix or accept a finding and the
+  technical reference from real runs. Samples that need no TeX are compared in the unit
+  jobs and the quality job; those that need TeX, with paths and tool versions
+  normalized, only in the weekly live macOS job. `docs/development.md` says how to
+  regenerate them.
+
 ## [0.4.0] - 2026-11-13
 
 ### Breaking changes
