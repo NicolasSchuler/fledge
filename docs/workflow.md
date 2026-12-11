@@ -2,7 +2,7 @@
 
 `fledge prepare` turns your project into a submission ZIP that is proven to
 rebuild the same PDF. It works on a separate copy and never edits your files.
-It releases the ZIP only when every required step succeeds.
+It writes the ZIP only when every required step succeeds.
 
 ## The steps
 
@@ -15,7 +15,7 @@ your project ──copy──▶ snapshot ──build──▶ baseline PDF
                           │
                      submission.zip ──extract fresh──build──▶ archive PDF ──compare
                           │
-                   publish output only if every required step passed
+                   write output only if every required step passed
 ```
 
 1. **Snapshot.** Fledge imports the folder or ZIP into a private workspace. It
