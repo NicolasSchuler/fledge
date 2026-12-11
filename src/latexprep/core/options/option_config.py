@@ -18,6 +18,7 @@ import difflib
 import math
 import re
 import types
+from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, fields, is_dataclass
 from enum import StrEnum
@@ -444,7 +445,7 @@ def require_unique_strings(
                 f"{name} entry {_quoted(value)} must be {item_format.description}", (name,)
             )
     _require_at_most(name, values, max_items)
-    repeated = sorted({value for value in values if values.count(value) > 1})
+    repeated = sorted(value for value, count in Counter(values).items() if count > 1)
     if repeated:
         raise SettingsError(
             f"{name} lists {', '.join(map(_quoted, repeated))} more than once", (name,)

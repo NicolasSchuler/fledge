@@ -3,14 +3,19 @@
 Private helper for ``core.twin_model``: holds the immutable JSON-serializable report
 dataclasses for ``twin export``, ``twin sync`` and ``twin status``, re-exported by
 ``core.twin_model`` so callers share one public vocabulary.
+
+The original records can carry source text for an explicitly requested patch.
+Use ``redacted_copy()`` before displaying a report or ``to_dict()`` for JSON.
+Both methods raise ``PreparationError`` if a complete scan exceeds the redaction limits.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Literal
+from dataclasses import astuple, dataclass, fields
+from typing import Any, Literal
 
 from .errors import PreparationError
+from .redaction import redact_data
 from .report import Outcome
 
 TWIN_REPORT_SCHEMA_VERSION = 1
@@ -120,21 +125,29 @@ class TwinExportReport:
     skipped_summary: TwinSkippedSummary
     advisories: tuple[str, ...] = ()
 
+    def redacted_copy(self) -> TwinExportReport:
+        """Return the sanitized summary, keeping the chosen format and skipped counts."""
+        values = _redacted_fields(self)
+        values["format"] = self.format
+        values["skipped_summary"] = self.skipped_summary
+        return TwinExportReport(**values)
+
     def to_dict(self) -> dict[str, object]:
-        """Return a JSON-serializable payload for CLI ``--json`` output."""
+        """Return the sanitized JSON payload for CLI ``--json`` output."""
+        public = self.redacted_copy()
         return {
             "schema_version": TWIN_REPORT_SCHEMA_VERSION,
             "command": "twin export",
-            "outcome": self.outcome.value,
-            "main_file": self.main_file,
-            "format": self.format,
-            "twin_path": self.twin_path,
-            "manifest_path": self.manifest_path,
-            "block_count": self.block_count,
-            "slot_count": self.slot_count,
-            "source_files": list(self.source_files),
-            "skipped_summary": self.skipped_summary.to_dict(),
-            "advisories": list(self.advisories),
+            "outcome": public.outcome.value,
+            "main_file": public.main_file,
+            "format": public.format,
+            "twin_path": public.twin_path,
+            "manifest_path": public.manifest_path,
+            "block_count": public.block_count,
+            "slot_count": public.slot_count,
+            "source_files": list(public.source_files),
+            "skipped_summary": public.skipped_summary.to_dict(),
+            "advisories": list(public.advisories),
         }
 
 
@@ -167,29 +180,39 @@ class TwinSyncReport:
                 counts[item.tier] += 1
         return counts
 
+    def redacted_copy(self) -> TwinSyncReport:
+        """Sanitize patches, conflicts and paths together, leaving the edit plan untouched."""
+        values = _redacted_fields(self)
+        values["block_outcomes"] = tuple(
+            TwinBlockSyncOutcome(*item) for item in values["block_outcomes"]
+        )
+        values["file_patches"] = tuple(TwinFilePatch(*item) for item in values["file_patches"])
+        return TwinSyncReport(**values)
+
     def to_dict(self) -> dict[str, object]:
-        """Return a JSON-serializable payload for CLI ``--json`` output."""
-        counts = self.tier_counts()
+        """Return the sanitized JSON payload for CLI ``--json`` output."""
+        public = self.redacted_copy()
+        counts = public.tier_counts()
         return {
             "schema_version": TWIN_REPORT_SCHEMA_VERSION,
             "command": "twin sync",
-            "outcome": self.outcome.value,
-            "main_file": self.main_file,
-            "twin_path": self.twin_path,
-            "manifest_path": self.manifest_path,
-            "applied": self.applied,
-            "output_dir": self.output_dir,
-            "backup_dir": self.backup_dir,
-            "patch_file": self.patch_file,
-            "stale_files": list(self.stale_files),
+            "outcome": public.outcome.value,
+            "main_file": public.main_file,
+            "twin_path": public.twin_path,
+            "manifest_path": public.manifest_path,
+            "applied": public.applied,
+            "output_dir": public.output_dir,
+            "backup_dir": public.backup_dir,
+            "patch_file": public.patch_file,
+            "stale_files": list(public.stale_files),
             "tier_counts": {str(k): v for k, v in counts.items()},
-            "block_outcomes": [item.to_dict() for item in self.block_outcomes],
-            "file_patches": [patch.to_dict() for patch in self.file_patches],
-            "verified_parse": self.verified_parse,
-            "verified_commands": self.verified_commands,
-            "verified_build": self.verified_build,
-            "advisories": list(self.advisories),
-            "error": self.error,
+            "block_outcomes": [item.to_dict() for item in public.block_outcomes],
+            "file_patches": [patch.to_dict() for patch in public.file_patches],
+            "verified_parse": public.verified_parse,
+            "verified_commands": public.verified_commands,
+            "verified_build": public.verified_build,
+            "advisories": list(public.advisories),
+            "error": public.error,
         }
 
 
@@ -210,23 +233,57 @@ class TwinStatusReport:
     advisories: tuple[str, ...] = ()
     error: str | None = None
 
+    def redacted_copy(self) -> TwinStatusReport:
+        """Return the sanitized freshness summary."""
+        return TwinStatusReport(**_redacted_fields(self))
+
     def to_dict(self) -> dict[str, object]:
-        """Return a JSON-serializable payload for CLI ``--json`` output."""
+        """Return the sanitized JSON payload for CLI ``--json`` output."""
+        public = self.redacted_copy()
         data: dict[str, object] = {
             "schema_version": TWIN_REPORT_SCHEMA_VERSION,
             "command": "twin status",
-            "outcome": self.outcome.value,
-            "main_file": self.main_file,
-            "twin_path": self.twin_path,
-            "manifest_path": self.manifest_path,
-            "twin_exists": self.twin_exists,
-            "twin_modified": self.twin_modified,
-            "stale_files": list(self.stale_files),
-            "unchanged_blocks": self.unchanged_blocks,
-            "changed_blocks": self.changed_blocks,
-            "conflict_blocks": self.conflict_blocks,
-            "advisories": list(self.advisories),
+            "outcome": public.outcome.value,
+            "main_file": public.main_file,
+            "twin_path": public.twin_path,
+            "manifest_path": public.manifest_path,
+            "twin_exists": public.twin_exists,
+            "twin_modified": public.twin_modified,
+            "stale_files": list(public.stale_files),
+            "unchanged_blocks": public.unchanged_blocks,
+            "changed_blocks": public.changed_blocks,
+            "conflict_blocks": public.conflict_blocks,
+            "advisories": list(public.advisories),
         }
-        if self.error is not None:
-            data["error"] = self.error
+        if public.error is not None:
+            data["error"] = public.error
         return data
+
+
+def _redacted_fields(
+    report: TwinExportReport | TwinSyncReport | TwinStatusReport,
+) -> dict[str, Any]:
+    """Scan all twin report values together, keeping field names outside the text scan.
+
+    The nested records also become tuples in dataclass field order. This lets a
+    credential discovered in a diff mask a value in another field without ever
+    renaming a field such as ``diff``.
+
+    Args:
+        report: The original twin report, including any source diffs.
+
+    Returns:
+        Sanitized constructor arguments with the original outcome.
+
+    Raises:
+        PreparationError: The complete report cannot be redacted within the scan limits.
+    """
+    cleaned = redact_data(astuple(report))
+    if not isinstance(cleaned, tuple):
+        raise PreparationError(
+            "Twin report withheld because it exceeds redaction limits. "
+            "Check any requested outputs before retrying."
+        )
+    values = {item.name: value for item, value in zip(fields(report), cleaned, strict=True)}
+    values["outcome"] = report.outcome
+    return values

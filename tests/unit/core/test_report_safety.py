@@ -7,7 +7,8 @@ import json
 import tempfile
 import unittest
 import zipfile
-from dataclasses import FrozenInstanceError
+from copy import deepcopy
+from dataclasses import FrozenInstanceError, asdict
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
@@ -23,6 +24,7 @@ from latexprep.cli.html_report import render_html
 from latexprep.cli.terminal_report import render_terminal
 from latexprep.core.findings import Finding
 from latexprep.core.options.pdf_artwork_options import PdfArtworkOptions
+from latexprep.core.redaction import redact_data
 from latexprep.core.report import Change, ChangeKind, Outcome, RedactedReport, Report
 from latexprep.core.resource_budget import Lease, ResourceClass
 from latexprep.core.settings import Settings
@@ -176,6 +178,62 @@ class ReportSafetyTests(unittest.TestCase):
         self.assertEqual(public["stages"], [])
         self.assertIn("raw details were withheld", findings[0]["message"])
         self.assertIn("report.redaction_limit", render_compact(report))
+
+    def test_artifact_names_and_stage_controls_survive_credentials_in_a_diff(self):
+        diff = "-% password=archive\n-% token=succeeded\n-% secret=baseline\n-% pwd=pdf\n"
+        report = Report(
+            "prepare",
+            outcome=Outcome.PASSED,
+            changes=[Change("main.tex", kind=ChangeKind.REWRITE, reason="Layout", diff=diff)],
+            stages=[{"name": "baseline", "status": "succeeded", "command": ["succeeded"]}],
+            artifacts={"archive": "out/submission.zip", "pdf": "out/manuscript.pdf"},
+        )
+        public = report.redacted_copy()
+        self.assertEqual(public.outcome, Outcome.PASSED)
+        self.assertTrue(public.submission_written)
+        self.assertEqual(
+            public.artifacts, {"archive": "out/submission.zip", "pdf": "out/manuscript.[REDACTED]"}
+        )
+        self.assertEqual(public.stages[0]["status"], "succeeded")
+        self.assertEqual(public.stages[0]["name"], "baseline")
+        self.assertEqual(public.stages[0]["command"], ["[REDACTED]"])
+        self.assertEqual(str(public.changes[0].diff).count("[REDACTED]"), 4)
+
+    def test_document_names_in_artifact_keys_and_free_form_stage_names_stay_redacted(self):
+        report = Report(
+            "prepare",
+            outcome=Outcome.PASSED,
+            settings={"password": "unpublishedName", "token": "archive"},
+            stages=[{"name": "unpublishedName", "status": "succeeded"}],
+            artifacts={"unpublishedName.archive": "out/unpublishedName/submission.zip"},
+        )
+        public = report.redacted_copy()
+        self.assertTrue(public.submission_written)
+        self.assertEqual(public.artifacts, {"[REDACTED].archive": "out/[REDACTED]/submission.zip"})
+        self.assertNotIn("unpublishedName", public.to_json())
+
+    def test_artifact_kind_never_reconstructs_a_secret_spanning_the_document_and_kind(self):
+        report = Report(
+            "prepare",
+            outcome=Outcome.PASSED,
+            settings={"password": "unpublishedName.archive"},
+            artifacts={"unpublishedName.archive": "out/submission.zip"},
+        )
+        public = report.redacted_copy()
+        self.assertEqual(public.artifacts, {"[REDACTED].archive": "out/submission.zip"})
+        self.assertNotIn("unpublishedName.archive", public.to_json())
+
+    def test_sanitized_artifact_name_collision_withholds_the_report(self):
+        report = Report(
+            "prepare",
+            outcome=Outcome.PASSED,
+            settings={"password": "firstDocument", "token": "secondDocument"},
+            artifacts={"firstDocument.archive": "one.zip", "secondDocument.archive": "two.zip"},
+        )
+        public = report.redacted_copy()
+        self.assertEqual(public.outcome, Outcome.ERROR)
+        self.assertEqual(public.artifacts, {})
+        self.assertNotIn("Document.archive", public.to_json())
 
 
 class OrdinaryWordTests(ProjectTestCase):
@@ -369,9 +427,7 @@ class ReportPublicationSafetyTests(unittest.IsolatedAsyncioTestCase):
             single_file_project(source)
             output = root / "out?token=findings&"
             backends = controlled_backends(build=build_with_loaded_class)
-            with patch(
-                "latexprep.workflow.document_tasks.run_project_pdf_checks", side_effect=measured
-            ):
+            with patch("latexprep.workflow.pdf_tasks.run_project_pdf_checks", side_effect=measured):
                 report = await run_job(
                     JobRequest(
                         JobCommand.PREPARE,
@@ -414,9 +470,7 @@ class ReportPublicationSafetyTests(unittest.IsolatedAsyncioTestCase):
             single_file_project(source)
             previews = root / "previews?token=findings&"
             backends = controlled_backends(build=build_with_loaded_class)
-            with patch(
-                "latexprep.workflow.document_tasks.run_project_pdf_checks", side_effect=measured
-            ):
+            with patch("latexprep.workflow.pdf_tasks.run_project_pdf_checks", side_effect=measured):
                 report = await run_job(
                     JobRequest(JobCommand.CHECK, source, settings, preview_output=previews),
                     backends=backends,
@@ -452,11 +506,9 @@ class ReportPublicationSafetyTests(unittest.IsolatedAsyncioTestCase):
             previews = root / "previews"
             backends = controlled_backends(build=build_with_loaded_class)
             with (
+                patch("latexprep.workflow.pdf_tasks.run_project_pdf_checks", side_effect=measured),
                 patch(
-                    "latexprep.workflow.document_tasks.run_project_pdf_checks", side_effect=measured
-                ),
-                patch(
-                    "latexprep.workflow.document_tasks.check_bibliography_integrity",
+                    "latexprep.workflow.source_tasks.check_bibliography_integrity",
                     side_effect=crash,
                 ),
             ):
@@ -597,6 +649,65 @@ class CoreImmutabilityTests(unittest.TestCase):
         self.assertNotIn("SECRET_TOKEN=leaked", public.to_json())
         self.assertEqual(public.stages[0]["name"], "baseline")
 
+    def test_nested_report_fields_cannot_inject_secrets_after_redaction(self):
+        report = Report(
+            "prepare",
+            outcome=Outcome.PASSED,
+            settings={"options": {"labels": ["published"]}},
+            tools={"compiler": {"version": "1"}},
+            execution={"notes": ["checked"]},
+            artifacts={"archive": "submission.zip"},
+            stages=[{"name": "baseline", "status": "succeeded", "command": ["latexmk"]}],
+            findings=[
+                Finding("source.edit_marker", "Check", details={"notes": [{"label": "public"}]})
+            ],
+        )
+        public = report.redacted_copy()
+        expected = public.to_json()
+        secret = "password=InjectedCredential1234"
+        with self.assertRaises(TypeError):
+            public.execution["debug"] = secret
+        with self.assertRaises(TypeError):
+            public.artifacts.clear()
+        with self.assertRaises(TypeError):
+            public.stages[0]["name"] = secret
+        with self.assertRaises(TypeError):
+            public.stages[0]["command"].append(secret)
+        compiler = public.tools["compiler"]
+        options = public.settings["options"]
+        notes = public.findings[0].details["notes"]
+        assert isinstance(compiler, dict) and isinstance(options, dict) and isinstance(notes, list)
+        with self.assertRaises(TypeError):
+            compiler.update(version=secret)
+        with self.assertRaises(TypeError):
+            options["labels"][:] = [secret]
+        with self.assertRaises(TypeError):
+            notes[0]["label"] = secret
+        with self.assertRaises(TypeError):
+            notes += [secret]
+        self.assertEqual(public.to_json(), expected)
+        self.assertNotIn(secret, render_compact(public))
+        payload = public.to_dict()
+        findings = payload["findings"]
+        assert isinstance(findings, list)
+        findings[0]["details"]["notes"].append(secret)
+        self.assertEqual(public.to_json(), expected)
+
+    def test_snapshot_detaches_input_containers_and_remains_copyable(self):
+        labels = ["visible"]
+        details = {"labels": labels}
+        finding = Finding("source.edit_marker", "Check", details=details)
+        public = RedactedReport("check", settings={"nested": details}, findings=(finding,))
+        labels.append("password=InjectedCredential1234")
+        self.assertEqual(finding.details["labels"], labels)
+        self.assertEqual(public.findings[0].details["labels"], ["visible"])
+        self.assertEqual(public.settings, {"nested": {"labels": ["visible"]}})
+        cloned = deepcopy(public)
+        self.assertEqual(cloned.to_dict(), public.to_dict())
+        with self.assertRaises(TypeError):
+            cloned.settings.clear()
+        self.assertEqual(redact_data(asdict(public))["settings"], public.settings)
+
     def test_legacy_dict_package_contents_and_fail_closed_redaction_guards(self):
         legacy = {
             "document": "main.tex",
@@ -638,3 +749,24 @@ class CoreImmutabilityTests(unittest.TestCase):
             stages=[{"name": "baseline", "status": 123}],  # type: ignore[list-item]
         ).redacted_copy()
         self.assertEqual(bad_stage.outcome, Outcome.ERROR)
+
+        # Non-ASCII decimal digits in preview.<digit> must not bypass redaction.
+        secret_digit = "\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668"
+        non_ascii_preview = Report(
+            "prepare",
+            outcome=Outcome.PASSED,
+            artifacts={f"preview.{secret_digit}": "out.png"},
+            findings=[
+                Finding("source.edit_marker", f"password=preview.{secret_digit}"),
+            ],
+        ).redacted_copy()
+        self.assertNotIn(f"preview.{secret_digit}", non_ascii_preview.artifacts)
+
+        # Direct RedactedReport construction coerces list changes/package_contents to tuples.
+        direct = RedactedReport(
+            "prepare",
+            changes=[],  # type: ignore[arg-type]
+            package_contents=[],  # type: ignore[arg-type]
+        )
+        self.assertIsInstance(direct.changes, tuple)
+        self.assertIsInstance(direct.package_contents, tuple)

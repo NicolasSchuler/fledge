@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import unittest
 
-from latexprep.core.twin_model import TwinExportOptions
+from latexprep.core.twin_model import TwinExportOptions, TwinFormat
 from latexprep.tex.analysed_source import reuse_or_analyse
 from latexprep.tex.twin_projection import (
+    ProjectionContext,
     escape_for_latex,
     project_segmentation,
+    project_tex_block,
     render_twin_document,
     reproject_block_for_sync,
 )
@@ -19,7 +21,7 @@ from tests.support import ProjectTestCase
 class TwinProjectionTests(ProjectTestCase):
     r"""Verify .txt and .md inline projections, CharOrigin maps and LaTeX escaping."""
 
-    def _project_fixture(self, fmt: str):
+    def _project_fixture(self, fmt: TwinFormat):
         project = self.write_project(
             {
                 "main.tex": (
@@ -54,9 +56,9 @@ class TwinProjectionTests(ProjectTestCase):
             }
         )
         analysis = reuse_or_analyse(project, "main.tex", None)
-        opts = TwinExportOptions(format=fmt)  # type: ignore[arg-type]
+        opts = TwinExportOptions(format=fmt)
         seg = segment_document(analysis, opts)
-        blocks = project_segmentation(seg, fmt)  # type: ignore[arg-type]
+        blocks = project_segmentation(seg, fmt)
         return seg, blocks
 
     def test_txt_projection_produces_natural_prose_without_stray_backslashes(self) -> None:
@@ -206,6 +208,35 @@ class TwinProjectionTests(ProjectTestCase):
         # Bare grouping braces recorded as brace anchors
         self.assertTrue(any(a.kind == "brace" for a in para.anchors))
 
+    def test_inline_literals_and_comments_inside_slots_stay_opaque(self) -> None:
+        """Contain masked text inside one slot, including within structural arguments."""
+        for protected in (
+            "\\begin{comment}\nprivate words\n\\end{comment}",
+            r"\lstinline[language=TeX]|private words|",
+            r"\mintinline{tex}|private words|",
+            "\\texttt{code % private words\nstill inside}",
+            "\\href{https://example.org}{text % private words\nurl}",
+            r"\verb|private words",
+        ):
+            with self.subTest(protected=protected):
+                projected = project_tex_block(
+                    f"Before {protected}\nafter.", ProjectionContext(format="txt")
+                )
+                self.assertEqual(projected.twin_text, "Before [K1] after.")
+                self.assertEqual([slot.raw_tex for slot in projected.slots], [protected])
+
+    def test_masked_delimiters_do_not_end_groups_or_math(self) -> None:
+        """Ignore punctuation inside comments and literals when finding slot boundaries."""
+        for raw in (
+            "Before $x % $ private\n+ y$ after.",
+            "Before \\(x % \\) private\n+ y\\) after.",
+            r"Before \emph{sample \lstinline|}private|} after.",
+        ):
+            with self.subTest(raw=raw):
+                projected = project_tex_block(raw, ProjectionContext(format="txt"))
+                self.assertNotIn("private", projected.twin_text)
+                self.assertTrue(projected.twin_text.endswith(" after."))
+
     def test_lex_and_projection_edge_cases_simple_math_backticks_and_malformed_constructs(
         self,
     ) -> None:
@@ -216,7 +247,6 @@ class TwinProjectionTests(ProjectTestCase):
             read_optional,
             simple_math_token,
         )
-        from latexprep.tex.twin_projection import ProjectionContext, project_tex_block
 
         # _twin_lex direct edge cases: unclosed braces/brackets, comments in [opt], simple math
         self.assertIsNone(read_braced("{unclosed", 0))

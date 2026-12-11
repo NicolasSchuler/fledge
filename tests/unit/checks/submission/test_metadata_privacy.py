@@ -24,6 +24,7 @@ from latexprep.core.options.metadata_privacy import (
 )
 from latexprep.core.options.option_config import read_options
 from latexprep.core.report import Report
+from latexprep.transforms.image_metadata_edits import strip_jpeg_metadata, strip_png_metadata
 from latexprep.transforms.metadata_source_edits import (
     check_sanitized_pdf_metadata,
     plan_metadata_sanitization,
@@ -508,6 +509,36 @@ def jpeg(*segments):
     )
 
 
+class MetadataStrippingTests(unittest.TestCase):
+    """Malformed camera information cannot produce a fabricated rotation."""
+
+    def test_bad_exif_and_xmp_are_removed_without_inventing_an_orientation(self) -> None:
+        for data in (
+            b"http://ns.adobe.com/xap/1.0/\0<private/>",
+            b"Exif\0\0II",
+            b"Exif\0\0II*\0" + struct.pack("<I", 256),
+            b"Exif\0\0II*\0" + struct.pack("<IH", 8, 1),
+            b"Exif\0\0" + exif("private"),
+        ):
+            with self.subTest(data=data):
+                image = jpeg((0xE0, b"JFIF"), (0xE1, data))
+                self.assertEqual(strip_jpeg_metadata(image), (jpeg((0xE0, b"JFIF")), 1))
+
+    def test_invalid_images_and_broken_segment_lengths_are_rejected(self) -> None:
+        with self.assertRaises(PreparationError):
+            strip_png_metadata(b"invalid")
+        for data in (b"invalid", b"\xff\xd8broken", b"\xff\xd8\xff\xe1", b"\xff\xd8\xff\xe1\0\xff"):
+            with self.subTest(data=data), self.assertRaises(PreparationError):
+                strip_jpeg_metadata(data)
+
+    def test_scan_bytes_and_restart_markers_survive_comment_removal(self) -> None:
+        scan = b"\xff\xda\x00\x02" + b"\x10\xff\x00\xaa\xff\xd3\xbb\xff"
+        image = b"\xff\xd8\xff\x01" + scan + jpeg((0xFE, b"private"))[2:]
+        cleaned, removed = strip_jpeg_metadata(image)
+        self.assertEqual(removed, 1)
+        self.assertEqual(cleaned, b"\xff\xd8\xff\x01" + scan + b"\xff\xd9")
+
+
 class ImageMetadataTests(unittest.TestCase):
     """:func:`check_image_metadata` on PNG and JPEG bytes: matches, limits and messages."""
 
@@ -590,6 +621,103 @@ class ImageMetadataTests(unittest.TestCase):
         small = ImageScanLimits(max_image_metadata_bytes=60)
         self.assertEqual(self.scan(repeated, limits=small).status, "inconclusive")
         self.assertEqual(self.scan(repeated).status, "passed")
+
+    def test_unreadable_tiff_directories_and_metadata_never_pass(self):
+        header = b"II\x2a\0"
+        image = exif("Alice Researcher")
+        for data in (
+            b"XX*" + b"\0" * 5,
+            b"MM\0+" + struct.pack(">I", 8),
+            header + struct.pack("<IH", 8, 4097),
+            exif("Alice Researcher", kind=5),
+            exif("Alice Researcher", tag=0x8825, kind=4),
+            exif(b"\xff\xff", tag=700, kind=1),
+            header + struct.pack("<I", 0),
+            header + struct.pack("<I", 1024),
+            header + struct.pack("<IHI", 8, 0, 8),
+            header + struct.pack("<IHI", 8, 0, 1024),
+            image[:20],
+            exif("ABC")[:24],
+            image[:-1],
+            exif("Alice Researcher", tag=700, kind=1)[:-1],
+        ):
+            with self.subTest(data=data):
+                result = self.scan(data, ".tiff")
+                self.assertEqual(result.status, "inconclusive")
+                self.assertTrue(result.incomplete)
+                self.assertTrue(result.details["issues"])
+                self.assertNotIn("Alice", str(result))
+        for data in (image, exif("Alice Researcher", tag=700, kind=1)):
+            with self.subTest(data=data):
+                self.assertEqual(self.scan(data, ".tif").status, "failed")
+                limited = self.scan(data, ".tif", limits=ImageScanLimits(max_block_bytes=8))
+                self.assertEqual(limited.status, "inconclusive")
+                self.assertTrue(limited.incomplete)
+        inline = exif("Ada", tag=700, kind=1)
+        self.assertEqual(self.scan(inline, ".tif", terms=("Ada",)).status, "failed")
+        clean = self.scan(image, ".tiff", terms=("Somebody Else",))
+        self.assertEqual(clean.status, "passed")
+        self.assertIn("TIFF", str(clean.details["scope"]))
+        self.assertNotIn("1 PNG/JPEG image", clean.message)
+
+    def test_directory_limit_is_not_a_clean_tiff_scan(self):
+        def image(count):
+            return (
+                b"II*\0"
+                + struct.pack("<I", 8)
+                + b"".join(
+                    struct.pack("<HI", 0, 8 + 6 * (index + 1) if index + 1 < count else 0)
+                    for index in range(count)
+                )
+            )
+
+        self.assertEqual(self.scan(image(64), ".tif").status, "passed")
+        over = self.scan(image(65), ".tif")
+        self.assertTrue(over.incomplete)
+        self.assertIn("directory count", over.message)
+
+    def test_big_endian_artist_text_is_read_and_unknown_numeric_fields_ignored(self):
+        header = b"MM" + struct.pack(">HIH", 42, 8, 2)
+        dimensions = struct.pack(">HHII", 0x0100, 4, 1, 960)
+        artist = struct.pack(">HHI", 0x013B, 2, 4) + b"Ada\0"
+        data = header + dimensions + artist + struct.pack(">I", 0)
+        finding = self.scan(data, ".tif", terms=("Ada",))
+        self.assertEqual(finding.status, "failed")
+        self.assertEqual(_detail_list(finding, "matches")[0]["channel"], "TIFF Artist")
+        self.assertFalse(finding.incomplete)
+        self.assertEqual(self.scan(exif("  "), ".tif").status, "passed")
+
+    def test_corrupt_containers_and_entity_declarations_report_only_the_cause(self):
+        for suffix, data in (
+            (".svg", b'<!DOCTYPE svg [<!ENTITY author "Alice Researcher">]><svg/>'),
+            (".svg", b"<svg><title>Alice Researcher</svg>"),
+            (".eps", b"%%Author: Alice Researcher"),
+            (".webp", b"invalid RIFF"),
+            (".webp", b"RIFF" + struct.pack("<I", 12) + b"WEBPXMP " + struct.pack("<I", 64)),
+        ):
+            with self.subTest(suffix=suffix, data=data):
+                finding = self.scan(data, suffix)
+                self.assertEqual(finding.status, "inconclusive")
+                self.assertTrue(finding.incomplete)
+                self.assertNotIn("Alice Researcher", str(finding))
+
+    def test_empty_and_unrelated_figure_fields_are_not_identity_evidence(self):
+        for suffix, data in (
+            (".svg", b'<svg width="30"><!-- --><title> </title></svg>'),
+            (".eps", b"%!PS-Adobe-3.0 EPSF-3.0\n%%Author:  \n"),
+            (".webp", b"RIFF" + struct.pack("<I", 12) + b"WEBPVP8 " + struct.pack("<I", 0)),
+        ):
+            with self.subTest(suffix=suffix):
+                finding = self.scan(data, suffix)
+                self.assertEqual(finding.status, "passed")
+                self.assertEqual(finding.details["matches"], [])
+
+    def test_damaged_webp_exif_cannot_be_skipped_as_an_empty_scan(self):
+        payload = b"EXIF" + struct.pack("<I", 2) + b"II"
+        data = b"RIFF" + struct.pack("<I", 4 + len(payload)) + b"WEBP" + payload
+        result = self.scan(data, ".webp")
+        self.assertEqual(result.status, "inconclusive")
+        self.assertTrue(result.incomplete)
 
     def test_vendor_blocks_are_limitations_rather_than_an_unusable_scan(self):
         text = b"Alice Researcher"
@@ -717,6 +845,9 @@ class ImageMetadataTests(unittest.TestCase):
                 result = self.scan(many(count), limits=limits)
                 self.assertEqual(len(_detail_list(result, "matches")), 3)
                 self.assertIs(result.details["match_output_limited"], limited)
+                self.assertIs(result.incomplete, limited)
+                self.assertIs(result.details["incomplete"], limited)
+                self.assertEqual(result.details["match_count"], count)
 
     def test_messages_name_the_image_and_cause_of_an_incomplete_scan(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -1001,7 +1132,9 @@ class PdfFigureMetadataTests(ProjectTestCase):
             [item["path"] for item in _detail_list(uncertain["PRV104"], "matches")], ["unused.png"]
         )
         passed = self.scan(("Somebody Else",))["PRV103"]
-        self.assertIn("Every PNG and JPEG file of the project was scanned because", passed.message)
+        self.assertIn(
+            "Every supported image file of the project was scanned because", passed.message
+        )
 
     def test_shared_folders_relative_paths_and_no_figures_report_nothing(self) -> None:
         self.write("main.tex", INCLUDING_MAIN)
@@ -1015,6 +1148,37 @@ class PdfFigureMetadataTests(ProjectTestCase):
         (self.root / "figures" / "plot.pdf").unlink()
         self.assertEqual(self.scan(home_paths=True), {})
         self.assertEqual(self.scan(), {})
+
+    def test_webp_overflow_truncated_header_and_truncated_jpeg_strip_fail_closed(self) -> None:
+        from latexprep.core.errors import PreparationError
+        from latexprep.transforms.image_metadata_edits import strip_jpeg_metadata
+
+        # 1. WebP exceeding 4096 chunks fails closed on PRV103 instead of passing.
+        junk = b"JUNK\x00\x00\x00\x00"
+        xmp_payload = b"Alice Researcher"
+        xmp_chunk = b"XMP " + struct.pack("<I", len(xmp_payload)) + xmp_payload
+        overflow_webp = b"RIFF\x00\x00\x00\x00WEBP" + (junk * 4096) + xmp_chunk
+        truncated_webp = b"RIFF\x00\x00\x00\x00WEBP" + junk + b"XMP"
+        bad_utf8_xmp = b"RIFF\x00\x00\x00\x00WEBP" + b"XMP " + struct.pack("<I", 2) + b"\xff\xfe"
+        for label, payload in (
+            ("overflow", overflow_webp),
+            ("truncated", truncated_webp),
+            ("bad-utf8", bad_utf8_xmp),
+        ):
+            with self.subTest(case=label):
+                self.write("photo.webp", payload)
+                finding = self.scan(("Alice Researcher",))["PRV103"]
+                self.assertEqual(finding.status, "inconclusive")
+                self.assertTrue(finding.incomplete)
+                (self.root / "photo.webp").unlink()
+
+        # 2. strip_jpeg_metadata rejects JPEGs missing EOI or ending on 0xFF padding.
+        for bad_jpeg in (
+            b"\xff\xd8\xff\xfe\x00\x05abc",
+            b"\xff\xd8\xff\xfe\x00\x05abc\xff\xff",
+        ):
+            with self.subTest(bad_jpeg=bad_jpeg), self.assertRaises(PreparationError):
+                strip_jpeg_metadata(bad_jpeg)
 
 
 if __name__ == "__main__":

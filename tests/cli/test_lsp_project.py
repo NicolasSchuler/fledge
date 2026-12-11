@@ -7,6 +7,9 @@ import tempfile
 from dataclasses import replace
 from unittest.mock import patch
 
+from latexprep.cli.ci_annotations import render_ci_annotations
+from latexprep.cli.finding_view import RenderOptions
+from latexprep.cli.lsp_diagnostics import report_diagnostics
 from latexprep.cli.lsp_project import (
     ProjectCheck,
     ServerOptions,
@@ -19,6 +22,7 @@ from latexprep.core.errors import RequestError
 from latexprep.core.execution_records import read_execution_records
 from latexprep.core.findings import Finding
 from latexprep.core.options.workflow_options import DocumentOptions
+from latexprep.core.redaction import scrub_local_paths
 from latexprep.core.settings import Settings
 from latexprep.tex.source_resolution import InstalledInputs
 from latexprep.workflow import InstallationCache
@@ -70,7 +74,7 @@ class ProjectRootTests(ProjectTestCase):
             with self.subTest(document=name):
                 self.assertIsNone(project_root(project / name, []))
 
-    def test_a_settings_search_that_fails_falls_back_to_the_open_folder(self):
+    def test_an_invalid_pyproject_keeps_its_own_folder(self):
         project = self.write_project({"pyproject.toml": "[tool.fledge", "main.tex": ARTICLE})
         self.assertEqual(project_root(project / "main.tex", [project]), project)
 
@@ -209,6 +213,28 @@ class CheckProjectTests(AsyncProjectTestCase):
         self.assertIn("max_pages", rejected.message)
         self.assertTrue(rejected.prevents_checking)
 
+    async def test_nested_broken_settings_do_not_fall_back_to_an_ancestor_project(self):
+        project = self.write_project({"fledge.toml": "", "paper/sections/intro.tex": SECTION})
+        document = project / "paper/sections/intro.tex"
+        for filename in ("pyproject.toml", "fledge.toml"):
+            for content in (b"[tool.fledge", b"# invalid UTF-8 \xff"):
+                with self.subTest(filename=filename, content=content):
+                    path = project / "paper" / filename
+                    path.write_bytes(content)
+                    root = project_root(document, [project])
+                    self.assertEqual(root, path.parent)
+                    assert root is not None
+                    with patch("latexprep.cli.lsp_project.run_job") as job:
+                        check = await check_project(root, document, None)
+                    job.assert_not_called()
+                    [rejected] = open_findings(check, "execution.request")
+                    self.assertIn("Cannot read settings", rejected.message)
+                    self.assertEqual(
+                        read_execution_records(check.report.execution).config_path,
+                        scrub_local_paths(str(path)),
+                    )
+                    path.unlink()
+
     async def test_a_project_that_cannot_be_imported_is_a_finding(self):
         project = self.write_project({"main.tex": ARTICLE, "figure.pdf": b"%PDF-1.4\n"})
         (project / "link.pdf").symlink_to(project / "figure.pdf")
@@ -294,6 +320,57 @@ class CheckProjectTests(AsyncProjectTestCase):
         [found] = open_findings(check, "source.edit_marker")
         self.assertEqual((found.document, found.path, found.line), ("supplement", "main.tex", 3))
 
+    async def test_ci_and_editor_locate_identical_filenames_in_distinct_directories(self):
+        project = self.write_project(
+            {
+                "fledge.toml": (
+                    '[[workflow.documents]]\nname = "paper"\nmain = "main.tex"\n'
+                    'source_directory = "./one/"\n'
+                    '[[workflow.documents]]\nname = "supplement"\nmain = "main.tex"\n'
+                    'source_directory = "two"\n'
+                ),
+                "one/main.tex": MARKED,
+                "two/main.tex": MARKED,
+            }
+        )
+        anchor = project / "one/main.tex"
+        check = await check_project(project, anchor, None)
+        marks = report_diagnostics(
+            check.report, root=project, anchor=anchor, documents=check.documents, count_units=len
+        )
+        locations = {
+            (path.relative_to(self.root).as_posix(), mark.line + 1)
+            for path, diagnostics in marks.items()
+            for mark in diagnostics
+            if mark.code == "TEX001"
+        }
+        self.assertEqual(locations, {("project/one/main.tex", 3), ("project/two/main.tex", 3)})
+        annotations = render_ci_annotations(
+            check.report, options=RenderOptions(annotation_prefix=project.name)
+        )
+        for path, line in locations:
+            self.assertIn(f"file={path},line={line}", annotations)
+
+    async def test_autodiscovered_reference_pdf_and_template_reference_escapes_are_blocked(self):
+        for label, config_toml in (
+            (
+                "reference_pdf",
+                '[[workflow.documents]]\nname = "paper"\nmain = "main.tex"\n'
+                'reference_pdf = "../outside.pdf"\n',
+            ),
+            (
+                "template_references",
+                '[submission_checks]\ntemplate_references = [["main.tex", "../outside.tex"]]\n',
+            ),
+        ):
+            with self.subTest(setting=label):
+                project = self.write_project(
+                    {"fledge.toml": config_toml, "main.tex": ARTICLE}, name=f"escape-{label}"
+                )
+                check = await check_project(project, project / "main.tex", None)
+                self.assertEqual(check.report.outcome, "error")
+                self.assertIn("Auto-discovered settings file", check.report.findings[0].message)
+
     async def test_a_defect_is_a_finding_and_not_an_exception(self):
         project = self.write_project({"main.tex": ARTICLE})
         with patch("latexprep.cli.lsp_project.run_job", side_effect=RuntimeError("broken")):
@@ -338,7 +415,8 @@ class CheckProjectTests(AsyncProjectTestCase):
                 "main.tex": ARTICLE,
             }
         )
-        check = await check_project(project, project / "fledge.toml", None)
+        with patch("latexprep.cli.command_settings.record_settings_source"):
+            check = await check_project(project, project / "fledge.toml", None)
         self.assertEqual(check.report.outcome, "passed")
         [finding] = [item for item in check.report.findings if item.code == "PRV001"]
         self.assertEqual(finding.status, "passed")

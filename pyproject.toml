@@ -109,6 +109,7 @@ norecursedirs = [".*", "*.egg", "CVS", "_darcs", "{arch}", "dist", "_build", "ve
 addopts = ["-ra", "--strict-config", "--strict-markers"]
 markers = [
     "live: drives real TeX, Poppler, Biber or sandbox tools; opt in with FLEDGE_RUN_INTEGRATION=1",
+    "slow: full-size growth checks included by default and in CI",
 ]
 xfail_strict = true
 # Dump every thread's traceback when a single test runs this long, so a hung test
@@ -126,10 +127,10 @@ patch = ["subprocess"]
 
 [tool.coverage.report]
 # The coverage gate (lines and branches together) of `pytest --cov`, a ratchet that sits a little
-# below the measured 95.3% so a change that leaves code untested fails the unit job. Raise it
+# below the measured total so a change that leaves code untested fails the unit job. Raise it
 # after a change that lifts the total: run the full suite with `--cov`, then set this to the
 # whole percentage just below the new total. A partial run needs `--cov-fail-under=0`.
-fail_under = 94
+fail_under = 95
 show_missing = true
 skip_covered = true
 

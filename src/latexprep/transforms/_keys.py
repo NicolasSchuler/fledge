@@ -478,20 +478,11 @@ def prune_unreachable(
             if mapped not in seen_keys:
                 observed_list.append(Citation(mapped, citation.path, citation.line))
                 seen_keys.add(mapped)
-        retained_uncertainties = [
-            item
-            for item in graph.uncertainties
-            if any(
-                token in item.message.lower()
-                for token in ("resource", "bibliography", "print filter", "could not be read")
-            )
-        ]
         remapped = replace(
             graph,
             citations=observed_list,
             nocite_all=graph.nocite_all or observed_nocite_all,
-            uncertainties=retained_uncertainties,
-            unused_uncertainties=list(graph.unused_uncertainties),
+            uncertainties=graph.uncertainties_after_observation,
         )
     else:
         remapped = replace(

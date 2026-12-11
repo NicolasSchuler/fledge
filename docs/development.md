@@ -105,6 +105,15 @@ An extracted source archive does not contain `uv.lock`. Use the editable install
 above and run the same check commands without `uv run --no-sync`; those dependencies
 are not pinned by the lockfile.
 
+For a shorter local run while editing, omit the six full-size growth checks.
+Run the full gate above before submitting changes. It includes these checks at
+their original input sizes and measures coverage. To run just the growth checks,
+select `-m 'slow and not live'`.
+
+```sh
+uv run --no-sync python -m pytest tests -m 'not live and not slow' -n auto -q -p no:cacheprovider
+```
+
 `pytest --cov` measures branch coverage, including the child processes that
 `tests/architecture/test_process_boundary.py` starts, and fails when the total falls below
 `fail_under` in `[tool.coverage.report]` of `pyproject.toml`. That number is a ratchet
@@ -233,7 +242,7 @@ def read_regular_file(path: Path, limit: int) -> bytes:
 
 ## Test structure and seams
 
-Tests are `unittest.TestCase` classes, run by pytest. Shared fixtures live in four
+Tests are `unittest.TestCase` classes, run by pytest. Shared fixtures live in
 support modules, never in a test module: a rule in
 `tests/architecture/test_module_boundaries.py` rejects every way of importing one test module from
 another (`from tests.test_x import ...`, `from tests import ...` naming a test module, and
@@ -267,14 +276,17 @@ another (`from tests.test_x import ...`, `from tests import ...` naming a test m
 
 Three more test modules keep the suite honest about what it proves:
 
-- `tests/architecture/test_rules.py` runs the test linked to every check in the catalogue and fails
-  when that test builds no finding of the check, so a stale link cannot pass. It also
-  asks for a clean case for every check: a test marked `@clean_case("CODE")` (from
-  `tests/support.py`) that runs the check on input it must accept, or a linked test that
-  builds a passed result. `CHECKS_WITHOUT_CLEAN_CASE` lists the checks that have neither
-  yet; the list can only shrink, because the test also fails for a listed check that now
-  has one. The clean cases live in `tests/workflow/test_clean_cases.py`; a new check starts with
-  its clean case instead of an entry in that list.
+- `tests/architecture/test_rules.py` checks that all test links resolve. For each
+  rule with runnable links, at least one linked test must build a finding for
+  that rule. A clean case can be a passed finding or a test marked
+  `@clean_case("CODE")` that asserts the check accepts the input. See
+  `tests/workflow/test_clean_cases.py` for examples. The exception for RPT103
+  in `tests/rule_evidence.py` must be removed if a clean case becomes possible.
+  When pytest selects the catalogue check and all its links, `tests/conftest.py`
+  collects findings during the ordinary test run and checks the combined
+  results at session end. Missing results fail the run. A partial selection
+  that includes the catalogue check and a standalone unittest run both execute
+  the linked tests directly.
 - `tests/unit/checks/submission/test_generated_inputs.py` feeds the readers of untrusted project content inputs
   drawn from a seeded `random.Random`: damaged ZIP archives, PNG and JPEG metadata, text
   for the TeX lexer, edit lists and paths. It asserts invariants (only the documented
@@ -296,6 +308,16 @@ inspection and the PDF comparison. The defaults run the real tools. Tests pass
 function, a value to return, or an exception to raise. Patch a module global only
 to test genuinely global behavior, such as the lookup of the host's tools or a
 module-wide limit.
+
+The default test doubles return positive evidence. Use `passed_inspection()`
+and `passed_comparison()` when adding other findings to a successful run.
+Passing an empty list exercises missing evidence. The final inspector must
+report `pdf.pages` as passed. Each comparison must report exactly one complete
+decision for each of `compare.page_count`, `compare.text` and
+`compare.rendering`. A measured difference is a blocking failure before review.
+`DocumentBackends` checks whether each callback accepts the optional `sessions`
+keyword when it is registered. Give a test double the same signature as the
+callback it represents.
 
 ## Golden outputs
 
@@ -694,22 +716,28 @@ The job workflow starts at `run_job` in
 {download}`workflow/job_runner.py <../src/latexprep/workflow/job_runner.py>`, which validates the request,
 dispatches the command and publishes the result.
 {download}`workflow/document_run.py <../src/latexprep/workflow/document_run.py>` carries one
-document through analysis, baseline, staged transformations and verification;
-{download}`workflow/document_tasks.py <../src/latexprep/workflow/document_tasks.py>` builds its
-scheduled tasks; {download}`workflow/multi_document.py <../src/latexprep/workflow/multi_document.py>` runs
+document through analysis, baseline, staged transformations and verification.
+{download}`workflow/document_tasks.py <../src/latexprep/workflow/document_tasks.py>` defines
+the shared stage names, source results and verification inputs.
+{download}`workflow/source_tasks.py <../src/latexprep/workflow/source_tasks.py>` and
+{download}`workflow/pdf_tasks.py <../src/latexprep/workflow/pdf_tasks.py>` construct the
+checks for the original document and the archive extraction.
+{download}`workflow/document_backends.py <../src/latexprep/workflow/document_backends.py>`
+adapts build and PDF calls and checks the evidence they return.
+{download}`workflow/multi_document.py <../src/latexprep/workflow/multi_document.py>` runs
 configured `workflow.documents`; and
 {download}`workflow/publication.py <../src/latexprep/workflow/publication.py>` writes verified
 outputs. Around them,
 {download}`workflow/task_reporting.py <../src/latexprep/workflow/task_reporting.py>` writes task
 results, builds and selections into the report,
-{download}`workflow/document_builds.py <../src/latexprep/workflow/document_builds.py>` runs the
-staged rebuilds and repeat baselines,
+{download}`workflow/document_builds.py <../src/latexprep/workflow/document_builds.py>` schedules
+the baseline and runs staged rebuilds and repeat baselines,
 {download}`workflow/package_verification.py <../src/latexprep/workflow/package_verification.py>`
 archives, re-extracts and re-checks the package, and
 {download}`workflow/main_selection.py <../src/latexprep/workflow/main_selection.py>` chooses the
-main file. A new check of the document's sources is one entry in `SOURCE_CHECK_SPECS`
-and one in `TaskName`, both in `document_tasks.py`; it then runs on the original
-sources and again on the final extraction.
+main file. To add a source check, add an entry in `SOURCE_CHECK_SPECS` in
+`source_tasks.py` and one in `TaskName` in `document_tasks.py`. It then runs on
+the original sources and again on the final extraction.
 
 Small modules under the job workflow each own one concern and import nothing
 above them. {download}`core/errors.py <../src/latexprep/core/errors.py>` defines the
@@ -768,14 +796,24 @@ and states the accepted range. Write each limit once, as a named constant with i
 unit, and build the message from it rather than repeating the number.
 
 For normal preparation, online checks run once on the fresh archive extraction;
-source inspection and dry runs use the initial snapshot. Preserve the request
-budget per document when changing this dispatch. Controlled tests should make
-the inspected content and phase explicit.
+source inspection and dry runs use the initial snapshot. All documents share
+one request budget for the job. Each document reports its own requests and
+coverage. Test both the shared limit and the individual reports with a fake
+transport, making the inspected content and stage explicit.
 
-The architecture document includes target design: per-task timeout/artifact
-descriptors and a structured progress-event schema are not implemented as
-described there. Current execution uses progress strings and a shared whole-job
-deadline alongside per-tool limits. PDF measurements are still parsed by each check
+Pass `progress=JobProgress(receive)` to `run_job` to receive a `ProgressEvent`
+for each announcement, start, finish and cancellation. Import both types from
+`latexprep.workflow`. Use the document and stage names to track concurrent
+work. The terminal chooses the wording and which events to show. Passing a
+plain callback still delivers strings.
+
+An adapter that wraps a command runner must forward its `launch_capabilities`
+unchanged. This keeps the same registry of sealed Biber executables and the
+same veraPDF JVM resolver. Scripted runners can explicitly return empty
+`LaunchCapabilities()` to avoid looking up installed tools.
+
+Execution uses a shared whole-job deadline alongside per-tool limits. Per-task
+timeout and artifact descriptors remain design goals. PDF measurements are still parsed by each check
 that reads them. Checkers that read TeX source share three public modules:
 {download}`tex/tex_lexer.py <../src/latexprep/tex/tex_lexer.py>` provides the bounded
 lexical subset (commands and their argument groups, comment and verbatim
@@ -845,7 +883,9 @@ literal citation graph of the selected main file in
 (`build_citation_graph`). The offline preprint suggestion and the online
 published-version check ask the same preprint detector, in
 {download}`tex/bibliography_preprints.py <../src/latexprep/tex/bibliography_preprints.py>`.
-The online checks live in `checks/online/` and are layered, each module importing only those before it: `core/options/online_options.py` (settings and outcomes), `public_url.py`
+The online checks live in `checks/online/`. Their dependencies start with
+`core/options/online_options.py` (settings and endpoint validation),
+`outcomes.py` (request outcomes and network errors), `public_url.py`
 (which addresses may be requested, including loopback-only LanguageTool URLs), `pinned_dns.py` (resolution in a disposable
 child), `http_wire.py` (the HTTP/1.1 bytes, testable on a `StreamReader`),
 `http_session.py` (the client, with `resolver` and `transport` seams that

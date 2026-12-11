@@ -150,9 +150,7 @@ class WorkflowPreviewTests(unittest.IsolatedAsyncioTestCase):
             output, previews = self.base / f"out-{multi}", self.base / f"previews-{multi}"
             backends = controlled_backends()
             with (
-                patch(
-                    "latexprep.workflow.document_tasks.run_project_pdf_checks", side_effect=measured
-                ),
+                patch("latexprep.workflow.pdf_tasks.run_project_pdf_checks", side_effect=measured),
                 patch("latexprep.workflow.publication._copy_previews", side_effect=fail_preview),
             ):
                 result = await run_job(

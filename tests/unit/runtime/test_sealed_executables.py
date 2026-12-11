@@ -596,7 +596,7 @@ class ToolRunnerHooksTests(AsyncProjectTestCase):
             return None
 
         with (
-            patch("latexprep.build.biber_toolchain.tool_path", return_value=exe),
+            patch.object(runner, "resolve_tool", return_value=exe),
             patch("latexprep.build.biber_toolchain.create_biber_toolchain", return_value=toolchain),
             patch.object(runner, "tool_version", side_effect=slow_version),
         ):

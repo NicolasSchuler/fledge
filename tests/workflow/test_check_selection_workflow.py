@@ -25,6 +25,7 @@ from tests.support import (
     AsyncProjectTestCase,
     controlled_backends,
     minimal_project,
+    passed_inspection,
 )
 
 
@@ -66,7 +67,7 @@ class CheckSelectionWorkflowTests(AsyncProjectTestCase):
 
         async def inspection(_pdf, _work, _runner, max_pages, **_kwargs):
             seen_limits.append(max_pages)
-            return []
+            return passed_inspection()
 
         settings = Settings(max_pages=1, checks=CheckSelection(ignore=("PDF001",)))
         supplied = Report("prepare", execution={"config_path": "latex-prep.toml"})
@@ -106,13 +107,13 @@ class CheckSelectionWorkflowTests(AsyncProjectTestCase):
     async def test_online_selection_is_disabled_before_network_adapter(self):
         seen = []
 
-        async def online(_root, _main, *, options, budget, analysed):
+        async def online(_root, _main, *, options, budget, analysed, prose_context, **_kwargs):
             seen.append(options)
             self.assertFalse(options.online_doi_resolution)
             self.assertFalse(options.online_metadata)
             return []
 
-        with patch("latexprep.workflow.document_tasks.check_online_references", side_effect=online):
+        with patch("latexprep.workflow.source_tasks.check_online_references", side_effect=online):
             report = await run_job(
                 JobRequest(
                     JobCommand.INSPECT,

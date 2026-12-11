@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import KW_ONLY, dataclass, field, replace
 from pathlib import Path, PurePosixPath
-from typing import TypeAlias, cast
+from typing import TypeAlias
 
 from ..build.build_result import BuildResult
 from ..build.engine_selection import choose_engine, read_engine_comment
@@ -25,15 +25,15 @@ from ..core.settings import Settings
 from ..tex.source_analysis import SourceAnalysis
 from ..tex.source_resolution import InstalledInputs, installation_query
 from ..transforms.figure_optimization import has_figure_optimizations, optimize_staged_figures
-from .document_builds import PREPARED, TRANSFORMED, build_stage, repeat_baselines
-from .document_tasks import (
-    SourceTask,
-    TaskName,
+from .document_backends import compare_documents
+from .document_builds import (
+    PREPARED,
+    TRANSFORMED,
     baseline_build_task,
-    baseline_pdf_tasks,
-    compare_documents,
-    source_analysis_tasks,
+    build_stage,
+    repeat_baselines,
 )
+from .document_tasks import SourceTask, TaskName
 from .job_context import DocumentBackends, JobCommand, JobContext, import_input
 from .job_report import is_blocked, job_outcome, record_findings
 from .main_selection import select_main
@@ -45,9 +45,11 @@ from .package_inputs import (
     shipped_generated_suffixes,
 )
 from .package_verification import PackageVerification, ShippedSources
+from .pdf_tasks import baseline_pdf_tasks
 from .publication import VerifiedPackage
 from .review_policy import BASELINE_VERSUS_PREPARED_STAGE
-from .scheduler import Scheduler, Task, TaskPayload, TaskResult
+from .scheduler import Scheduler, Task, TaskResult
+from .source_tasks import source_analysis_tasks
 from .staging import (
     StagingBuildContext,
     apply_contents,
@@ -56,7 +58,7 @@ from .staging import (
     transform_sources,
     trees_identical,
 )
-from .task_reporting import InputSelection, PackageLayout, TaskReporter
+from .task_reporting import DocumentPayload, InputSelection, PackageLayout, TaskReporter
 
 _SELECT_SUBMISSION_INPUTS_STAGE = "select submission inputs"
 # Rule names of the online checks all start with this; none means they never ran.
@@ -128,7 +130,7 @@ class DocumentRun:
     reference: Path | None
     main: str | None
     retained: set[str]
-    completed: dict[str, TaskResult[TaskPayload]] = field(default_factory=dict)
+    completed: dict[str, TaskResult[DocumentPayload]] = field(default_factory=dict)
     reporter: TaskReporter = field(init=False)
     scheduler: Scheduler = field(init=False)
     verification: PackageVerification = field(init=False)
@@ -156,7 +158,7 @@ class DocumentRun:
         """The command the job runs."""
         return self.context.request.command
 
-    def _on_result(self, result: TaskResult[TaskPayload]) -> None:
+    def _on_result(self, result: TaskResult[DocumentPayload]) -> None:
         """Keep a finished task's result and let the reporter collect it."""
         self.completed[result.name] = result
         self.reporter.collect(result)
@@ -174,7 +176,9 @@ class DocumentRun:
 
     def _baseline_build(self) -> BuildResult:
         """Return the result of the baseline build task."""
-        return cast("BuildResult", self.completed[TaskName.BASELINE_BUILD].value)
+        result = self.completed[TaskName.BASELINE_BUILD].value
+        assert isinstance(result, BuildResult)
+        return result
 
     def _baseline_pdf(self) -> Path:
         """Return the PDF of the baseline build, for tasks that start only after it succeeded."""
@@ -205,7 +209,10 @@ class DocumentRun:
         if self.main is None:
             return None
         query = await self.context.thread_operation(
-            "installation input names", installation_query, self.imported
+            "installation input names",
+            installation_query,
+            self.imported,
+            scans=self.context.sources.scans,
         )
         if not query.candidates and not query.packages:
             return None
@@ -412,13 +419,20 @@ class DocumentRun:
         if isinstance(analysis, SourceAnalysis):
             dependencies.update(analysis.dependencies)
         self.retained.update(
-            external_document_aux_files_in_sources(snapshot, dependencies | {main})
+            await context.thread_operation(
+                "scan external document aux",
+                external_document_aux_files_in_sources,
+                snapshot,
+                dependencies | {main},
+                main=main,
+            )
         )
         if settings.source_transforms.emit_arxiv_readme:
             self.retained.add("00README.json")
-        resolved_engine = choose_engine(
-            settings.engine, read_engine_comment(snapshot / main)
-        ).engine
+        engine_comment = await context.thread_operation(
+            "read engine comment", read_engine_comment, snapshot / main
+        )
+        resolved_engine = choose_engine(settings.engine, engine_comment).engine
         bib_rec = baseline.tools.bibliography
         observed_citations = (
             bib_rec.evidence.observed_citations
@@ -460,6 +474,7 @@ class DocumentRun:
                 main,
                 settings.source_transforms,
                 context.runner,
+                installed=context.installed_inputs,
             )
             report.changes.extend(fig_opt.changes)
             report.findings.extend(fig_opt.findings)

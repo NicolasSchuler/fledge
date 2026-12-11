@@ -17,12 +17,13 @@ import logging
 import os
 import re
 import shutil
+from collections import Counter
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, nullcontext
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
-from typing import Literal, Self, TypeVar
+from typing import Literal, Protocol, Self, TypeVar
 
 from ...core.cancellation import bounded_map, run_in_thread
 from ...core.errors import PreparationError
@@ -410,12 +411,9 @@ class PdfToolSession:
     inputs: dict[str, Path]
     runner: CommandRunner
     budget: ResourceBudget | None
-    # The tools this session ran or relied on, for the per-document ``pdf.tools`` finding.
-    # The runner's own ``tool_versions`` spans every tool of the run, which that finding
-    # must not list.
     versions: dict[str, ToolVersion] = field(default_factory=dict)
-    # Completed read-only measurements, shared by the views of one session; see ``measure``.
     memo: MeasurementMemo = field(default_factory=MeasurementMemo, repr=False)
+    _name_counts: Counter[str] = field(default_factory=Counter, init=False, repr=False)
 
     @classmethod
     async def open(
@@ -504,7 +502,9 @@ class PdfToolSession:
         inputs = tuple(dict.fromkeys(arguments[arg] for arg in argv if arg in arguments))
         actual = [str(arguments[arg]) if arg in arguments else arg for arg in argv]
         tool = argv[0]
-        leaf = self.work / name
+        self._name_counts[name] += 1
+        attempt = self._name_counts[name]
+        leaf = self.work / (name if attempt == 1 else f"{name}-{attempt}")
         version_work, command_work = leaf / "version", leaf / "command"
         version_work.mkdir(parents=True)
         command_work.mkdir()
@@ -975,14 +975,17 @@ class ToolMeasurement:
         )
 
 
+class PdfMeasurement(Protocol):
+    """A check that runs one or more commands on the frozen document."""
+
+    async def run(self, session: PdfToolSession) -> list[Finding]:
+        """Return the findings, including any unavailable measurements."""
+
+
 async def run_tool_measurements(
-    session: PdfToolSession, measurements: Sequence[ToolMeasurement]
+    session: PdfToolSession, measurements: Sequence[PdfMeasurement]
 ) -> list[list[Finding]]:
     """Run measurements concurrently, within the session's CPU slots, in the given order.
-
-    Args:
-        session: The session that runs the commands.
-        measurements: The measurements to run.
 
     Returns:
         The findings of each measurement, in the given order.

@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import NamedTuple
+from typing import NamedTuple, TypeAlias
 
 from ..build.build_log import log_tail
 from ..build.build_result import BuildResult
@@ -26,8 +26,9 @@ from ..core.report import Change, Report, StageStatus
 from ..core.settings import Settings
 from ..runtime.toolchain_help import explain_missing_toolchain
 from ..tex.inline_suppressions import split_silenced_suggestions
+from ..tex.source_analysis import SourceAnalysis
 from ..tex.source_graph import ROOT_AMBIGUOUS_RULE, ROOT_MISSING_RULE
-from .document_tasks import BASELINE_STAGE, TaskName
+from .document_tasks import BASELINE_STAGE, CheckedSources, TaskName
 from .job_report import record_findings
 from .package_inputs import InputSelectionResult
 from .package_inventory import (
@@ -64,6 +65,10 @@ class InputSelection(NamedTuple):
     changes: list[Change]
     findings: list[Finding]
     inventory: list[InventoryRow]
+
+
+DocumentFindings: TypeAlias = SourceAnalysis | CheckedSources | list[Finding]
+DocumentPayload: TypeAlias = DocumentFindings | BuildResult | InputSelection
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,7 +117,7 @@ class TaskReporter:
         self._inventory_document = document_name or main
         self._selections: list[list[InventoryRow]] = []
 
-    def collect(self, result: TaskResult) -> None:
+    def collect(self, result: TaskResult[DocumentPayload]) -> None:
         """Report a finished task: its stage record, and its findings or its failure.
 
         A finished baseline build is recorded as a build, and the result of input selection
@@ -122,7 +127,7 @@ class TaskReporter:
         Args:
             result: The result of the finished task.
         """
-        if result.name == TaskName.BASELINE_BUILD and result.value is not None:
+        if isinstance(result.value, BuildResult):
             self.record_build(
                 result.value,
                 BASELINE_STAGE,
@@ -131,17 +136,17 @@ class TaskReporter:
             )
             return
         self._record_stage(result)
-        if result.name == TaskName.SELECT_PREPARATION_INPUTS and result.value is not None:
+        if isinstance(result.value, InputSelection):
             self._collect_input_selection(result.value)
         elif result.status is TaskStatus.BLOCKED:
             # The failed prerequisite already reports its own blocking finding.
             self.report.findings.append(blocked_task_finding(result))
         elif not result.succeeded:
             self.report.findings.append(failed_task_finding(result))
-        else:
-            self._collect_findings(result)
+        elif result.value is not None:
+            self._collect_findings(result.name, result.value)
 
-    def _record_stage(self, result: TaskResult) -> None:
+    def _record_stage(self, result: TaskResult[DocumentPayload]) -> None:
         """Append the stage record of a task: its name, status and timing.
 
         The baseline build has one stage name whether it finished or crashed.
@@ -160,33 +165,20 @@ class TaskReporter:
             }
         )
 
-    def _collect_findings(self, result: TaskResult) -> None:
-        """Add the findings of a task that succeeded to the report.
-
-        Source-check findings enter untagged, without the root-selection findings when main
-        selection already reported them. Bibliography and manuscript check findings also enter
-        untagged; every other task tags its findings with its own name.
-
-        Args:
-            result: The result of the task.
-        """
-        if result.value is None:
-            return
-        if result.name == TaskName.SOURCE_CHECKS:
-            findings = result.value.findings
+    def _collect_findings(self, name: str, value: DocumentFindings) -> None:
+        """Use the payload's source tree and keep initial document findings untagged."""
+        if isinstance(value, SourceAnalysis):
+            findings = value.findings
             if self._main is None:
-                # Main selection already reported the same ambiguity with its candidates.
+                # Main selection already reported root ambiguity and the candidate list.
                 findings = [item for item in findings if item.rule not in _ROOT_SELECTION_RULES]
             self.report.findings.extend(self._unsilenced(findings))
-        elif result.name in _UNTAGGED_FINDING_TASKS:
-            self.report.findings.extend(self._unsilenced(result.value))
-        elif result.name == TaskName.FINAL_SOURCE_CHECKS:
-            checked = result.value
-            record_findings(
-                self.report, self._unsilenced(checked.findings, checked.root), result.name
-            )
+        elif isinstance(value, CheckedSources):
+            record_findings(self.report, self._unsilenced(value.findings, value.root), name)
+        elif name in _UNTAGGED_FINDING_TASKS:
+            self.report.findings.extend(self._unsilenced(value))
         else:
-            record_findings(self.report, self._unsilenced(result.value), result.name)
+            record_findings(self.report, self._unsilenced(value), name)
 
     def _unsilenced(
         self, findings: Iterable[Finding], source_root: Path | None = None

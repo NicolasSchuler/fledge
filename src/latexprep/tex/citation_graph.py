@@ -17,7 +17,7 @@ import re
 from bisect import bisect_left
 from collections import defaultdict
 from collections.abc import Iterable, Iterator, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import pairwise
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
@@ -63,12 +63,6 @@ from .tex_spans import (
 )
 
 _RESOURCE_COMMANDS = BIBLIOGRAPHY_RESOURCE_COMMANDS
-# The gaps that macro and category-code machinery leaves. In package code they are routine
-# and say nothing about the manuscript's citations, so only there they are dropped.
-_DEFINITION_GAP = "a macro definition of citation markup is not expanded"
-_EXECUTION_GAP = "macro or category-code execution is not expanded"
-_ENDINPUT_GAP = "endinput token buffering is unverified"
-_PACKAGE_MACHINERY_GAPS = frozenset({_DEFINITION_GAP, _EXECUTION_GAP, _ENDINPUT_GAP})
 # Entry fields that inherit metadata or refer to a parent entry.
 INHERITANCE_FIELDS = frozenset({"crossref", "xref", "xdata"})
 # Entry fields that name other entries' keys.
@@ -95,7 +89,8 @@ _EXECUTION = frozenset(
 _DYNAMIC = _DEFINITIONS | _EXECUTION
 # Substrings that make a command name or a definition body citation-relevant. A
 # plain \newcommand{\R}{\mathbb{R}} cannot influence bibliography evidence.
-_CITATION_MARKERS = ("cite", "nocite", "bibitem", "addbibresource", "bibliography")
+_BIBLIOGRAPHY_MARKERS = ("bibitem", "addbibresource", "bibliography")
+_CITATION_MARKERS = ("cite", *_BIBLIOGRAPHY_MARKERS)
 _FILTERS = frozenset(
     {
         "defbibfilter",
@@ -124,17 +119,33 @@ class Uncertainty:
     Attributes:
         message: What makes the evidence incomplete.
         already_reported: Whether the message restates a blocking source error.
+        citation_expansion: Whether observed citation keys alone resolve the gap.
     """
 
     message: str
     already_reported: bool = False
+    citation_expansion: bool = False
+
+
+# Routine package machinery says nothing about the manuscript's citations. Observed
+# keys can resolve missing citation expansions, but never resource or backend behavior.
+_DEFINITION_GAP = Uncertainty(
+    "a macro definition of citation markup is not expanded", citation_expansion=True
+)
+_RESOURCE_DEFINITION_GAP = Uncertainty("a macro definition of bibliography markup is not expanded")
+_EXECUTION_GAP = Uncertainty("macro or category-code execution is not expanded")
+_ENDINPUT_GAP = Uncertainty("endinput token buffering is unverified")
+_PACKAGE_MACHINERY_GAPS = frozenset(
+    {_DEFINITION_GAP, _RESOURCE_DEFINITION_GAP, _EXECUTION_GAP, _ENDINPUT_GAP}
+)
 
 
 def bounded_uncertainties(items: Iterable[Uncertainty]) -> list[Uncertainty]:
     """Merge uncertainties into distinct messages in sorted order, up to a listing limit.
 
-    Beyond the listing limit, only a count remains. A message is already reported when
-    any of its occurrences is.
+    A message is already reported when any of its occurrences is. Observed citations
+    can clear a group only when they resolve every occurrence. Keep unresolved gaps
+    visible ahead of citation-only gaps when the sample is truncated.
 
     Args:
         items: The uncertainties to merge.
@@ -143,15 +154,26 @@ def bounded_uncertainties(items: Iterable[Uncertainty]) -> list[Uncertainty]:
         The distinct uncertainties sorted by message, with those beyond the listing limit
         replaced by one that counts them.
     """
-    reported: dict[str, bool] = {}
+    reported: dict[str, Uncertainty] = {}
     for item in items:
-        reported[item.message] = reported.get(item.message, False) or item.already_reported
-    unique = [Uncertainty(message, reported[message]) for message in sorted(reported)]
+        previous = reported.get(item.message)
+        if previous is not None:
+            item = Uncertainty(
+                item.message,
+                already_reported=previous.already_reported or item.already_reported,
+                citation_expansion=previous.citation_expansion and item.citation_expansion,
+            )
+        reported[item.message] = item
+    unique = [reported[message] for message in sorted(reported)]
     if len(unique) > _MAX_LISTED_UNCERTAINTIES:
-        omitted = len(unique) - _MAX_LISTED_UNCERTAINTIES
+        unique.sort(key=lambda item: item.citation_expansion)
+        omitted = unique[_MAX_LISTED_UNCERTAINTIES:]
         return [
-            *unique[:_MAX_LISTED_UNCERTAINTIES],
-            Uncertainty(f"{omitted} further uncertainties omitted"),
+            *sorted(unique[:_MAX_LISTED_UNCERTAINTIES], key=lambda item: item.message),
+            Uncertainty(
+                f"{len(omitted)} further uncertainties omitted",
+                citation_expansion=all(item.citation_expansion for item in omitted),
+            ),
         ]
     return unique
 
@@ -206,6 +228,15 @@ class CitationGraph:
     def reasons(self) -> list[str]:
         """The messages of ``uncertainties``."""
         return uncertainty_messages(self.uncertainties)
+
+    @property
+    def uncertainties_after_observation(self) -> list[Uncertainty]:
+        """Return the citation gaps that persist after observing expanded keys in a build.
+
+        Key evidence resolves citation expansion alone. Resource and backend gaps
+        remain, as do the separate print filters in ``unused_uncertainties``.
+        """
+        return [gap for gap in self.uncertainties if not gap.citation_expansion]
 
     @property
     def unused_reasons(self) -> list[str]:
@@ -563,8 +594,39 @@ def _argument_specification_bodies(commands: list[Command]) -> Iterator[MacroDef
             yield MacroDefinition(named.name, body.start, body.end)
 
 
-def _citation_wrappers(inspection: SourceGraph, sources: dict[str, list[Command]]) -> set[str]:
-    """Find local definitions that can reach a citation, including through other wrappers."""
+class _Wrappers(NamedTuple):
+    """Project-defined macros and environments that reach citations or bibliography commands.
+
+    Attributes:
+        citation: Definitions that reach only citation commands (resolved by observed keys).
+        resource: Definitions that reach bibliography/bibitem commands (never resolved by
+            observed keys alone).
+    """
+
+    citation: set[str]
+    resource: set[str]
+
+
+def _bibliography_by_name(name: str) -> bool:
+    """Return whether ``name`` names a bibliography resource or inline ``bibitem`` command."""
+    lowered = name.lower()
+    return any(marker in lowered for marker in _BIBLIOGRAPHY_MARKERS)
+
+
+def _reachable_wrappers(callers: dict[str, set[str]], seeds: list[str]) -> set[str]:
+    """Return every local definition that can transitively reach any command in ``seeds``."""
+    pending = list(seeds)
+    wrappers: set[str] = set()
+    while pending:
+        cancellation_point()
+        new = callers[pending.pop()] - wrappers
+        wrappers.update(new)
+        pending.extend(new)
+    return wrappers
+
+
+def _citation_wrappers(inspection: SourceGraph, sources: dict[str, list[Command]]) -> _Wrappers:
+    """Find local definitions that can reach citations or bibliography commands."""
     callers: dict[str, set[str]] = defaultdict(set)
     for path, commands in sources.items():
         cancellation_point()
@@ -578,17 +640,22 @@ def _citation_wrappers(inspection: SourceGraph, sources: dict[str, list[Command]
             last = bisect_left(starts, definition.end)
             for command in commands[first:last]:
                 callers[_invoked_name(command)].add(definition.name)
-    pending = [name for name in callers if _cites_by_name(name)]
-    wrappers: set[str] = set()
-    while pending:
-        cancellation_point()
-        new = callers[pending.pop()] - wrappers
-        wrappers.update(new)
-        pending.extend(new)
-    return wrappers
+    resource_seeds = [name for name in callers if _bibliography_by_name(name)]
+    citation_seeds = [name for name in callers if _cites_by_name(name)]
+    resource = _reachable_wrappers(callers, resource_seeds)
+    citation = _reachable_wrappers(callers, citation_seeds) - resource
+    return _Wrappers(citation, resource)
 
 
-def _execution_gaps(command: Command, spans: list[tuple[int, int]]) -> Iterator[str]:
+def _definition_gap(markup: str) -> Uncertainty:
+    """Distinguish a citation wrapper from a definition that could supply resources or keys."""
+    lowered = markup.lower()
+    if any(marker in lowered for marker in _BIBLIOGRAPHY_MARKERS):
+        return _RESOURCE_DEFINITION_GAP
+    return _DEFINITION_GAP
+
+
+def _execution_gaps(command: Command, spans: list[tuple[int, int]]) -> Iterator[Uncertainty]:
     """Describe the constructs around one command that lexical inspection cannot follow.
 
     Args:
@@ -603,16 +670,16 @@ def _execution_gaps(command: Command, spans: list[tuple[int, int]]) -> Iterator[
         # \ifx\citeauthoryear\undefined, runs nothing; a definition of one changes
         # what later citations do, as \def\cite does.
         if command.named_by in _DEFINITIONS and _cites_by_name(command.name):
-            yield _DEFINITION_GAP
+            yield _definition_gap(command.name)
         return
     if command.name == "subfile":
-        yield "subfile bibliography content context is unsupported"
+        yield Uncertainty("subfile bibliography content context is unsupported")
     if _cites_by_name(command.name) and in_conditional(spans, command.start):
-        yield "conditional citation or bibliography execution is not expanded"
-    if command.name in _DEFINITIONS and _citation_marked(
-        " ".join(item.value for item in (*command.arguments, *command.options))
-    ):
-        yield _DEFINITION_GAP
+        yield Uncertainty("conditional citation or bibliography execution is not expanded")
+    if command.name in _DEFINITIONS:
+        markup = " ".join(item.value for item in (*command.arguments, *command.options))
+        if _citation_marked(markup):
+            yield _definition_gap(markup)
     if command.name in _EXECUTION:
         yield _EXECUTION_GAP
     if command.name == "endinput":
@@ -624,7 +691,7 @@ def _execution_gaps(command: Command, spans: list[tuple[int, int]]) -> Iterator[
         and command.arguments
         and command.arguments[0].value.strip() in {"refsection", "refsegment"}
     ):
-        yield "bibliography scope/filter is unsupported"
+        yield Uncertainty("bibliography scope/filter is unsupported")
 
 
 def _citation_shape_gaps(
@@ -649,6 +716,22 @@ def _citation_shape_gaps(
         yield "multicite exceeds lexical argument coverage"
 
 
+def _wrapper_uncertainty(command: Command, wrappers: _Wrappers) -> Uncertainty | None:
+    """Return the uncertainty if ``command`` invokes a local citation or bibliography wrapper."""
+    invoked = _invoked_name(command)
+    if invoked in wrappers.resource:
+        return Uncertainty(
+            f"bibliography-bearing command \\{command.name} is not expanded",
+            citation_expansion=False,
+        )
+    if invoked in wrappers.citation:
+        return Uncertainty(
+            f"citation-bearing command \\{command.name} is not expanded",
+            citation_expansion=True,
+        )
+    return None
+
+
 def _read_citation(
     graph: CitationGraph,
     name: str,
@@ -656,8 +739,8 @@ def _read_citation(
     command: Command,
     *,
     in_place: bool,
-    wrappers: set[str],
-) -> Iterator[str]:
+    wrappers: _Wrappers,
+) -> Iterator[Uncertainty]:
     r"""Record the literal keys of a citation or \bibitem; yield what stays unverified.
 
     A ``nocite`` of ``*`` sets ``nocite_all``, and the keys of a ``bibitem`` become
@@ -670,14 +753,14 @@ def _read_citation(
         source: The parsed source.
         command: The command to read.
         in_place: Whether the command runs where it stands (``runs_in_place``).
-
-        wrappers: Project-defined commands and environments that can reach citations.
+        wrappers: Project-defined commands and environments that reach citations or
+            bibliography declarations.
 
     Yields:
-        A description of each unverified aspect of the command.
+        A structured uncertainty for each unverified aspect of the command.
     """
-    if _invoked_name(command) in wrappers:
-        yield f"citation-bearing command \\{command.name} is not expanded"
+    if (wrapped := _wrapper_uncertainty(command, wrappers)) is not None:
+        yield wrapped
         return
     lowered = command.name.lower()
     multicite = lowered in MULTICITE_COMMANDS
@@ -688,14 +771,18 @@ def _read_citation(
             and command.name not in _DYNAMIC
             and command.name not in CITATION_STYLE_COMMANDS
         ):
-            yield f"unsupported citation-like command \\{command.name}"
+            yield Uncertainty(
+                f"unsupported citation-like command \\{command.name}",
+                citation_expansion=True,
+            )
         return
     arguments = command.arguments if multicite else command.arguments[:1]
-    yield from _citation_shape_gaps(command, arguments, multicite=multicite, in_place=in_place)
+    for reason in _citation_shape_gaps(command, arguments, multicite=multicite, in_place=in_place):
+        yield Uncertainty(reason, citation_expansion=not inline)
     for argument in arguments:
         keys = citation_keys(argument.value)
         if keys is None or source.text[argument.start : argument.end] != argument.value:
-            yield "citation key contains dynamic markup"
+            yield Uncertainty("citation key contains dynamic markup", citation_expansion=not inline)
             continue
         for key in keys:
             if key == "*" and lowered == "nocite":
@@ -771,12 +858,10 @@ def build_citation_graph(
                 # A definition body in package code runs only where the macro is used, and
                 # a use of a citation-bearing macro in the document text is a gap there.
                 continue
-            gaps = [
-                *_execution_gaps(command, spans),
-                *(
-                    ()
-                    if command.named
-                    else _read_citation(
+            gaps = list(_execution_gaps(command, spans))
+            if not command.named:
+                gaps.extend(
+                    _read_citation(
                         graph,
                         name,
                         source,
@@ -784,13 +869,14 @@ def build_citation_graph(
                         in_place=runs_in_place(command, definitions, defined),
                         wrappers=wrappers,
                     )
-                ),
-            ]
+                )
             if name in package_code:
                 # Package code keeps its citation and resource gaps, but its macro and
                 # category-code machinery is not a gap in the manuscript's citations.
                 gaps = [gap for gap in gaps if gap not in _PACKAGE_MACHINERY_GAPS]
-            uncertainties.extend(Uncertainty(f"{name}:{command.line}: {gap}") for gap in gaps)
+            uncertainties.extend(
+                replace(gap, message=f"{name}:{command.line}: {gap.message}") for gap in gaps
+            )
             if command.name == "printbibliography" and command.options:
                 unused.append(
                     Uncertainty(

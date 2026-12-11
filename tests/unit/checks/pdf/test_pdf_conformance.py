@@ -6,8 +6,10 @@ import asyncio
 import json
 import tempfile
 import unittest
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import NoReturn, cast
+from typing import Any, NoReturn, cast
+from unittest.mock import patch
 
 from latexprep.checks.bibliography.biber_datamodel import (
     check_biber_datamodel,
@@ -17,7 +19,9 @@ from latexprep.checks.manuscript.word_count import (
     check_manuscript_word_count,
     parse_texcount_brief,
 )
+from latexprep.checks.pdf._print_and_conformance import measure_verapdf_conformance
 from latexprep.checks.pdf.measurements import measure_pdf_policies
+from latexprep.checks.pdf.tools import PdfToolSession
 from latexprep.checks.style.prose_lint import lint_prose_with_tool
 from latexprep.core.errors import ToolUnavailableError
 from latexprep.core.options.bibliography_options import BibliographyOptions
@@ -26,12 +30,124 @@ from latexprep.core.options.pdf_check_options import PdfCheckOptions
 from latexprep.core.resource_budget import ResourceBudget
 from latexprep.core.rules.pdf_rule_names import PdfRule
 from latexprep.core.settings import Settings
+from latexprep.runtime.command_runner import CommandResult, CommandRunner
+from latexprep.runtime.jvm_launcher import JVM_OPEN_FILES, JvmClasspathToolSpec
 from latexprep.runtime.runner import ToolRunner
+from latexprep.runtime.sandbox import SeatbeltSandbox
+from latexprep.runtime.toolchain import Toolchain
 from latexprep.workflow.job_context import DocumentBackends, JobCommand, JobContext, JobRequest
 from latexprep.workflow.optional_tool_tasks import optional_tool_tasks
 from latexprep.workflow.scheduler import Scheduler
 from tests.fakes import FakeCommandRunner, Reply, ToolCall
 from tests.pdf_fakes import DetailRunner, object_json, trace_xml
+from tests.support import AsyncProjectTestCase
+
+
+@dataclass(slots=True)
+class _WrappedRunner:
+    """Forward the runner interface without taking ownership of its prepared tools."""
+
+    inner: CommandRunner
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.inner, name)
+
+
+class WrappedLaunchTests(AsyncProjectTestCase):
+    """Launch policy belongs to the underlying runner, including through a decorator."""
+
+    async def asyncSetUp(self) -> None:
+        await super().asyncSetUp()
+        self.enterContext(
+            patch("latexprep.runtime.toolchain.shutil.which", side_effect=AssertionError)
+        )
+        self.source = self.root / "source"
+        self.write("source/main.tex", "\\documentclass{article}\\bibliography{refs}")
+        self.write("source/refs.bib", "@misc{demo,title={A}}")
+        self.write("paper.pdf", b"%PDF-1.7\n%%EOF\n")
+        self.installed = self.root / "installed-biber"
+        self.installed.write_bytes(b"fixture executable")
+        self.runner = ToolRunner(
+            sandbox=SeatbeltSandbox(),
+            toolchain=Toolchain(frozenset(), frozenset(), {"biber": self.installed}),
+        )
+        self.wrapped = cast(CommandRunner, _WrappedRunner(self.runner))
+
+    async def test_wrapped_and_direct_biber_use_one_sealed_copy(self) -> None:
+        scripted = FakeCommandRunner()
+        with patch.object(self.runner, "run", scripted.run):
+            first = await check_biber_datamodel(
+                self.source, "main.tex", self.root / "one", self.wrapped
+            )
+            self.assertEqual(first[0].status, "passed")
+            self.assertEqual(scripted.probes, ["biber"])
+            sealed = self.runner.toolchain.resolve("biber")
+            self.assertNotEqual(sealed, self.installed)
+            self.assertFalse(sealed.stat().st_mode & 0o222)
+            second = await check_biber_datamodel(
+                self.source, "main.tex", self.root / "two", self.runner
+            )
+        self.assertEqual(second[0].status, "passed")
+        self.assertEqual(scripted.probes, ["biber"])
+        self.assertEqual([argv[0] for argv in scripted.commands], [str(sealed), str(sealed)])
+        (grant,) = self.runner._matching_sealed_executables(scripted.commands[0])
+        self.assertEqual(grant.executable, sealed)
+        self.assertFalse(grant.allow_workspace_payload)
+
+    async def test_wrapped_biber_cannot_fall_back_after_a_preparation_failure(self) -> None:
+        self.installed.write_bytes(b"bad")
+        scripted = FakeCommandRunner()
+        with patch.object(self.runner, "run", scripted.run):
+            findings = await check_biber_datamodel(
+                self.source, "main.tex", self.root / "work", self.wrapped
+            )
+        self.assertEqual(findings[0].status, "inconclusive")
+        self.assertEqual(scripted.calls, [])
+
+    async def test_wrapped_and_direct_verapdf_keep_the_same_jvm_limits_and_grants(self) -> None:
+        spec = JvmClasspathToolSpec(
+            "verapdf",
+            Path("/fixture/java"),
+            Path("/fixture"),
+            (Path("/fixture/cli.jar"),),
+            "org.verapdf.apps.GreenfieldCliWrapper",
+        )
+        session = await PdfToolSession.open(
+            self.root / "session", {"document": self.root / "paper.pdf"}, self.wrapped, None
+        )
+        options = PdfCheckOptions(verapdf_profile="ua2")
+        rules = {PdfRule.VERAPDF_CONFORMANCE}
+        output = '{"report":{"jobs":[{"validationResult":[{"compliant":true}]}]}}'
+        result = CommandResult(0, output, "", resolved_command=[str(spec.java_executable)])
+        with (
+            patch("latexprep.runtime.jvm_launcher.resolve_verapdf_jvm", return_value=spec),
+            patch.object(self.runner, "run", return_value=result) as run,
+        ):
+            wrapped = await measure_verapdf_conformance(session, 1, options, rules)
+            self.assertEqual(wrapped[0].status, "passed")
+            self.assertEqual(run.await_args_list[0].args[0][0], str(spec.java_executable))
+            direct = await measure_verapdf_conformance(
+                replace(session, runner=self.runner), 1, options, rules
+            )
+        self.assertEqual(wrapped, direct)
+        first, second = run.await_args_list
+        self.assertEqual(first, second)
+        self.assertTrue(first.kwargs["options"].jvm_mode)
+        self.assertEqual(first.kwargs["options"].open_files, JVM_OPEN_FILES)
+        self.assertEqual(first.kwargs["readonly_inputs"], (session.inputs["document"],))
+
+    async def test_scripted_commands_need_no_host_discovery(self) -> None:
+        output = '{"report":{"jobs":[{"validationResult":[{"compliant":true}]}]}}'
+        scripted = FakeCommandRunner(replies={"verapdf": output})
+        wrapped = cast(CommandRunner, _WrappedRunner(scripted))
+        await check_biber_datamodel(self.source, "main.tex", self.root / "work", wrapped)
+        session = await PdfToolSession.open(
+            self.root / "session", {"document": self.root / "paper.pdf"}, wrapped, None
+        )
+        await measure_verapdf_conformance(
+            session, 1, PdfCheckOptions(verapdf_profile="ua2"), {PdfRule.VERAPDF_CONFORMANCE}
+        )
+        self.assertEqual([call.tool for call in scripted.calls], ["biber", "verapdf"])
 
 
 def _raise_missing(tool: str) -> NoReturn:
@@ -519,7 +635,6 @@ class PdfConformanceAndToolAdapterTests(unittest.TestCase):
                 work,
                 cast("ToolRunner", runner),
                 budget,
-                lambda _msg: None,
                 backends=DocumentBackends(),
             )
             tasks = optional_tool_tasks(context, lambda: proj, "main.tex")

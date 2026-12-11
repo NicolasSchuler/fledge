@@ -17,7 +17,7 @@ from ..core.text_edits import with_bom
 from ..core.twin_model import TwinFormat
 from ..tex.analysed_source import AnalysedSource
 from ..tex.literal_text import RANGE_REFERENCE_COMMANDS
-from ..tex.source_loading import MAX_SOURCE_BYTES
+from ..tex.source_loading import MAX_SOURCE_BYTES, ParsedSource
 from ..tex.tex_commands import MULTICITE_COMMANDS, PRINTED_CITATION_COMMANDS, with_capitalized_forms
 
 _FMT_COMMANDS = frozenset({"emph", "textbf", "textit", "textsl"})
@@ -145,6 +145,65 @@ def _stage_verification_snapshot(
             target.write_text(content, encoding="utf-8")
 
 
+def _protected_regions(
+    source: ParsedSource,
+    *,
+    allow_inline_reorder: bool,
+    allow_comment_reorder: bool = False,
+) -> tuple[list[str], Counter[str]]:
+    """Keep comment and literal bytes in order, allowing only movable inline slots to reorder.
+
+    Args:
+        source: One UTF-8 source whose original line endings and lexical offsets are intact.
+        allow_inline_reorder: Whether a block rewrite can move an inline literal with its prose.
+        allow_comment_reorder: Whether comments may reorder (e.g. hoisted comments or comments
+            inside reordered Tier-3 slots) while retaining exact text and multiplicity.
+
+    Returns:
+        The fixed regions in source order and the exact multiplicities of movable regions.
+    """
+    fixed: list[str] = []
+    movable: Counter[str] = Counter()
+    for region in source.regions:
+        raw = source.text[region.start : region.end]
+        if (
+            allow_inline_reorder
+            and region.kind == "literal"
+            and not region.is_environment(source.text)
+        ) or (allow_comment_reorder and region.kind == "comment"):
+            movable[raw] += 1
+        else:
+            fixed.append(raw)
+    return fixed, movable
+
+
+def _check_protected_regions(
+    before: AnalysedSource,
+    after: AnalysedSource,
+    patched_texts: Mapping[str, str],
+    *,
+    allow_inline_reorder: bool,
+    allow_comment_reorder: bool = False,
+) -> str | None:
+    """Verify every patched source retained its masked comments and literals."""
+    for rel in sorted(patched_texts):
+        original = before.graph.sources.get(rel)
+        updated = after.graph.sources.get(rel)
+        if original is None or updated is None or original.foreign or updated.foreign:
+            return f"Could not verify protected regions in {rel!r}."
+        if _protected_regions(
+            original,
+            allow_inline_reorder=allow_inline_reorder,
+            allow_comment_reorder=allow_comment_reorder,
+        ) != _protected_regions(
+            updated,
+            allow_inline_reorder=allow_inline_reorder,
+            allow_comment_reorder=allow_comment_reorder,
+        ):
+            return f"Protected comments or literal text changed in {rel!r}."
+    return None
+
+
 def _check_brace_balance(
     before: AnalysedSource, after: AnalysedSource, patched_texts: Mapping[str, str]
 ) -> str | None:
@@ -169,6 +228,7 @@ def verify_patched_sources(
     fmt: TwinFormat,
     allow_item_delta: bool = False,
     allow_inline_reorder: bool = False,
+    allow_comment_reorder: bool = False,
 ) -> tuple[bool, bool, str | None]:
     """Verify patched sources parse cleanly and keep protected commands and braces intact."""
     before = AnalysedSource(root, main_file)
@@ -189,6 +249,15 @@ def verify_patched_sources(
         )
         if new_uncertainties:
             return False, False, "Patched manuscript introduced source-graph uncertainty."
+        region_error = _check_protected_regions(
+            before,
+            after,
+            patched_texts,
+            allow_inline_reorder=allow_inline_reorder,
+            allow_comment_reorder=allow_comment_reorder,
+        )
+        if region_error is not None:
+            return True, False, region_error
 
         allow_fmt = fmt == "md"
         before_full, before_struct = _protected_command_signature(

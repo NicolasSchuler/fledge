@@ -37,7 +37,14 @@ from latexprep.workflow.publication import VerifiedPackage
 from latexprep.workflow.review_policy import ReportingOptions, ReviewRule
 from latexprep.workflow.staging import stage_document
 from tests.pdf_fakes import FakePdfRunner
-from tests.support import controlled_backends, fake_build, fake_build_result, minimal_project
+from tests.support import (
+    controlled_backends,
+    fake_build,
+    fake_build_result,
+    minimal_project,
+    passed_comparison,
+    passed_inspection,
+)
 
 
 def supplement_failing_with(problem: Finding) -> Callable[..., Awaitable[BuildResult]]:
@@ -81,6 +88,27 @@ class MultiDocumentTests(unittest.IsolatedAsyncioTestCase):
             )
         )
 
+    async def test_progress_distinguishes_documents_and_preserves_string_callbacks(self):
+        from latexprep.workflow import JobProgress
+
+        events = []
+        request = JobRequest(JobCommand.CHECK, self.source, self.settings)
+        await run_job(request, JobProgress(events.append), backends=controlled_backends())
+        builds = [event for event in events if event.build]
+        self.assertEqual({event.document for event in builds}, {"paper", "supplement"})
+        for document in ("paper", "supplement"):
+            stages = [event for event in builds if event.document == document]
+            self.assertEqual([event.kind for event in stages], ["started", "finished"])
+            self.assertEqual(stages[0].stage, stages[1].stage)
+            self.assertEqual(stages[1].status, "succeeded")
+            self.assertGreaterEqual(stages[1].elapsed_seconds, 0)
+        messages = []
+        await run_job(request, messages.append, backends=controlled_backends())
+        self.assertIn("paper: Starting baseline build", messages)
+        self.assertTrue(
+            any(s.startswith("supplement: baseline build: succeeded (") for s in messages)
+        )
+
     async def test_every_document_rebuilds_own_archive_and_releases_together(self):
         visits = []
 
@@ -94,6 +122,7 @@ class MultiDocumentTests(unittest.IsolatedAsyncioTestCase):
             backends=backends,
         )
         self.assertEqual(report.outcome, "passed", report.to_dict())
+        self.assertIn("archive rebuilds for 2 of 2", report.scope)
         # Each document builds its baseline and its archive; staging changed nothing, so the
         # transformed rebuild is skipped.
         self.assertEqual(len(visits), 4)
@@ -107,6 +136,29 @@ class MultiDocumentTests(unittest.IsolatedAsyncioTestCase):
             any(item.code == "PKG301" and item.status == "passed" for item in report.findings)
         )
         self.assertTrue((self.base / "out/report.json").is_file())
+
+    async def test_scope_reports_only_the_stages_that_completed(self):
+        for command, dry_run in (
+            (JobCommand.INSPECT, False),
+            (JobCommand.CHECK, False),
+            (JobCommand.PREPARE, True),
+        ):
+            with self.subTest(command=command):
+                report = await run_job(
+                    JobRequest(command, self.source, self.settings, dry_run=dry_run),
+                    backends=controlled_backends(),
+                )
+                self.assertIn("source checks for 2 of 2", report.scope)
+                self.assertIn("bibliography checks for 2 of 2", report.scope)
+                self.assertNotIn("archive", report.scope)
+                if command is JobCommand.INSPECT:
+                    self.assertNotIn("build", report.scope)
+                    self.assertNotIn("PDF", report.scope)
+                else:
+                    self.assertIn("baseline builds for 2 of 2", report.scope)
+                    self.assertIn("PDF inspections for 2 of 2", report.scope)
+                if dry_run:
+                    self.assertIn("preparation plan", report.scope)
 
     async def test_interruption_retains_completed_and_partial_documents_in_configured_order(self):
         for stop in ("cancel", "deadline", "resource"):
@@ -235,7 +287,7 @@ class MultiDocumentTests(unittest.IsolatedAsyncioTestCase):
         page_policy = Finding("pdf.page_limit", "Too many pages", severity="error")
         report = await run_job(
             JobRequest(JobCommand.PREPARE, self.source, settings, self.base / "out"),
-            backends=controlled_backends(inspect_pdf=[page_policy]),
+            backends=controlled_backends(inspect_pdf=[*passed_inspection(), page_policy]),
         )
         self.assertEqual(report.outcome, "accepted_exceptions", report.to_dict())
         self.assertTrue(report.submission_written)
@@ -298,6 +350,7 @@ class MultiDocumentTests(unittest.IsolatedAsyncioTestCase):
             backends=backends,
         )
         self.assertEqual(report.outcome, "blocked")
+        self.assertIn("archive rebuilds for 1 of 2", report.scope)
         self.assertFalse((self.base / "out").exists())
         self.assertTrue(
             any(item.code == "PKG301" and item.status == "failed" for item in report.findings)
@@ -496,7 +549,7 @@ class BaselineStabilityTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_identical_repeats_pass_and_do_not_relax_archive_comparison(self):
-        compare = AsyncMock(return_value=[])
+        compare = AsyncMock(return_value=passed_comparison())
         backends = controlled_backends(compare_pdfs=compare)
         report = await run_job(
             JobRequest(JobCommand.PREPARE, self.source, self.settings, self.base / "out"),

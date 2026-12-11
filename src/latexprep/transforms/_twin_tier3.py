@@ -58,6 +58,8 @@ class ReconcileUnit:
     edits: tuple[TextEdit, ...] = ()
     advisory: str | None = None
     absorbed_footnote_offsets: tuple[int, ...] = ()
+    # Each occurrence of an included block owns its ordered run of new paragraphs or items.
+    insertion_after: str | None = None
 
 
 def conflict_unit(block: TwinBlock, code: str, reason: str, edited_body: str) -> ReconcileUnit:

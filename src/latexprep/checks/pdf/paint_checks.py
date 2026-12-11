@@ -431,25 +431,45 @@ def _contrast_findings(trace: TracedDocument, options: PdfCheckOptions) -> list[
     return result
 
 
+def _ctm_linear(text_node: ET.Element) -> tuple[float, float, float, float] | None:
+    """Return the linear 2x2 part of ``text_node``'s CTM, or ``None`` if malformed."""
+    raw = text_node.get("transform")
+    if raw is None:
+        return 1.0, 0.0, 0.0, 1.0
+    parts = raw.split()
+    if len(parts) != 6:
+        return None
+    ca, cb, cc, cd = (finite_number(part) for part in parts[:4])
+    finite_number(parts[4])
+    finite_number(parts[5])
+    return ca, cb, cc, cd
+
+
 def effective_span_font_size(text_node: ET.Element, span: ET.Element) -> float | None:
     """Return effective placed font size in points from MuPDF ``trm`` and ``transform``."""
+    ctm = _ctm_linear(text_node)
+    if ctm is None:
+        return None
+    ca, cb, cc, cd = ctm
     raw_trm = span.get("trm")
     if raw_trm is not None:
         parts = raw_trm.split()
-        if len(parts) == 4:
-            ta, tb, tc, td = (finite_number(part) for part in parts)
-            raw_ctm = (text_node.get("transform") or "").split()
-            if len(raw_ctm) == 6:
-                ca, cb, cc, cd = (finite_number(part) for part in raw_ctm[:4])
-            else:
-                ca, cb, cc, cd = 1.0, 0.0, 0.0, 1.0
-            sx = math.hypot(ta * ca + tb * cc, ta * cb + tb * cd)
-            sy = math.hypot(tc * ca + td * cc, tc * cb + td * cd)
-            size = min(sx, sy) if sx > 0 and sy > 0 else max(sx, sy)
-            return size if size > 0 else None
+        if len(parts) != 4:
+            return None
+        ta, tb, tc, td = (finite_number(part) for part in parts)
+        sx = math.hypot(ta * ca + tb * cc, ta * cb + tb * cd)
+        sy = math.hypot(tc * ca + td * cc, tc * cb + td * cd)
+        size = min(sx, sy) if sx > 0 and sy > 0 else max(sx, sy)
+        return size if size > 0 else None
     raw_size = span.get("size")
     if raw_size is not None:
-        size = finite_number(raw_size)
+        base = finite_number(raw_size)
+        if base <= 0:
+            return None
+        sx = math.hypot(ca, cb)
+        sy = math.hypot(cc, cd)
+        scale = min(sx, sy) if sx > 0 and sy > 0 else max(sx, sy)
+        size = base * scale
         return size if size > 0 else None
     return None
 

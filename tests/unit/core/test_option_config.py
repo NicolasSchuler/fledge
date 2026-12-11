@@ -229,6 +229,23 @@ class RequireUniqueStringsTests(KitTestCase):
             "x lists 'a', 'b' more than once",
         )
 
+    def test_distinct_entries_do_not_require_pairwise_comparisons(self) -> None:
+        comparisons = 0
+
+        class Entry(str):
+            """Count comparisons between normally hashed options without timing a run."""
+
+            __hash__ = str.__hash__
+
+            def __eq__(self, other: object) -> bool:
+                nonlocal comparisons
+                comparisons += 1
+                return super().__eq__(other)
+
+        values = tuple(Entry(f"value-{index}") for index in range(512))
+        require_unique_strings("x", values)
+        self.assertLess(comparisons, 4 * len(values))
+
     def test_surrounding_whitespace_is_rejected_unless_allowed(self) -> None:
         with self.assertRaisesRegex(SettingsError, "x entry ' a' must not start or end with white"):
             require_unique_strings("x", (" a",))

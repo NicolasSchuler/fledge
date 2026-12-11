@@ -11,7 +11,8 @@ from unittest.mock import patch
 
 from rich.console import Console
 
-from latexprep.cli.terminal_progress import ProgressEvent, TerminalProgress, read_progress_message
+from latexprep.cli.terminal_progress import TerminalProgress
+from latexprep.workflow import JobProgress, ProgressEvent
 
 
 class TerminalBuffer(StringIO):
@@ -37,96 +38,75 @@ class FakeClock:
         return self.now
 
 
-# The messages of a short `check` run, as the job emits them.
+REBUILD = "Rebuilding the paper from the ZIP"
 CHECK_RUN = (
     "Copying your project",
-    "Starting baseline build",
-    "Starting source checks",
-    "Starting source privacy and bundle checks",
-    "source checks: succeeded (0.0s)",
-    "source privacy and bundle checks: succeeded (0.1s)",
-    "baseline build: succeeded (4.7s)",
-    "Starting baseline PDF inspection",
-    "baseline PDF inspection: failed (0.3s)",
-    "Rebuilding the paper from the ZIP",
-    "Rebuilding the paper from the ZIP: succeeded (3.9s)",
+    ProgressEvent("started", "baseline build", build=True),
+    ProgressEvent("started", "source checks"),
+    ProgressEvent("started", "source privacy and bundle checks"),
+    ProgressEvent("finished", "source checks", status="succeeded"),
+    ProgressEvent(
+        "finished", "source privacy and bundle checks", status="succeeded", elapsed_seconds=0.1
+    ),
+    ProgressEvent(
+        "finished", "baseline build", build=True, status="succeeded", elapsed_seconds=4.7
+    ),
+    ProgressEvent("started", "baseline PDF inspection"),
+    ProgressEvent("finished", "baseline PDF inspection", status="failed", elapsed_seconds=0.3),
+    ProgressEvent("started", "archive", label=REBUILD, build=True),
+    ProgressEvent(
+        "finished", "archive", label=REBUILD, build=True, status="succeeded", elapsed_seconds=3.9
+    ),
     "Writing the verified submission",
 )
 
 
 class ProgressMessageTests(unittest.TestCase):
-    """How a progress message is read: stage events, phases, wording and phase level."""
+    """The string adapter uses the original words and preserves literal phase messages."""
 
-    def test_messages_are_read_as_stage_events_or_phases(self):
-        cases = (
-            ("Starting baseline build", "started", "baseline build", "Starting baseline build"),
-            ("Cancelled source checks", "cancelled", "source checks", "Cancelled source checks"),
-            (
-                "source checks: succeeded (0.1s)",
-                "finished",
-                "source checks",
-                "source checks: done (0.1s)",
-            ),
-            (
-                "baseline build: failed (4.0s)",
-                "finished",
-                "baseline build",
-                "baseline build: failed (4.0s)",
-            ),
-            (
-                "source checks: done, 1 error, 2 warnings (0.1s)",
-                "finished",
-                "source checks",
-                "source checks: done, 1 error, 2 warnings (0.1s)",
-            ),
-            (
-                "paper: Starting baseline build",
-                "started",
-                "paper: baseline build",
-                "paper: Starting baseline build",
-            ),
-            (
-                "paper: baseline build: succeeded (2.0s)",
-                "finished",
-                "paper: baseline build",
-                "paper: baseline build: done (2.0s)",
-            ),
-            (
-                "Rebuilding the paper from the ZIP",
-                "phase",
-                "Rebuilding the paper from the ZIP",
-                None,
-            ),
-            (
-                "paper: Rebuilding the paper from the ZIP: failed (3.9s)",
-                "finished",
-                "paper: Rebuilding the paper from the ZIP",
-                None,
-            ),
+    def test_string_callback_gets_the_original_stage_messages(self):
+        lines = []
+        emit = JobProgress.adapt(lines.append)
+        for event in CHECK_RUN:
+            emit(event)
+        emit(ProgressEvent("cancelled", "source checks", document="paper"))
+        self.assertEqual(
+            lines,
+            [
+                "Copying your project",
+                "Starting baseline build",
+                "Starting source checks",
+                "Starting source privacy and bundle checks",
+                "source checks: succeeded (0.0s)",
+                "source privacy and bundle checks: succeeded (0.1s)",
+                "baseline build: succeeded (4.7s)",
+                "Starting baseline PDF inspection",
+                "baseline PDF inspection: failed (0.3s)",
+                REBUILD,
+                f"{REBUILD}: succeeded (3.9s)",
+                "Writing the verified submission",
+                "paper: Cancelled source checks",
+            ],
         )
-        for message, kind, stage, text in cases:
-            with self.subTest(message=message):
-                event = read_progress_message(message)
-                self.assertEqual((event.kind, event.stage), (kind, stage))
-                self.assertEqual(event.text, text or message)
 
-    def test_phase_level_means_phases_builds_cancellations_and_unclean_endings(self):
-        expected = {
-            "Copying your project": True,
-            "Starting baseline build": True,
-            "Starting source checks": False,
-            "source checks: succeeded (0.0s)": False,
-            "source checks: done, 1 error (0.0s)": True,
-            "baseline PDF inspection: failed (0.3s)": True,
-            "Rebuilding the paper from the ZIP: succeeded (3.9s)": True,
-            "paper: Rebuilding the paper from the ZIP: succeeded (3.9s)": True,
-            "paper: baseline build: succeeded (2.0s)": True,
-            "Cancelled source checks": True,
-        }
-        for message, phase_level in expected.items():
-            with self.subTest(message=message):
-                self.assertEqual(read_progress_message(message).phase_level, phase_level)
-        self.assertTrue(ProgressEvent("phase", "x", "x").clean)
+    def test_wording_does_not_determine_stage_kind_or_importance(self):
+        output = StringIO()
+        with TerminalProgress(Console(file=output, width=100)) as update:
+            assert update is not None
+            update("Starting source checks")
+            update("source checks: succeeded (5.0s)")
+            update(ProgressEvent("started", "small build"))
+            update(ProgressEvent("started", "compile", label="Typesetting", build=True))
+            update(ProgressEvent("cancelled", "compile", document="supplement"))
+        self.assertEqual(
+            output.getvalue().splitlines(),
+            [
+                "Starting source checks",
+                "source checks: succeeded (5.0s)",
+                "Typesetting",
+                "supplement: Cancelled compile",
+            ],
+        )
 
 
 class RedirectedProgressTests(unittest.TestCase):
@@ -135,7 +115,7 @@ class RedirectedProgressTests(unittest.TestCase):
     def test_redirected_progress_prints_phase_level_lines_only(self):
         output = StringIO()
         with TerminalProgress(Console(file=output, width=100, markup=True)) as update:
-            self.assertIsNotNone(update)
+            assert update is not None
             for message in CHECK_RUN:
                 update(message)
         self.assertEqual(
@@ -170,8 +150,8 @@ class RedirectedProgressTests(unittest.TestCase):
             output = TerminalBuffer()
             with TerminalProgress(Console(file=output)) as update:
                 assert update is not None
-                update("Starting baseline build")
-                update("Starting source checks")
+                update(ProgressEvent("started", "baseline build", build=True))
+                update(ProgressEvent("started", "source checks"))
             self.assertEqual(output.getvalue(), "Starting baseline build\n")
 
     def test_quiet_progress_ignores_updates(self):
@@ -179,8 +159,8 @@ class RedirectedProgressTests(unittest.TestCase):
         progress = TerminalProgress(
             Console(file=output, force_terminal=True, color_system=None), quiet=True
         )
-        progress.update("Starting baseline build")
-        progress.update("Rebuilding the paper from the ZIP")
+        progress.update(ProgressEvent("started", "baseline build", build=True))
+        progress.update(ProgressEvent("started", "archive", label=REBUILD, build=True))
         self.assertEqual(output.getvalue(), "")
         self.assertEqual(progress.describe().plain, "Starting")
 
@@ -209,30 +189,62 @@ class LiveProgressTests(unittest.TestCase):
             update("Copying your project")
             clock.now += 1
             self.assertEqual(progress.describe().plain, "Copying your project (1s)")
-            update("Starting baseline build")
-            update("Starting source checks")
-            update("Starting source privacy and bundle checks")
+            update(ProgressEvent("started", "baseline build", build=True))
+            update(ProgressEvent("started", "source checks"))
+            update(ProgressEvent("started", "source privacy and bundle checks"))
             clock.now += 2
             self.assertEqual(progress.describe().plain, "baseline build (2s) +2 more")
-            update("source checks: succeeded (0.0s)")
-            update("source privacy and bundle checks: succeeded (0.1s)")
+            update(ProgressEvent("finished", "source checks", status="succeeded"))
+            update(
+                ProgressEvent(
+                    "finished",
+                    "source privacy and bundle checks",
+                    status="succeeded",
+                    elapsed_seconds=0.1,
+                )
+            )
             clock.now += 63
             # The build is still running: the line names it, never a finished stage.
             self.assertEqual(progress.describe().plain, "baseline build (1m05s)")
-            update("baseline build: succeeded (65.0s)")
+            update(
+                ProgressEvent(
+                    "finished", "baseline build", build=True, status="succeeded", elapsed_seconds=65
+                )
+            )
             self.assertEqual(progress.describe().plain, "baseline build: done (65.0s)")
-            update("Rebuilding the paper from the ZIP")
+            update(ProgressEvent("started", "archive", label=REBUILD, build=True))
             clock.now += 3
             self.assertEqual(progress.describe().plain, "Rebuilding the paper from the ZIP (3s)")
+
+    def test_a_reworded_completion_closes_the_same_stage(self):
+        progress, _clock = self.live()
+        with progress as update:
+            assert update is not None
+            update(ProgressEvent("started", "archive", label="Working", build=True))
+            update(
+                ProgressEvent(
+                    "finished", "archive", label="Compiled", build=True, status="succeeded"
+                )
+            )
+            self.assertEqual(progress.describe().plain, "Compiled: done (0.0s)")
 
     def test_each_document_of_several_keeps_its_own_stages(self):
         progress, clock = self.live()
         with progress as update:
             assert update is not None
-            update("paper: Starting baseline build")
+            update(ProgressEvent("started", "baseline build", document="paper", build=True))
             clock.now += 1
-            update("supplement: Starting baseline build")
-            update("paper: baseline build: succeeded (2.0s)")
+            update(ProgressEvent("started", "baseline build", document="supplement", build=True))
+            update(
+                ProgressEvent(
+                    "finished",
+                    "baseline build",
+                    document="paper",
+                    build=True,
+                    status="succeeded",
+                    elapsed_seconds=2,
+                )
+            )
             clock.now += 1
             self.assertEqual(progress.describe().plain, "supplement: baseline build (1s)")
 

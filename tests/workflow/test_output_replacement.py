@@ -40,10 +40,6 @@ from latexprep.workspace.publication_folders import (
 )
 from tests.support import ProjectTestCase, controlled_backends, minimal_project
 
-PASSED_COMPARISON = [
-    Finding("pdf.comparison", "Controlled comparison", severity="info", status="passed")
-]
-
 
 def leftovers(folder: Path) -> list[str]:
     """List the hidden staging and replaced directories that publication left in ``folder``."""
@@ -861,11 +857,7 @@ class PrepareRerunTests(ProjectTestCase):
         request = JobRequest(
             JobCommand.PREPARE, self.root / "paper", Settings(), output, force=force
         )
-        return asyncio.run(
-            run_job(
-                request, backends=backends or controlled_backends(compare_pdfs=PASSED_COMPARISON)
-            )
-        )
+        return asyncio.run(run_job(request, backends=backends or controlled_backends()))
 
     def setUp(self) -> None:
         """Write the project ``paper``."""
@@ -982,7 +974,7 @@ class PreviewRerunTests(ProjectTestCase):
         )
         progress = messages.append if messages is not None else None
         with patch(
-            "latexprep.workflow.document_tasks.run_project_pdf_checks",
+            "latexprep.workflow.pdf_tasks.run_project_pdf_checks",
             side_effect=preview_measurement,
         ):
             return asyncio.run(run_job(request, progress, backends=controlled_backends()))

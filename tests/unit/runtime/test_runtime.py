@@ -8,13 +8,15 @@ import shutil
 import tempfile
 import threading
 import unittest
+from contextlib import ExitStack
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from latexprep.build import build_workspace, latexmk_build
+from latexprep.build import build_recorder, build_workspace, latexmk_build
 from latexprep.build.build_log import log_findings
 from latexprep.build.latexmk_build import build_project
+from latexprep.core.cancellation import AnalysisCancelled
 from latexprep.core.errors import PreparationError, SandboxRefusedError
 from latexprep.runtime.command_runner import (
     CommandFailure,
@@ -421,20 +423,74 @@ class BuildTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertTrue(result.success)
 
-    async def test_copying_the_project_does_not_block_the_event_loop(self) -> None:
-        threads: list[int] = []
-        prepare = latexmk_build.prepare_layout
+    async def test_project_copy_and_build_evidence_do_not_block_the_event_loop(self) -> None:
+        threads: dict[str, int] = {}
+        readers = (
+            "prepare_layout",
+            "_read_log",
+            "read_recorder",
+            "collect_submission_dependencies",
+            "read_bibliography_evidence",
+            "_is_complete_pdf",
+        )
 
-        def recorded(*args, **kwargs):
-            threads.append(threading.get_ident())
-            return prepare(*args, **kwargs)
+        def record(name):
+            operation = getattr(latexmk_build, name)
 
-        with patch.object(latexmk_build, "prepare_layout", recorded):
+            def recorded(*args, **kwargs):
+                threads[name] = threading.get_ident()
+                return operation(*args, **kwargs)
+
+            return recorded
+
+        with ExitStack() as patches:
+            for name in readers:
+                patches.enter_context(patch.object(latexmk_build, name, record(name)))
             await build_project(
                 self.source, "main.tex", self.root / "build", "pdflatex", FakeBuildRunner()
             )
-        self.assertEqual(len(threads), 1)
-        self.assertNotEqual(threads[0], threading.get_ident())
+        self.assertCountEqual(threads, readers)
+        for name, thread in threads.items():
+            with self.subTest(operation=name):
+                self.assertNotEqual(thread, threading.get_ident())
+
+    async def test_cancelling_a_build_drains_the_active_recorder_reader(self) -> None:
+        loop = asyncio.get_running_loop()
+        started = asyncio.Event()
+        release = threading.Event()
+        stopped = threading.Event()
+        interpret = build_recorder._interpret
+
+        def delayed(*args, **kwargs):
+            loop.call_soon_threadsafe(started.set)
+            if not release.wait(2):
+                self.fail("The coordinator could not run while the reader waited")
+            try:
+                return interpret(*args, **kwargs)
+            except AnalysisCancelled:
+                stopped.set()
+                raise
+
+        with patch.object(build_recorder, "_interpret", delayed):
+            task = asyncio.create_task(
+                build_project(
+                    self.source, "main.tex", self.root / "build", "pdflatex", FakeBuildRunner()
+                )
+            )
+            try:
+                await asyncio.wait_for(started.wait(), timeout=5)
+                task.cancel()
+                await asyncio.sleep(0)
+                self.assertFalse(task.done())
+                release.set()
+                with self.assertRaises(asyncio.CancelledError):
+                    await task
+            finally:
+                release.set()
+                if not task.done():
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+            self.assertTrue(stopped.is_set())
 
     def test_diagnostics_do_not_invent_source_locations(self) -> None:
         log = (

@@ -47,7 +47,7 @@ The top-level package marker: version metadata, silent library logger and lazy p
 
 ## Core domain, options and rules
 
-Pure domain vocabulary, findings, reports, validated settings and option schemas, rule catalogues, limits, safety helpers and binary media readers. Imports only itself and the package root. (77 modules)
+Pure domain vocabulary, findings, reports, validated settings and option schemas, rule catalogues, limits, safety helpers and binary media readers. Imports only itself and the package root. (75 modules)
 
 | Module | Responsibility |
 | --- | --- |
@@ -59,13 +59,11 @@ Pure domain vocabulary, findings, reports, validated settings and option schemas
 | `core.documentation_links` | Where the hosted documentation lives, for messages that send a researcher to it |
 | `core.errors` | Expected failures that carry an actionable message, and the kinds callers tell apart |
 | `core.execution_records` | Typed records of the `Report.execution` entries that jobs write and renderers show |
-| `core.extra_image_metadata` | Native Python metadata decoders for SVG, EPS, TIFF, WebP, EXIF GPS/thumbnails and PNG/JPEG stripping |
 | `core.file_safety` | Safe file reads and writes shared by the build and output paths |
 | `core.file_scan` | Bounded scans of supplied project files: an inventory and a byte budget for reading them |
 | `core.finding_text` | Wording and bookkeeping shared by the checks that build findings |
 | `core.finding_weight` | How hard a check hits when it does not pass: one mapping from outcome to severity |
 | `core.findings` | Findings: one check's result, and the constructors for findings that no check produces |
-| `core.image_metadata_decoders` | Bounded decoders of the metadata blocks of PNG and JPEG files |
 | `core.languagetool_schema` | Shared LanguageTool JSON response parser, UTF-16 offset map and prose chunker |
 | `core.limits` | Unit constants and the limits that more than one module shares |
 | `core.measurement_findings` | Findings for configured PDF measurements: three-state outcomes that never pass by omission |
@@ -79,7 +77,7 @@ Pure domain vocabulary, findings, reports, validated settings and option schemas
 | `core.options.manuscript_check_options` | The `[manuscript_checks]` settings: which opt-in manuscript policies run |
 | `core.options.manuscript_constraint_options` | Validated option schema for top-level manuscript declaration constraints |
 | `core.options.metadata_privacy` | Options of the metadata privacy checks: selected source edits and identity terms |
-| `core.options.online_options` | Settings of the online checks, and the vocabulary that every online module shares |
+| `core.options.online_options` | Settings, endpoint validation and address safety rules for opt-in online checks |
 | `core.options.option_config` | Strict TOML conversion for grouped, immutable checker options, and the checks they share |
 | `core.options.pdf_artwork_options` | Artwork policy options and the rules they switch on (no measurement code) |
 | `core.options.pdf_check_options` | The option schema of the configured PDF measurements, and which checks it enables |
@@ -92,7 +90,6 @@ Pure domain vocabulary, findings, reports, validated settings and option schemas
 | `core.options.workflow_options` | Options for packaging several documents and for comparing PDFs, independent of any publisher |
 | `core.package_inventory` | Pure domain models for package content inventories |
 | `core.path_safety` | Relative-path validation and containment checks for paths from settings, archives and tools |
-| `core.pdf_metadata_reader` | Bounded reader of the metadata a PDF file carries, for the privacy checks |
 | `core.pdf_previews` | Optional, bounded PNG previews kept outside serializable job reports |
 | `core.png_support` | PNG framing shared by the encoder, the validator and the two readers (a leaf module) |
 | `core.raster_pixels` | Bounded PNM raster reading and pixel analysis in C-speed stdlib byte operations (a leaf module) |
@@ -127,6 +124,7 @@ Pure domain vocabulary, findings, reports, validated settings and option schemas
 | `core.settings` | Validated `Settings` schema, defaults and TOML table mapping |
 | `core.text_edits` | Offset-based text edits, byte-order-mark restoration and unified diffs of proposals |
 | `core.text_safety` | Making untrusted text harmless for one output channel |
+| `core.tiff_support` | Read the TIFF header shared by metadata scans and EXIF edits |
 | `core.twin_model` | Versioned domain models, manifest JSON serialization and sync report records for prose twins |
 
 ## Workspace and archives
@@ -236,7 +234,7 @@ Isolated `latexmk` builds, engine selection, Biber and LuaLaTeX font-cache prepa
 
 ## Isolated check slices
 
-Eight horizontally isolated check slices (`bibliography`, `manuscript`, `pdf`, `submission`, `online`, `style`, `chktex`, `build`). No slice may import from any sibling check slice, and `_private` modules are confined to their own subpackage. (99 modules)
+Eight horizontally isolated check slices (`bibliography`, `manuscript`, `pdf`, `submission`, `online`, `style`, `chktex`, `build`). No slice may import from any sibling check slice, and `_private` modules are confined to their own subpackage. (107 modules)
 
 | Module | Responsibility |
 | --- | --- |
@@ -285,6 +283,7 @@ Eight horizontally isolated check slices (`bibliography`, `manuscript`, `pdf`, `
 | `checks.online.http_wire` | The HTTP/1.1 bytes of one request and its bounded response |
 | `checks.online.inputs` | What an online check may send: bibliography entries and source links, bounded |
 | `checks.online.languagetool` | Opt-in LanguageTool Plus and explicit server API prose check (`NET010`) |
+| `checks.online.outcomes` | Request outcomes and redacted network errors shared by the online checks |
 | `checks.online.pinned_dns` | Resolving a host name to public addresses without letting a slow resolver stall a job |
 | `checks.online.providers` | Multi-provider remote metadata adapters (DBLP, OpenAlex, DataCite) and DOI-less citation grounding |
 | `checks.online.public_url` | Which URLs and network addresses an online check may request, and how they are shown |
@@ -292,7 +291,7 @@ Eight horizontally isolated check slices (`bibliography`, `manuscript`, `pdf`, `
 | `checks.pdf._artwork_drawings` | Artwork findings measured from the MuPDF trace of painted drawings |
 | `checks.pdf._artwork_rendered` | Rendered-pixel artwork measurements: figure whitespace, edge ink, previews and contrast |
 | `checks.pdf._artwork_trace` | MuPDF trace geometry: painted drawings with their placement, extent and active clip |
-| `checks.pdf._inventory_policies` | Additional Poppler-inventory policies over metadata, fonts, extracted text and images |
+| `checks.pdf._inventory_policies` | Policies over Poppler inventories and qpdf evidence of associated MathML files |
 | `checks.pdf._object_policies` | Bookmarks, transparency, OCGs, signatures, link integrity/borders, qpdf --check and XMP sync |
 | `checks.pdf._print_and_conformance` | Optional veraPDF conformance, Ghostscript ink coverage/color pages, rich-black text and overprint |
 | `checks.pdf._printer_marks` | Printer-mark candidates: short crop and registration strokes outside a trim region |
@@ -311,7 +310,7 @@ Eight horizontally isolated check slices (`bibliography`, `manuscript`, `pdf`, `
 | `checks.pdf.qpdf_graph` | Read access to a PDF's objects through qpdf's JSON version 2 output |
 | `checks.pdf.sparse_page_checks` | Sparse-page measurement: how much of each rendered page carries ink |
 | `checks.pdf.structure_checks` | Bounded tagged-PDF structure observations and the structure option schema |
-| `checks.pdf.text_geometry_checks` | Text-size, printable-bounds and overlap measurements from Poppler's text boxes |
+| `checks.pdf.text_geometry_checks` | Text size, printable bounds and overlap from Poppler text boxes with optional MuPDF refinement |
 | `checks.pdf.tool_output` | Parsers for the text and XML that Poppler and MuPDF print about a PDF |
 | `checks.pdf.tools` | Running PDF tools: argument builders, frozen inputs, sessions and measurements |
 | `checks.style.__init__` | Opt-in LaTeX style suggestions for obsolete macros, references and typography |
@@ -337,21 +336,25 @@ Eight horizontally isolated check slices (`bibliography`, `manuscript`, `pdf`, `
 | `checks.submission.bundle_checks` | Bounded, local submission-policy checks; never edit sources or execute TeX |
 | `checks.submission.content_scan` | The single pass over every supplied file that finds identity terms, secrets and notes |
 | `checks.submission.cross_doc_and_arxiv` | Cross-document `xr`/`xr-hyper` checks (`TEX021`) and arXiv `00README` validation/emission (`PKG009`) |
+| `checks.submission.extra_image_metadata` | Read SVG, EPS, TIFF and WebP metadata for privacy checks |
 | `checks.submission.figure_color_space` | The color space of raster figures against the family a venue requires (`PDF313`) |
 | `checks.submission.generated_file_checks` | Shipped generated index, glossary and nomenclature files, and lists a build never got |
 | `checks.submission.image_metadata` | Bounded scan of figure metadata for identity terms and home-folder paths |
+| `checks.submission.image_metadata_decoders` | Bounded decoders of PNG and JPEG metadata blocks |
 | `checks.submission.metadata_compare` | Compare extracted manuscript submission fields against a portal metadata JSON file |
+| `checks.submission.pdf_metadata_reader` | Read PDF metadata for submission and privacy checks |
 | `checks.submission.readiness_checks` | Cheap, deterministic submission-readiness checks over the literal source graph |
 | `checks.submission.submission_text` | Bounded, source-only submission fields; unresolved content remains visible |
 
 ## Copy-only transformations
 
-Copy-only source, bibliography, metadata, flat-layout, prose-twin and cleanup transformations over staged project copies. (16 modules)
+Copy-only source, bibliography, metadata, flat-layout, prose-twin and cleanup transformations over staged project copies. (18 modules)
 
 | Module | Responsibility |
 | --- | --- |
 | `transforms.__init__` | Source, metadata, bibliography and project-layout transformations |
 | `transforms._edits` | Operations of a bibliography proposal that need only the .bib files |
+| `transforms._figure_references` | Resolve graphics references and check rewrites against project files |
 | `transforms._keys` | Operations of a bibliography proposal that depend on the manuscript's citations |
 | `transforms._proposal` | What a bibliography proposal is, and the helpers that its operations share |
 | `transforms._twin_alignment` | Paragraph-resilient block alignment handling splits, merges, insertions and deletions |
@@ -361,6 +364,7 @@ Copy-only source, bibliography, metadata, flat-layout, prose-twin and cleanup tr
 | `transforms.bibliography_transform` | Explicit, atomic bibliography proposals for a supported literal source graph |
 | `transforms.figure_optimization` | Copy-only figure optimization, SVG export and TikZ externalization in staging copies |
 | `transforms.flat_layout` | Planning a flat layout: every shipped file at the top level, references rewritten to match |
+| `transforms.image_metadata_edits` | Strip metadata from copied PNG and JPEG figures while preserving orientation |
 | `transforms.metadata_source_edits` | Explicit literal metadata edits in copied TeX sources, and the final PDF recheck |
 | `transforms.project_cleanup` | Propose the debris of a staged project that a submission should not contain |
 | `transforms.source_transform` | Opt-in, copy-only source transformations for a bounded literal TeX subset |
@@ -369,19 +373,21 @@ Copy-only source, bibliography, metadata, flat-layout, prose-twin and cleanup tr
 
 ## Workflow orchestration
 
-Job lifecycle, task scheduler, multi-document runs, PDF pipeline, staging, verification, publication, settings loading, check/review policies and `doctor` diagnostics. Exposes a public package facade for `cli`. (29 modules)
+Job lifecycle, task scheduler, multi-document runs, PDF pipeline, staging, verification, publication, settings loading, check/review policies and `doctor` diagnostics. Exposes a public package facade for `cli`. (34 modules)
 
 | Module | Responsibility |
 | --- | --- |
 | `workflow.__init__` | Workflow orchestration facade: jobs, settings loading, diagnostics and rule metadata |
-| `workflow._twin_paths` | Path validation, symlink refusal, active-pointer confinement and atomic file writes |
+| `workflow._twin_paths` | Validate input paths, confine active pointers and keep destinations disjoint |
+| `workflow._twin_writes` | Stage twin files together and restore earlier contents on publication failure |
 | `workflow.check_policy` | Project selected checks onto their activation options before dispatch |
 | `workflow.config_loader` | Loading and layering validated settings from presets, files, TOML text and overrides |
 | `workflow.coverage_hints` | Opt-in checks that a run did not perform because its settings left them off |
 | `workflow.doctor` | Bounded setup diagnostics using application-owned sources and normal isolation |
-| `workflow.document_builds` | The builds of one document beyond the scheduled baseline: staged rebuilds and repeats |
+| `workflow.document_backends` | Adapt build and PDF requests and require complete comparison evidence |
+| `workflow.document_builds` | Schedule the baseline build and run staged rebuilds and repeats |
 | `workflow.document_run` | One project's run: import, analysis, baseline, staged transformations and a verified package |
-| `workflow.document_tasks` | Scheduled tasks of one document and the build and comparison adapters they share |
+| `workflow.document_tasks` | Shared stage names, source results and verification inputs for one document |
 | `workflow.job_context` | The request, settings and resources every stage of one job shares |
 | `workflow.job_execution` | The resource budget, restricted runner, private workspace and deadline of one job |
 | `workflow.job_report` | How a job's findings become its outcome: stage tags, blocking, check selection and review |
@@ -393,10 +399,13 @@ Job lifecycle, task scheduler, multi-document runs, PDF pipeline, staging, verif
 | `workflow.package_inventory` | Reconcile selection evidence with observed package files and existing ZIP sizes |
 | `workflow.package_verification` | The last steps of preparation: archive the sources, rebuild from the ZIP, run final checks |
 | `workflow.pdf_pipeline` | Run the configured PDF check groups together, for a source project or a lone PDF |
+| `workflow.pdf_tasks` | Build baseline and final PDF tasks with their comparison prerequisites |
+| `workflow.progress` | Document-scoped stage events and an adapter for string callbacks |
 | `workflow.publication` | Publish verified packages, previews and reports into directories outside the input |
 | `workflow.review_policy` | Explicit scoped review decisions: accepted exceptions and suppressed advisories |
 | `workflow.rule_catalogue` | Classify registered checks and name their enabling settings for the CLI and docs |
 | `workflow.scheduler` | Dependency scheduling of job tasks under the shared resource budget |
+| `workflow.source_tasks` | Schedule source and submission checks for the original and the extracted tree |
 | `workflow.staging` | Staging copies of an imported project: document selection, transformations and flattening |
 | `workflow.standalone_checks` | Checks of one aspect without the build workflow: a PDF, the bibliography or formatting |
 | `workflow.task_findings` | The findings that say how a scheduled task ended, and the contract readers rely on |

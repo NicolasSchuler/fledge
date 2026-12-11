@@ -51,7 +51,7 @@ from .source_file_commands import (
     is_literal_text,
 )
 from .source_findings import NEEDED_FOR_RESTRUCTURING, GraphFindings, listed_names
-from .source_loading import LoadBudget, load_source
+from .source_loading import LoadBudget, SourceScans, load_source
 from .tex_lexer import Command
 
 COPY_INTO_PROJECT = (
@@ -117,7 +117,7 @@ def installation_file_names(reference: str, command: str = "input") -> tuple[str
     return (value if PurePosixPath(value).suffix else value + ".tex",)
 
 
-def installation_candidates(root: Path) -> list[str]:
+def installation_candidates(root: Path, *, scans: SourceScans | None = None) -> list[str]:
     r"""Return the bare input, bibliography, style and figure names that no project file has.
 
     Only these may be files of the TeX installation; a standard BibTeX style, whose macros
@@ -127,6 +127,7 @@ def installation_candidates(root: Path) -> list[str]:
 
     Args:
         root: The project folder.
+        scans: Optional lexical scans shared with the project's source analysis.
 
     Returns:
         The distinct file names, with their suffixes, in project order: input and
@@ -141,7 +142,9 @@ def installation_candidates(root: Path) -> list[str]:
     later: dict[str, dict[str, None]] = {"includegraphics": {}, "bibliographystyle": {}}
     for name, path in files.items():
         cancellation_point()
-        source = load_source(name, path, budget, ignored) if is_parsed_source(name, path) else None
+        if not is_parsed_source(name, path):
+            continue
+        source = load_source(name, path, budget, ignored, scans=scans)
         for command in source.commands if source else ():
             if (
                 command.name not in INSTALLATION_INPUT_COMMANDS
@@ -229,16 +232,19 @@ class InstallationQuery(NamedTuple):
     packages: dict[str, list[str]]
 
 
-def installation_query(root: Path) -> InstallationQuery:
+def installation_query(root: Path, *, scans: SourceScans | None = None) -> InstallationQuery:
     """Return what to ask the TeX installation: missing input names and the project's classes.
 
     Args:
         root: The project folder.
+        scans: Optional lexical scans shared with the project's source analysis.
 
     Returns:
         The ``installation_candidates`` and the ``package_code_candidates``.
     """
-    return InstallationQuery(installation_candidates(root), package_code_candidates(root))
+    return InstallationQuery(
+        installation_candidates(root, scans=scans), package_code_candidates(root)
+    )
 
 
 # Commands that also look for the name from each enclosing directory, as TeX does when a

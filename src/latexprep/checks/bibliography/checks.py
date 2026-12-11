@@ -234,7 +234,7 @@ def _with_observed_citations(
         graph,
         citations=[*graph.citations, *extra],
         nocite_all=graph.nocite_all or observed_nocite_all,
-        unused_uncertainties=[],
+        uncertainties=graph.uncertainties_after_observation,
     )
 
 
@@ -247,6 +247,7 @@ def _coverage(
     *,
     observed_citations: Collection[str] | None = None,
     observed_nocite_all: bool = False,
+    observed_root: str | None = None,
 ) -> None:
     r"""Run the citation coverage and uncited-entry checks that ``options`` enable.
 
@@ -262,25 +263,30 @@ def _coverage(
         observed_citations: TeX-expanded citation keys from fresh build ``.aux`` / ``.bcf``
             controls, when available.
         observed_nocite_all: Whether fresh build controls recorded ``\nocite{*}``.
+        observed_root: The root document that produced ``observed_citations``; only that
+            root receives observed build keys when ``all_roots`` inspects multiple roots.
     """
     used: set[EntryId] = set()
     unused_uncertainties = list(uncertainties)
-    has_observed = observed_citations is not None or observed_nocite_all
     for graph in graphs:
-        effective_graph = _with_observed_citations(
-            graph, observed_citations, observed_nocite_all=observed_nocite_all
+        applies_observed = observed_root is None or graph.main == observed_root
+        effective_graph = (
+            _with_observed_citations(
+                graph, observed_citations, observed_nocite_all=observed_nocite_all
+            )
+            if applies_observed
+            else graph
         )
         # Keys resolve per root, against only the resources that root declares.
         index = index_entries(
             [item for item in references if item.document.path in effective_graph.resources]
         )
-        uncertain = [*uncertainties, *graph.uncertainties, *index.uncertainties]
-        unused_uncertainties.extend(
-            [*uncertainties, *index.uncertainties]
-            if has_observed
-            else [*uncertain, *graph.unused_uncertainties]
-        )
+        unused_uncertainties.extend(effective_graph.uncertainties)
+        unused_uncertainties.extend(index.uncertainties)
+        unused_uncertainties.extend(effective_graph.unused_uncertainties)
         if options.check_citation_coverage:
+            # This check reports literal coverage even when the build supplies extra keys.
+            uncertain = [*uncertainties, *graph.uncertainties, *index.uncertainties]
             spec = SummarySpec(
                 "citation_coverage",
                 "Supported literal citation coverage",
@@ -509,6 +515,7 @@ def check_bibliography_coverage_and_fields(
         results,
         observed_citations=observed_citations,
         observed_nocite_all=observed_nocite_all,
+        observed_root=analysis.graph.main,
     )
     bibtex_styles: dict[str, bool] = {}
     for graph in scope.graphs:

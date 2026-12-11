@@ -3,11 +3,15 @@
 Each annotation is titled with the check code and its title. A result that follows from
 another one, a suggestion, a passed result and a result under review become notices, so
 the errors and warnings that need a decision stand out. GitHub resolves an annotation's
-file relative to the repository root, so ``RenderOptions.annotation_prefix`` is put before
-the project-relative paths of the findings. A final notice carries the verdict.
+file relative to the repository root. Add the configured source directory to paths
+relative to a document, then locate the project with ``RenderOptions.annotation_prefix``.
+A final notice carries the verdict.
 """
 
 from __future__ import annotations
+
+from collections.abc import Mapping
+from pathlib import PurePosixPath
 
 from ..core.path_safety import is_relative_posix_path
 from ..core.report import RedactedReport, Report, redact_report
@@ -56,18 +60,59 @@ def _level(view: FindingView) -> str:
     return {"error": "error", "warning": "warning"}.get(finding.severity, "notice")
 
 
-def _file_fields(view: FindingView, prefix: str) -> list[str]:
+def _document_prefixes(public: RedactedReport, prefix: str) -> dict[str, str | None]:
+    """Locate each configured document relative to the repository.
+
+    Args:
+        public: The report whose settings identify the documents.
+        prefix: The project directory relative to the repository.
+
+    Returns:
+        The prefix for each document. An unsafe or ambiguous location maps to
+        ``None`` so no file is annotated for that document.
+    """
+    workflow = public.settings.get("workflow")
+    documents = workflow.get("documents") if isinstance(workflow, Mapping) else None
+    if not isinstance(documents, (list, tuple)):
+        return {}
+    prefixes: dict[str, str | None] = {}
+    for item in documents:
+        if (
+            not isinstance(item, Mapping)
+            or not isinstance(name := item.get("name"), str)
+            or not name
+        ):
+            continue
+        directory = item.get("source_directory", ".")
+        if (
+            name in prefixes
+            or not isinstance(directory, str)
+            or not is_relative_posix_path(
+                directory, normalized=False, allow_current=True, characters="literal"
+            )
+        ):
+            prefixes[name] = None
+            continue
+        prefixes[name] = "/".join(PurePosixPath(prefix, directory).parts)
+    return prefixes
+
+
+def _file_fields(view: FindingView, prefix: str | None) -> list[str]:
     """Return the ``file`` and ``line`` fields of a finding's annotation, if it has a file.
 
     Args:
         view: The finding's view.
-        prefix: The project's directory relative to the repository root, or empty.
+        prefix: The source directory relative to the repository, or ``None`` if unsafe.
 
     Returns:
         The escaped fields; none when the finding names no safe relative file.
     """
     finding = view.finding
-    if not finding.path or not is_relative_posix_path(finding.path, characters="literal"):
+    if (
+        prefix is None
+        or not finding.path
+        or not is_relative_posix_path(finding.path, characters="literal")
+    ):
         return []
     path = f"{prefix}/{finding.path}" if prefix else finding.path
     if not is_relative_posix_path(path, characters="literal"):
@@ -81,12 +126,12 @@ def _file_fields(view: FindingView, prefix: str) -> list[str]:
     return fields
 
 
-def _annotation(view: FindingView, prefix: str) -> str:
+def _annotation(view: FindingView, prefix: str | None) -> str:
     """Write the annotation command of one finding.
 
     Args:
         view: The finding's view.
-        prefix: The project's directory relative to the repository root, or empty.
+        prefix: The source directory relative to the repository, or ``None`` if unsafe.
 
     Returns:
         The escaped annotation command, on one line.
@@ -125,6 +170,14 @@ def render_redacted_ci_annotations(
     """
     views = finding_views(public, show_hidden=options.show_passed)
     prefix = options.annotation_prefix.strip("/")
+    documents = _document_prefixes(public, prefix)
+
+    def annotate(view: FindingView) -> str:
+        """Locate a finding in its document or in the project as a whole."""
+        doc = view.finding.document
+        target_prefix = documents.get(doc) if (doc and documents) else prefix
+        return _annotation(view, target_prefix)
+
     lines: list[str] = []
     prose_emitted = 0
     prose_omitted = 0
@@ -134,7 +187,7 @@ def render_redacted_ci_annotations(
                 prose_omitted += 1
                 continue
             prose_emitted += 1
-        lines.append(_annotation(view, prefix))
+        lines.append(annotate(view))
     if prose_omitted:
         lines.append(
             "::notice title=Prose checks::"
@@ -148,8 +201,7 @@ def render_redacted_ci_annotations(
         for line in not_run_summaries(public)
     )
     lines.extend(
-        _annotation(view, prefix)
-        for view in suggestion_views(public, show_hidden=options.show_passed)
+        annotate(view) for view in suggestion_views(public, show_hidden=options.show_passed)
     )
     lines.append(
         "::notice title="

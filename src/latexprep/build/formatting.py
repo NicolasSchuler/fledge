@@ -41,8 +41,8 @@ from ..core.resource_budget import ResourceBudget
 from ..core.text_edits import unified_diff_text
 from ..runtime.command_runner import CommandResult, CommandRunner, RuntimeLimits
 from ..tex.tex_commands import ROOT_SUFFIXES
-from ..tex.tex_lexer import MAX_SOURCE_BYTES
-from ..tex.tex_protected_regions import protected_spans
+from ..tex.tex_lexer import MAX_SOURCE_BYTES, source_regions
+from ..tex.tex_protected_regions import ProtectedSpans, protected_spans
 from ._texfmt_configuration import (
     TEXFMT_CONFIG_NAME,
     EffectiveTexfmtConfig,
@@ -62,6 +62,22 @@ _MAX_FORMATTER_MESSAGE_CHARS = 200
 _ABSOLUTE_PATH = re.compile(r"(?<![\w.~-])/(?:[\w.@+~-]+/)*[\w.@+~-]*")
 
 
+class _ScannedText(NamedTuple):
+    """Keep the text and its protected offsets together for each formatting pass.
+
+    Attributes:
+        text: The original or proposed text.
+        protected: The regions delimited using the effective formatting configuration.
+    """
+
+    text: str
+    protected: ProtectedSpans
+
+    def protected_text(self) -> list[str]:
+        """Return the exact contents of all protected regions, in order."""
+        return [self.text[start:end] for start, end in self.protected.spans]
+
+
 @dataclass(frozen=True, slots=True)
 class FormatterContext:
     """What every file's formatting shares: the tool, how to run it, and the options.
@@ -72,12 +88,19 @@ class FormatterContext:
         options: The formatting options.
         texfmt_config: Synthesized tex-fmt configuration text when extended or project
             style settings apply, or ``None`` to pass ``--noconfig``.
+        verbatims: Additional literal environments from the merged style settings.
     """
 
     executable: str
     runner: CommandRunner
     options: FormattingOptions
     texfmt_config: str | None = None
+    verbatims: tuple[str, ...] = ()
+
+    def scan(self, text: str) -> _ScannedText:
+        """Delimit protected spans with the same literal environments sent to tex-fmt."""
+        regions = source_regions(text, extra_verbatims=self.verbatims)
+        return _ScannedText(text, protected_spans(text, regions))
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,28 +133,31 @@ class _SourceFile(NamedTuple):
     relative: str
 
 
-def _lines_with_blank_state(text: str) -> Iterator[tuple[str, bool]]:
+def _lines_with_blank_state(source: _ScannedText) -> Iterator[tuple[str, bool]]:
     """Yield each line, and whether it is blank outside every protected span."""
-    spans = protected_spans(text).spans
+    spans = iter(source.protected.spans)
+    span = next(spans, None)
     offset = 0
-    for line in text.splitlines(keepends=True):
-        protected = any(start < offset + len(line) and end > offset for start, end in spans)
+    for line in source.text.splitlines(keepends=True):
+        while span is not None and span[1] <= offset:
+            span = next(spans, None)
+        protected = span is not None and span[0] < offset + len(line)
         yield line, not line.strip() and not protected
         offset += len(line)
 
 
-def _collapse_blank_lines(text: str) -> str:
+def _collapse_blank_lines(source: _ScannedText) -> str:
     """Keep one blank line of every unprotected run of blank lines."""
     parts: list[str] = []
     previous_blank = False
-    for line, blank in _lines_with_blank_state(text):
+    for line, blank in _lines_with_blank_state(source):
         if not (blank and previous_blank):
             parts.append(line)
         previous_blank = blank
     return "".join(parts)
 
 
-def _paragraph_separators(text: str) -> tuple[tuple[str, int], ...]:
+def _paragraph_separators(source: _ScannedText) -> tuple[tuple[str, int], ...]:
     """Fingerprint each unprotected blank-line run by the text before it.
 
     Paragraph anchors ignore whitespace so ordinary line wrapping is allowed,
@@ -140,7 +166,7 @@ def _paragraph_separators(text: str) -> tuple[tuple[str, int], ...]:
     signature: list[tuple[str, int]] = []
     anchor: list[str] = []
     count = 0
-    for line, blank in _lines_with_blank_state(text):
+    for line, blank in _lines_with_blank_state(source):
         if blank:
             count += 1
             continue
@@ -239,7 +265,7 @@ async def _tex_fmt(
     if not result.completed_normally:
         raise PreparationError(_formatter_failure(result, subject, context.runner.limits))
     if context.options.blank_lines == "collapse":
-        return _collapse_blank_lines(result.stdout)
+        return _collapse_blank_lines(context.scan(result.stdout))
     return result.stdout
 
 
@@ -365,8 +391,8 @@ async def _format_file(job: FormatJob, context: FormatterContext) -> FormattingR
             )
         )
         return result
-    protected = protected_spans(text)
-    if protected.uncertain:
+    source = context.scan(text)
+    if source.protected.uncertain:
         result.findings.extend(_unprotectable_findings(relative, options))
         return result
     passes = await _run_passes(job, context, original)
@@ -381,9 +407,10 @@ async def _format_file(job: FormatJob, context: FormatterContext) -> FormattingR
             )
         )
         return result
-    if not _accept_protected_regions(text, protected.spans, passes.text, relative, result):
+    proposed = context.scan(passes.text)
+    if not _accept_protected_regions(source, proposed, relative, result):
         return result
-    if not _accept_blank_lines(text, passes.text, options, relative, result):
+    if not _accept_blank_lines(source, proposed, options, relative, result):
         return result
     updated = passes.text.encode("utf-8")
     if original != updated:
@@ -410,9 +437,8 @@ async def _format_file(job: FormatJob, context: FormatterContext) -> FormattingR
 
 
 def _accept_protected_regions(
-    text: str,
-    regions: list[tuple[int, int]],
-    updated_text: str,
+    source: _ScannedText,
+    proposed: _ScannedText,
     relative: str,
     result: FormattingResult,
 ) -> bool:
@@ -422,20 +448,18 @@ def _accept_protected_regions(
     text's regions are not uncertain.
 
     Args:
-        text: The original text.
-        regions: The protected spans of ``text``.
-        updated_text: The formatted text.
+        source: The original text and protected spans.
+        proposed: The formatted text and protected spans.
         relative: The file's name in the project.
         result: Receives the finding.
 
     Returns:
         Whether the regions survived unchanged.
     """
-    proposed = protected_spans(updated_text)
-    unchanged = not proposed.uncertain and [text[start:end] for start, end in regions] == [
-        updated_text[start:end] for start, end in proposed.spans
-    ]
-    if regions or proposed.spans or proposed.uncertain:
+    unchanged = (
+        not proposed.protected.uncertain and source.protected_text() == proposed.protected_text()
+    )
+    if source.protected.spans or proposed.protected.spans or proposed.protected.uncertain:
         result.findings.append(
             Finding(
                 "source.format_protected",
@@ -452,8 +476,8 @@ def _accept_protected_regions(
 
 
 def _accept_blank_lines(
-    text: str,
-    updated_text: str,
+    source: _ScannedText,
+    proposed: _ScannedText,
     options: FormattingOptions,
     relative: str,
     result: FormattingResult,
@@ -463,8 +487,8 @@ def _accept_blank_lines(
     The ``formatter`` policy always holds and records nothing.
 
     Args:
-        text: The original text.
-        updated_text: The formatted text.
+        source: The original text and protected spans.
+        proposed: The formatted text and protected spans.
         options: The formatting options, which name the policy.
         relative: The file's name in the project.
         result: Receives the finding.
@@ -475,7 +499,7 @@ def _accept_blank_lines(
     if options.blank_lines == "formatter":
         return True
     satisfied = options.blank_lines == "collapse" or (
-        _paragraph_separators(text) == _paragraph_separators(updated_text)
+        _paragraph_separators(source) == _paragraph_separators(proposed)
     )
     result.findings.append(
         Finding(
@@ -759,6 +783,7 @@ async def format_project(
         return result
     result.tools["tex-fmt"] = version.to_report()
     texfmt_toml = serialize_texfmt_toml(effective_cfg) if effective_cfg is not None else None
-    context = FormatterContext(executable, runner, options, texfmt_toml)
+    verbatims = effective_cfg.verbatims if effective_cfg is not None else ()
+    context = FormatterContext(executable, runner, options, texfmt_toml, verbatims)
     _summarize(result, await _format_all(selection.files, work, context, budget))
     return result

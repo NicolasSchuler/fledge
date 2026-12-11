@@ -225,12 +225,13 @@ def create_tool_environment(
     Nothing is inherited from the caller. The state directory (``.tool-state/invocation-*``)
     holds the tool's temporary, configuration and cache locations; the caller removes it
     when the command ends, because a later command must never find an earlier one's files.
-    When ``context`` names a TeX Live root, the TeX search variables point into it.
+    A TeX Live executable uses the search variables of its own installation. The shared
+    grants can include other installations belonging to unrelated tools.
 
     Args:
         workspace: The tool's workspace, under which the state directory is created.
-        context: The toolchain whose search paths become ``PATH`` and whose resource roots
-            locate TeX Live.
+        context: The tool whose search paths become ``PATH`` and whose executable locates
+            TeX Live.
         source_date_epoch: The value of ``SOURCE_DATE_EPOCH`` for reproducible output.
         texmf_var: The ``TEXMFVAR`` that outlives the command, which is the workspace's
             :func:`kept_tex_cache_directory` and is created when missing, or ``None`` for
@@ -307,8 +308,8 @@ def create_tool_environment(
     if readonly_tex_cache is not None:
         # LuaTeX writes into the first writable entry and reads from all of them.
         environment["TEXMFCACHE"] = f"{readonly_tex_cache}:{variable_tree}"
-    root = texlive_root(context.resource_roots)
-    if root is not None:
+    root = texlive_root(context.executable.resolve())
+    if root is not None and root in context.resource_roots:
         search = (
             str(state / "texmf-config"),
             str(variable_tree),

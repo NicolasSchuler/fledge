@@ -59,8 +59,8 @@ class PdfInspectionOptions:
         forbid_forms: Whether the PDF must not hold a form.
         forbid_javascript: Whether the PDF must not hold JavaScript.
         forbid_attachments: Whether the PDF must not hold embedded files.
-        allow_accessibility_associated_files: When ``forbid_attachments`` is enabled, allow
-            PDF/UA-2 accessibility associated files (such as MathML ``.xml`` payloads).
+        allow_accessibility_associated_files: When ``forbid_attachments`` is enabled, exempt
+            declared MathML files whose association with a formula qpdf confirms.
         require_unicode_maps: Whether reported non-math fonts must carry a ToUnicode CMap.
         require_subset_fonts: Whether reported non-Type-3 fonts must be subsetted.
         allowed_font_families: Font base-name prefixes/families allowed in the PDF.

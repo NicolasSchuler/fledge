@@ -40,11 +40,14 @@ try:
     import pytest
 
     _LIVE_MARKER = pytest.mark.live
+    slow = pytest.mark.slow
 except ImportError:  # the suite also runs under `python -m unittest`
 
     def _LIVE_MARKER(target):
         """Return ``target`` unchanged, since there is no pytest marker to apply."""
         return target
+
+    slow = _LIVE_MARKER
 
 
 _T = TypeVar("_T", bound=Callable[..., Any])
@@ -236,16 +239,37 @@ def _backend(behaviour: object) -> Any:
     return backend
 
 
+def passed_comparison() -> list[Finding]:
+    """Report all three mandatory measurements for a controlled successful comparison."""
+    return [
+        Finding(rule, "Controlled match", severity="info", status="passed")
+        for rule in ("compare.page_count", "compare.text", "compare.rendering")
+    ]
+
+
+def passed_inspection() -> list[Finding]:
+    """Report one measured page in a controlled PDF inventory."""
+    return [
+        Finding(
+            "pdf.pages",
+            "Controlled page count",
+            severity="info",
+            status="passed",
+            details={"pages": 1},
+        )
+    ]
+
+
 def controlled_backends(
     *,
     build: object = fake_build,
-    inspect_pdf: object = (),
-    compare_pdfs: object = (),
+    inspect_pdf: object = None,
+    compare_pdfs: object = None,
 ) -> DocumentBackends:
     """Build document backends that never start a tool, for ``run_job(..., backends=...)``.
 
     By default a build succeeds with ``main`` as its only dependency, and a PDF inspection
-    and comparison find nothing. Each argument replaces one backend: pass an async callable
+    and comparison supply positive page, text and rendering evidence. Pass an async callable
     (it receives the arguments the real function would), a ``BuildResult`` or a list of
     findings to return every time, or an exception to raise.
 
@@ -259,8 +283,12 @@ def controlled_backends(
     """
     return DocumentBackends(
         build=cast("BuildBackend", _backend(build)),
-        inspect_pdf=cast("PdfInspector", _backend(inspect_pdf)),
-        compare_pdfs=cast("PdfComparator", _backend(compare_pdfs)),
+        inspect_pdf=cast(
+            "PdfInspector", _backend(passed_inspection() if inspect_pdf is None else inspect_pdf)
+        ),
+        compare_pdfs=cast(
+            "PdfComparator", _backend(passed_comparison() if compare_pdfs is None else compare_pdfs)
+        ),
     )
 
 

@@ -32,14 +32,6 @@ from ...core.findings import EvidenceKind, Finding, Status
 from ...core.limits import MIB
 from ...core.options.metadata_privacy import home_folder_path_kind
 from ...core.options.submission_options import SubmissionOptions
-from ...core.pdf_metadata_reader import (
-    MetadataOrigin,
-    NotPdfError,
-    PdfMetadata,
-    PdfMetadataEntry,
-    PdfMetadataLimits,
-    read_pdf_metadata,
-)
 from ...core.redaction import redact_secrets
 from ...tex.analysed_source import AnalysedSource
 from ...tex.source_analysis import analyze_sources
@@ -60,6 +52,14 @@ from .content_scan import (
     find_secrets,
     term_matches,
     term_rule_description,
+)
+from .pdf_metadata_reader import (
+    MetadataOrigin,
+    NotPdfError,
+    PdfMetadata,
+    PdfMetadataEntry,
+    PdfMetadataLimits,
+    read_pdf_metadata,
 )
 
 _ASSET_EXTENSIONS = {".pdf", ".png", ".jpg", ".jpeg", ".eps", ".ps", ".svg", ".csv", ".dat"}

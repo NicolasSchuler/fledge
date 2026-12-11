@@ -23,7 +23,7 @@ from latexprep.transforms.source_transform import SourceTransformOptions
 from latexprep.workflow.job_context import JobCommand, JobRequest
 from latexprep.workflow.job_runner import run_job
 from latexprep.workflow.staging import trees_identical
-from tests.support import controlled_backends, fake_build, minimal_project
+from tests.support import controlled_backends, fake_build, minimal_project, passed_comparison
 
 COMMENTED = (
     "\\documentclass{article}\n% private TODO note\n\\begin{document}Hello.\\end{document}\n"
@@ -117,9 +117,9 @@ class TransformedBuildSkipTests(unittest.IsolatedAsyncioTestCase):
         return await fake_build(tree, main, work, engine, runner, **options)
 
     async def observed_comparison(self, _left, _right, work, *_args, **_options):
-        """Record the comparison's workspace name; it finds nothing."""
+        """Record the comparison's workspace name; report a complete match."""
         self.compared.append(work.name)
-        return []
+        return passed_comparison()
 
     async def prepare(self, settings: Settings):
         """Run ``prepare`` with the recording backends and return the report."""

@@ -14,12 +14,14 @@ from __future__ import annotations
 
 import codecs
 import posixpath
+import threading
 from bisect import bisect_left
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import NamedTuple
 
+from ..core.cancellation import cancellation_point
 from ..core.errors import PreparationError
 from ..core.file_safety import FileTooLargeError, read_regular_file
 from ..core.limits import KIB, MIB
@@ -40,6 +42,7 @@ from .tex_lexer import (
     Command,
     ParseLimit,
     ParseLimitExceeded,
+    Region,
     blank_regions,
     comment_starts,
     end_of_line,
@@ -128,6 +131,7 @@ class ParsedSource:
         foreign: Whether the file is not valid UTF-8. Such a source is read for its
             commands (see ``_read_text``); ``text`` does not encode back to the bytes of
             the file, so the source is never rewritten.
+        regions: The ordered comments and literals blanked in the masked text.
     """
 
     text: str
@@ -140,6 +144,7 @@ class ParsedSource:
     # Offsets of the literal regions that have no closing delimiter.
     unclosed_literals: tuple[int, ...] = ()
     foreign: bool = False
+    regions: tuple[Region, ...] = ()
 
     def line_at(self, offset: int) -> int:
         """Return the 1-based line of ``offset`` in ``text``."""
@@ -455,8 +460,68 @@ def _report_parse_limit(
     findings.uncertain("source.argument_limit", message, name, line, suggestion)
 
 
+def scan_decoded_source(text: str) -> ParsedSource:
+    """Scan decoded characters, leaving file encoding flags to the reader.
+
+    Raises:
+        ParseLimitExceeded: The source exceeds a lexical limit.
+    """
+    regions, unclosed = source_regions(text)
+    masked = blank_regions(text, regions)
+    comments = tuple(comment_starts(regions))
+    return ParsedSource(
+        text,
+        masked,
+        scan_commands(masked, comments),
+        comment_starts=comments,
+        unclosed_literals=tuple(unclosed),
+        regions=tuple(regions),
+    )
+
+
+class SourceScans:
+    """Share successful lexical scans between preflight and analysis in one job.
+
+    Every reader still reads the file, applies its own decoding and accounts for
+    bytes and commands. An exact path and text match keeps separate trees apart.
+    Bound retained text to one file's character limit and bound the number of
+    entries, commands and literal or comment regions together.
+    """
+
+    def __init__(self) -> None:
+        self._by_path: dict[Path, ParsedSource] = {}
+        self._characters = 0
+        self._items = 0
+        self._lock = threading.Lock()
+
+    def scan(self, path: Path, text: str) -> ParsedSource:
+        """Return the scan of ``text`` at ``path``, giving each reader its own command list."""
+        cancellation_point()
+        with self._lock:
+            cached = self._by_path.get(path)
+        if cached is not None and cached.text == text:
+            return replace(cached, commands=cached.commands.copy())
+        parsed = scan_decoded_source(text)
+        items = 1 + len(parsed.commands) + len(parsed.regions)
+        with self._lock:
+            if (
+                path not in self._by_path
+                and self._characters + len(text) <= MAX_SOURCE_BYTES
+                and self._items + items <= MAX_COMMANDS
+            ):
+                self._by_path[path] = replace(parsed, commands=parsed.commands.copy())
+                self._characters += len(text)
+                self._items += items
+        return parsed
+
+
 def load_source(
-    name: str, path: Path, budget: LoadBudget, findings: GraphFindings
+    name: str,
+    path: Path,
+    budget: LoadBudget,
+    findings: GraphFindings,
+    *,
+    scans: SourceScans | None = None,
 ) -> ParsedSource | None:
     """Read and lex the project file ``name``; ``None`` when it cannot be used.
 
@@ -469,6 +534,7 @@ def load_source(
         path: The file on disk; a symbolic link is refused.
         budget: The bytes and commands the graph has spent so far.
         findings: Where every refusal is recorded.
+        scans: Scans from earlier reads of this job's input files.
 
     Returns:
         The parsed source, or ``None`` when the file is a link, cannot be read or decoded,
@@ -485,15 +551,16 @@ def load_source(
     decoded = _read_text(name, path, budget, findings)
     if decoded is None:
         return None
-    regions, unclosed = source_regions(decoded.text)
-    masked = blank_regions(decoded.text, regions)
-    comments = comment_starts(regions)
     try:
-        commands = scan_commands(masked, comments)
+        source = (
+            scans.scan(path, decoded.text)
+            if scans is not None
+            else scan_decoded_source(decoded.text)
+        )
     except ParseLimitExceeded as error:
         _report_parse_limit(name, decoded.text, error, findings)
         return None
-    budget.commands += len(commands)
+    budget.commands += len(source.commands)
     if budget.commands > MAX_COMMANDS:
         findings.uncertain(
             "source.command_limit",
@@ -503,12 +570,4 @@ def load_source(
             suggestion="Reduce the selected source set or inspect this file separately.",
         )
         return None
-    return ParsedSource(
-        decoded.text,
-        masked,
-        commands,
-        decoded.bom,
-        tuple(comments),
-        tuple(unclosed),
-        decoded.foreign,
-    )
+    return replace(source, bom=decoded.bom, foreign=decoded.foreign)

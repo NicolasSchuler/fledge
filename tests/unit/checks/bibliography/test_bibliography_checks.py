@@ -233,6 +233,50 @@ class BibliographyCheckTests(ProjectTestCase):
                 )
                 self.assertTrue(all(row.status == "inconclusive" for row in rows))
 
+    def test_observed_keys_resolve_only_citation_expansion_for_unused_entries(self) -> None:
+        """Retain uncertain resources, scope and filters without changing literal coverage."""
+        self.write("references.bib", "@misc{used}\n@misc{unused}")
+        citation = "\\newcommand{\\mycite}[1]{\\cite{#1}}\\mycite{used}\n"
+        for extra in (
+            "",
+            "\\bibliography{missing}",
+            "\\printbibliography[type=article]",
+            "\\defbibfilter{filtered}{type=book}",
+            "\\DeclareSourcemap{rules}",
+        ):
+            with self.subTest(extra=extra):
+                self.manuscript(citation + extra)
+                findings = check_bibliography_coverage_and_fields(
+                    self.root,
+                    "main.tex",
+                    replace(self.options, max_references=2),
+                    observed_citations=("used",),
+                )
+                coverage = [row for row in findings if row.code == "BIB101"]
+                self.assertEqual({row.status for row in coverage}, {"inconclusive"})
+                unused = [row for row in findings if row.code == "BIB102"]
+                self.assertEqual(
+                    [entry["entry"] for row in unused for entry in listed(row, "entries")],
+                    ["unused"],
+                )
+                self.assertEqual(
+                    {row.status for row in unused}, {"inconclusive" if extra else "failed"}
+                )
+                limit = [row for row in findings if row.code == "BIB120"]
+                self.assertEqual(
+                    {row.status for row in limit}, {"inconclusive" if extra else "passed"}
+                )
+
+    def test_observed_nocite_all_does_not_clear_a_print_filter(self) -> None:
+        """A build can cite all entries while the backend still filters the printed list."""
+        self.write("references.bib", "@misc{used}\n@misc{unused}")
+        self.manuscript("\\cite{used}\\printbibliography[type=article]")
+        findings = check_bibliography_coverage_and_fields(
+            self.root, "main.tex", observed_nocite_all=True
+        )
+        self.assertEqual([row.status for row in findings if row.code == "BIB101"], ["passed"])
+        self.assertEqual([row.status for row in findings if row.code == "BIB102"], ["inconclusive"])
+
     def test_ordinary_macro_and_conditional_definitions_keep_coverage_conclusive(self) -> None:
         self.write("references.bib", "@article{used,title={A work}}")
         self.manuscript(
@@ -898,6 +942,59 @@ class BibliographyCheckTests(ProjectTestCase):
         self.assertNotIn("@misc{unused", rewritten)
         self.assertNotIn("bdsk-file-1", rewritten)
         self.assertNotIn("file=", rewritten)
+
+    def test_package_bibitem_wrapper_and_multi_root_observed_citations_stay_sound(self) -> None:
+        # 1. A .sty macro wrapping \bibitem cannot be cleared by observed citation keys alone.
+        self.write("custom.sty", "\\newcommand{\\addentry}[1]{\\bibitem{#1} #1.}\n")
+        self.write(
+            "main.tex",
+            "\\documentclass{article}\n\\usepackage{custom}\n"
+            "\\begin{document}\n\\cite{inline}\n"
+            "\\begin{thebibliography}{9}\n\\addentry{inline}\n\\end{thebibliography}\n"
+            "\\end{document}\n",
+        )
+        self.write("refs.bib", "@misc{other,title={Other}}\n")
+        sty_findings = {
+            f.code: f
+            for f in check_bibliography_coverage_and_fields(
+                self.root, "main.tex", observed_citations=("inline",)
+            )
+        }
+        self.assertEqual(sty_findings["BIB101"].status, "inconclusive")
+
+        # 2. Under all_roots=True, observed_citations applies only to the observed main root.
+        multi = self.root / "multi"
+        multi.mkdir()
+        (multi / "main.tex").write_text(
+            "\\documentclass{article}\\begin{document}\\cite{a}\\bibliography{m}\\end{document}\n",
+            encoding="utf-8",
+        )
+        (multi / "other.tex").write_text(
+            "\\documentclass{article}\\newcommand{\\mc}[1]{\\cite{#1}}"
+            "\\begin{document}\\mc{b}\\bibliography{o}\\end{document}\n",
+            encoding="utf-8",
+        )
+        (multi / "m.bib").write_text("@misc{a,title={A}}\n", encoding="utf-8")
+        (multi / "o.bib").write_text("@misc{b,title={B}}\n", encoding="utf-8")
+        opts = BibliographyOptions(
+            all_roots=True, check_citation_coverage=True, check_uncited_entries=True
+        )
+        multi_findings = check_bibliography_coverage_and_fields(
+            multi, "main.tex", opts, observed_citations=("a",)
+        )
+        bib101 = [f for f in multi_findings if f.code == "BIB101"]
+        bib102 = [f for f in multi_findings if f.code == "BIB102"]
+        # Key 'a' from main must never be injected as a missing citation in other.tex.
+        self.assertFalse(
+            any(
+                row.get("key") == "a"
+                for f in bib101
+                for row in listed(f, "missing")
+                if f.details.get("document") == "other.tex"
+            )
+        )
+        self.assertTrue(bib102)
+        self.assertTrue(all(f.status == "inconclusive" for f in bib102))
 
 
 if __name__ == "__main__":

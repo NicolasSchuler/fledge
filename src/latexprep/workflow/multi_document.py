@@ -9,6 +9,7 @@ stages and inventories are merged into the combined report labelled by document 
 from __future__ import annotations
 
 import asyncio
+from collections import Counter
 from dataclasses import replace
 from pathlib import Path
 
@@ -18,9 +19,10 @@ from ..core.errors import PreparationError
 from ..core.execution_records import merge_document_execution
 from ..core.findings import DOCUMENT_SUMMARY_RULE, DetailKey, Finding
 from ..core.options.workflow_options import DocumentOptions
-from ..core.report import Outcome, Report
+from ..core.report import Outcome, Report, StageName, StageStatus
 from ..core.settings import Settings
 from .document_run import run_document
+from .document_tasks import TaskName
 from .job_context import DOCUMENT_COMMANDS, JobCommand, JobContext, JobRequest, import_input
 from .job_report import is_blocked, job_outcome, select_and_review
 from .publication import DocumentResult
@@ -171,9 +173,10 @@ async def _run_document(
             child_work,
             context.runner,
             context.budget,
-            lambda message: context.emit(f"{document.name}: {message}"),
+            replace(context.emit, document=document.name),
             backends=context.backends,
             pdf_sessions=context.pdf_sessions,
+            online_requests=context.online_requests,
         )
         package = await run_document(child_context, child)
     except Exception as error:  # noqa: BLE001 - one failed document becomes a finding; the rest run
@@ -205,6 +208,46 @@ def _merge_document(report: Report, name: str, child: Report) -> None:
     report.tools.update(child.tools)
     report.package_contents.extend(child.package_contents)
     merge_document_execution(report.execution, child.execution, document=name)
+
+
+def _document_scope(documents: list[DocumentResult], *, dry_run: bool) -> str:
+    """Summarize completed stages from the individual document reports.
+
+    Args:
+        documents: Each document's result, including documents that stopped early.
+        dry_run: Whether preparation was limited to a plan.
+
+    Returns:
+        Counts of documents reaching each milestone. A successful stage can still
+        have findings that block the document.
+    """
+    completed: Counter[str] = Counter()
+    for document in documents:
+        completed.update(
+            {
+                stage["name"]
+                for stage in document.report.stages
+                if stage["status"] == StageStatus.SUCCEEDED
+            }
+        )
+    milestones = (
+        (TaskName.SOURCE_CHECKS, "source checks"),
+        (TaskName.BIBLIOGRAPHY_CHECKS, "bibliography checks"),
+        (StageName.BASELINE, "baseline builds"),
+        (TaskName.BASELINE_PDF_INSPECTION, "baseline PDF inspections"),
+        (StageName.ARCHIVE, "archive rebuilds"),
+    )
+    counts = [
+        f"{label} for {completed[stage]} of {len(documents)}"
+        for stage, label in milestones
+        if completed[stage]
+    ]
+    scope = (
+        "completed " + ", ".join(counts) + " selected documents"
+        if counts
+        else "no document checks completed"
+    )
+    return ("preparation plan only, " if dry_run else "") + scope
 
 
 async def run_documents(context: JobContext, report: Report) -> list[DocumentResult]:
@@ -279,10 +322,7 @@ async def run_documents(context: JobContext, report: Report) -> list[DocumentRes
                 },
             )
         )
-    report.scope = (
-        "all explicitly selected independent document packages; "
-        "each has its own checks and archive rebuild"
-    )
+    report.scope = _document_scope(documents, dry_run=request.dry_run)
     report.outcome = (
         Outcome.PLANNED
         if request.dry_run and not is_blocked(report, settings)

@@ -88,6 +88,17 @@ class XdvFontTests(unittest.TestCase):
 class HostFontTests(unittest.TestCase):
     """Font files outside the project and the TeX distribution are reported."""
 
+    def test_fonts_in_each_declared_tex_live_tree_are_distribution_fonts(self) -> None:
+        current = Path("/usr/local/texlive/2026")
+        older = Path("/usr/local/texlive/2025basic")
+        other = Path("/opt/vendor/2024")
+        hosted = host_font_files(
+            [str(tree / "fonts/sample.otf") for tree in (current, older, other)],
+            distribution=tex_distribution_trees((older, current, other)),
+            project=Path("/work/project"),
+        )
+        self.assertEqual(hosted, [str(other / "fonts/sample.otf")])
+
     def test_fonts_outside_the_trees_are_reported(self) -> None:
         distribution = tex_distribution_trees(
             (Path("/usr/local/texlive/2026"), Path("/System/Library"), Path("/Library/Fonts"))

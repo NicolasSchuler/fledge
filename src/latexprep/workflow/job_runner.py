@@ -45,6 +45,7 @@ from .job_context import (
 from .job_execution import JobDeadlineExceeded, JobExecution
 from .job_report import is_blocked, select_and_review, settled_outcome
 from .multi_document import run_documents
+from .progress import JobProgress
 from .publication import (
     DocumentPackages,
     JobOutput,
@@ -228,7 +229,7 @@ def _record_execution(report: Report, execution: JobExecution, request: JobReque
     report.tools.update(
         {name: version.to_report() for name, version in execution.runner.tool_versions.items()}
     )
-    report.stages.sort(key=lambda item: str(item["name"]))
+    report.stages.sort(key=lambda item: item["name"])
     if request.pdf_previews is not None:
         record_pdf_previews(report.execution, request.pdf_previews.summary())
 
@@ -250,7 +251,7 @@ def _block_on_resource_failure(report: Report, execution: JobExecution) -> bool:
     report.findings.append(
         Finding(
             "execution.resources",
-            str(resource_failure),
+            resource_failure,
             severity="error",
             status="inconclusive",
             suggestion="Increase the relevant limit or reduce parallelism and retry.",
@@ -474,7 +475,7 @@ def _publish(
 
 async def run_job(
     request: JobRequest,
-    progress: Callable[[str], None] | None = None,
+    progress: JobProgress | Callable[[str], None] | None = None,
     report: Report | None = None,
     *,
     backends: DocumentBackends | None = None,
@@ -486,7 +487,7 @@ async def run_job(
 
     Args:
         request: The job to run.
-        progress: Receives short status messages.
+        progress: Receives short status messages. Pass ``JobProgress(receive)`` for events.
         report: A report to fill in; pass one to keep a handle on the report while the
             job runs.
         backends: Replaces how documents are built, inspected and compared (the default
@@ -501,7 +502,7 @@ async def run_job(
         asyncio.CancelledError: The job was cancelled; the report is marked cancelled
             first.
     """
-    emit = progress or (lambda _message: None)
+    emit = JobProgress.adapt(progress)
     report = report if report is not None else Report(request.command.value)
     settings = _record_settings(request, report)
     report.scope = "source analysis"

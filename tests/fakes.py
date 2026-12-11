@@ -23,7 +23,13 @@ from typing import Any, NamedTuple
 
 from latexprep.core.errors import PreparationError
 from latexprep.core.resource_budget import ResourceBudget
-from latexprep.runtime.command_runner import CommandResult, RunOptions, RuntimeLimits, ToolVersion
+from latexprep.runtime.command_runner import (
+    CommandResult,
+    LaunchCapabilities,
+    RunOptions,
+    RuntimeLimits,
+    ToolVersion,
+)
 from latexprep.runtime.process_table import GroupProcessTable, ProcessSample, ProcessTable
 from latexprep.runtime.resource_monitor import JobScope, ResourceMonitor, ResourceStatistics
 from latexprep.runtime.runner import ToolRunner
@@ -99,6 +105,7 @@ class FakeCommandRunner:
     Attributes:
         limits: The runtime limits, ``RuntimeLimits()`` unless given.
         budget: The shared resource budget, if any.
+        launch_capabilities: No host discovery or executable preparation by default.
         replies: The script of each tool, by tool name.
         default: The script that answers every other tool.
         delay: The seconds each non-probe command sleeps before it answers.
@@ -121,6 +128,7 @@ class FakeCommandRunner:
     ) -> None:
         self.limits = limits or RuntimeLimits()
         self.budget = budget
+        self.launch_capabilities = LaunchCapabilities()
         self.replies: dict[str, Script] = dict(replies or {})
         self.default = default
         self.delay = delay
@@ -465,6 +473,11 @@ class FakeBuildRunner(ToolRunner):
         self.log = log
         self.trace = trace
         self.commands: list[list[str]] = []
+
+    @property
+    def launch_capabilities(self) -> LaunchCapabilities:
+        """Use fixture commands without probing the host for Java tools."""
+        return LaunchCapabilities(sealed_executables=super().launch_capabilities.sealed_executables)
 
     async def run(
         self,

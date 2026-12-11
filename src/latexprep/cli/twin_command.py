@@ -15,7 +15,9 @@ import click
 from rich.text import Text
 
 from ..core.errors import PreparationError, RequestError
+from ..core.redaction import LIMIT_REDACTION, redact_data
 from ..core.report import Outcome
+from ..core.settings import Settings
 from ..core.text_safety import escape_single_line_text, sanitize_terminal_text
 from ..core.twin_model import (
     TWIN_REPORT_SCHEMA_VERSION,
@@ -30,13 +32,12 @@ from ..workflow import (
     TwinExportRequest,
     TwinStatusRequest,
     TwinSyncRequest,
-    check_autodiscovered_config_safety,
     export_twin,
-    load_settings,
+    load_project_settings,
     sync_twin,
     twin_status,
 )
-from ..workspace.config_discovery import resolve_config_path
+from ..workspace.config_discovery import select_config
 from .cli_inputs import choose_input
 from .cli_options import FledgeCommand, input_argument
 from .command_options import (
@@ -92,26 +93,33 @@ def _resolve_report_format(
     return output_format or "terminal"
 
 
-def _load_twin_settings(source: Path, main: str | None, config: Path | None, *, isolated: bool):
-    """Load effective settings for ``source`` with autodiscovered config trust checks."""
-    config_path = resolve_config_path(source, config, isolated=isolated)
-    settings = load_settings(config_path, {"main": main})
-    if config is None and config_path is not None:
-        try:
-            check_autodiscovered_config_safety(
-                config_path, effective_online=settings.online_checks.online
-            )
-        except RequestError:
-            raise
-        except PreparationError as error:
-            raise RequestError(str(error), f"Check or fix {config_path}.") from error
-    return settings
+def _load_twin_settings(
+    source: Path, main: str | None, config: Path | None, *, isolated: bool
+) -> Settings:
+    """Load the project settings under the same trust rules as a job.
+
+    Args:
+        source: The input folder or archive.
+        main: The requested main file, if any.
+        config: The explicitly trusted file, if any.
+        isolated: Whether to skip discovery.
+
+    Returns:
+        The authorized settings for the twin.
+
+    Raises:
+        PreparationError: The settings could not be read, validated or authorized.
+    """
+    selection = select_config(source, config, isolated=isolated)
+    return load_project_settings(selection, {"main": main}).settings
 
 
 def _emit_error(command: str, error: Exception, *, report_format: TwinReportFormat) -> int:
     """Print an expected error and return the appropriate Fledge exit code."""
-    message = escape_single_line_text(str(error))
     suggestion = error.suggestion if isinstance(error, RequestError) else None
+    cleaned = redact_data((str(error), suggestion))
+    message, suggestion = cleaned if isinstance(cleaned, tuple) else (LIMIT_REDACTION, None)
+    message = escape_single_line_text(message)
     click.echo(f"Error: {message}", err=True)
     if suggestion:
         click.echo(f"Next: {escape_single_line_text(suggestion)}", err=True)
@@ -131,6 +139,7 @@ def _render_export(report: TwinExportReport, *, json_output: bool) -> None:
     if json_output:
         click.echo(json.dumps(report.to_dict(), indent=2, ensure_ascii=False))
         return
+    report = report.redacted_copy()
     console = stdout_console()
     console.print(Text(f"Exported prose twin ({report.format})", style="bold green"))
     console.print(Text(f"  Twin:     {one_line(report.twin_path)}"))
@@ -247,9 +256,9 @@ def _render_sync(
     if report_format == "json":
         click.echo(json.dumps(report.to_dict(), indent=2, ensure_ascii=False))
     elif report_format == "compact":
-        _render_sync_compact(report, show_diff=show_diff)
+        _render_sync_compact(report.redacted_copy(), show_diff=show_diff)
     else:
-        _render_sync_terminal(report, show_diff=show_diff)
+        _render_sync_terminal(report.redacted_copy(), show_diff=show_diff)
 
 
 def _render_status(report: TwinStatusReport, *, report_format: TwinReportFormat) -> None:
@@ -257,6 +266,7 @@ def _render_status(report: TwinStatusReport, *, report_format: TwinReportFormat)
     if report_format == "json":
         click.echo(json.dumps(report.to_dict(), indent=2, ensure_ascii=False))
         return
+    report = report.redacted_copy()
     if report_format == "compact":
         click.echo(
             f"{report.outcome.value} | changed={report.changed_blocks} "
@@ -377,7 +387,7 @@ def twin_export_command(**kwargs: Any) -> int:
     reject_config_with_isolated(config, isolated=isolated)
     choice = choose_input(source, main)
     if choice.note is not None and not kwargs["quiet"]:
-        click.echo(choice.note, err=True)
+        click.echo(escape_single_line_text(redact_data(choice.note)), err=True)
     report_format: TwinReportFormat = "json" if json_output else "terminal"
     try:
         settings = _load_twin_settings(choice.source, choice.main, config, isolated=isolated)
@@ -401,9 +411,11 @@ def twin_export_command(**kwargs: Any) -> int:
                 settings=settings,
             )
         )
+        _render_export(report, json_output=json_output)
+    except BrokenPipeError:
+        raise
     except (RequestError, PreparationError, OSError) as error:
         return _emit_error("twin export", error, report_format=report_format)
-    _render_export(report, json_output=json_output)
     return exit_code_for(report.outcome)
 
 
@@ -490,7 +502,7 @@ def twin_sync_command(**kwargs: Any) -> int:
     reject_config_with_isolated(config, isolated=isolated)
     choice = choose_input(kwargs["source"], kwargs["main"])
     if choice.note is not None and not kwargs["quiet"]:
-        click.echo(choice.note, err=True)
+        click.echo(escape_single_line_text(redact_data(choice.note)), err=True)
     try:
         settings = _load_twin_settings(choice.source, choice.main, config, isolated=isolated)
         comment_policy: CommentPolicy = kwargs["comment_policy"]
@@ -510,9 +522,11 @@ def twin_sync_command(**kwargs: Any) -> int:
                 settings=settings,
             )
         )
+        _render_sync(report, report_format=report_format, show_diff=kwargs["show_diff"])
+    except BrokenPipeError:
+        raise
     except (RequestError, PreparationError, OSError) as error:
         return _emit_error("twin sync", error, report_format=report_format)
-    _render_sync(report, report_format=report_format, show_diff=kwargs["show_diff"])
     return exit_code_for(report.outcome)
 
 
@@ -557,7 +571,7 @@ def twin_status_command(**kwargs: Any) -> int:
     reject_config_with_isolated(config, isolated=isolated)
     choice = choose_input(kwargs["source"], kwargs["main"])
     if choice.note is not None and not kwargs["quiet"]:
-        click.echo(choice.note, err=True)
+        click.echo(escape_single_line_text(redact_data(choice.note)), err=True)
     try:
         settings = _load_twin_settings(choice.source, choice.main, config, isolated=isolated)
         report = twin_status(
@@ -569,7 +583,9 @@ def twin_status_command(**kwargs: Any) -> int:
                 settings=settings,
             )
         )
+        _render_status(report, report_format=report_format)
+    except BrokenPipeError:
+        raise
     except (RequestError, PreparationError, OSError) as error:
         return _emit_error("twin status", error, report_format=report_format)
-    _render_status(report, report_format=report_format)
     return exit_code_for(report.outcome)

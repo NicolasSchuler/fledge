@@ -17,7 +17,6 @@ import shlex
 from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import replace
-from pathlib import Path
 from typing import Any
 
 import click
@@ -26,14 +25,13 @@ from .. import __version__
 from ..core.check_selection import resolve_selectors, selected_codes
 from ..core.documentation_links import DOCUMENTATION_URL
 from ..core.errors import PreparationError, RequestError
-from ..core.execution_records import read_execution_records
 from ..core.findings import cancelled_finding
 from ..core.pdf_previews import PdfPreviewStore
 from ..core.report import UNFINISHED_SCOPE, Outcome, RedactedReport, Report
 from ..core.rules.rule_definition import RULE_SCHEMA_VERSION
 from ..core.rules.rules import BY_CODE, get_rule
 from ..core.settings import Settings
-from ..workflow import JobCommand, JobRequest, run_job
+from ..workflow import JobCommand, JobRequest, ResolvedSettings, run_job
 from .cli_completion import complete_check_codes, complete_check_selectors
 from .cli_inputs import check_selection_note, choose_input, require_destination
 from .cli_options import (
@@ -63,7 +61,7 @@ from .command_options import (
     record_job_failure,
     reject_config_with_isolated,
 )
-from .command_settings import CommandOptions, load_command_settings
+from .command_settings import CommandOptions, resolve_command_settings
 from .doctor_command import doctor_command
 from .exit_codes import INTERNAL_ERROR_EXIT_CODE, USAGE_EXIT_CODE, exit_code_for
 from .finding_view import CANCELLED_AFTER_PUBLICATION, RenderOptions
@@ -454,7 +452,7 @@ def _check_input(options: CommandOptions) -> None:
 
 def _run(
     options: CommandOptions,
-    settings: Settings,
+    resolved: ResolvedSettings,
     pdf_previews: PdfPreviewStore | None,
     report: Report,
 ) -> RedactedReport:
@@ -462,7 +460,7 @@ def _run(
 
     Args:
         options: The options of the command.
-        settings: The settings of the job.
+        resolved: The settings of the job and their source.
         pdf_previews: The store of page previews for an HTML report, or ``None`` when no
             HTML report is wanted.
         report: The report that the job fills in; it already names the settings file the
@@ -471,34 +469,20 @@ def _run(
     Returns:
         The sanitized snapshot of the finished report.
     """
-    config_path = read_execution_records(report.execution).config_path
     request = JobRequest(
         options.command,
         options.source,
-        settings,
+        resolved.settings,
         output=options.output,
         dry_run=options.dry_run,
         reference_pdf=options.reference_pdf,
         preview_output=options.preview_output,
         pdf_previews=pdf_previews,
         force=options.force,
-        settings_file=Path(config_path) if config_path is not None else None,
+        settings_file=resolved.config_path,
     )
     with TerminalProgress(stderr_console(), quiet=options.quiet) as progress:
         return asyncio.run(run_job(request, progress, report))
-
-
-def _shown_settings_file(report: Report) -> str | None:
-    """Name the settings file a run uses as a path the user can open, before redaction.
-
-    The job returns its report with local paths generalized; the reader of this run is on
-    this machine and is shown the real place, relative to the working directory.
-
-    Returns:
-        The path, or ``None`` when the run uses no settings file.
-    """
-    config_path = read_execution_records(report.execution).config_path
-    return working_directory_path(config_path) if config_path is not None else None
 
 
 # The command that follows a passing run in a paper's workflow: inspect, check, prepare.
@@ -734,15 +718,16 @@ def _execute(command: JobCommand, arguments: dict[str, Any]) -> int:
             preview_output=options.preview_output,
         )
         _check_input(options)
-        settings = load_command_settings(options, report)
-        settings_file = _shown_settings_file(report)
+        resolved = resolve_command_settings(options, report)
+        if resolved.config_path is not None:
+            settings_file = working_directory_path(str(resolved.config_path))
         if any(
             get_report_format(fmt).needs_pdf_previews
             for fmt in (*files.requested_formats, output_format)
         ):
             pdf_previews = PdfPreviewStore()
         job_started = True
-        public = _run(options, settings, pdf_previews, report)
+        public = _run(options, resolved, pdf_previews, report)
     except (KeyboardInterrupt, asyncio.CancelledError):
         # Publication clears staged artifacts on rollback but keeps them after commit.
         message = (

@@ -3,6 +3,7 @@ r"""Unit tests for four-tier twin reconciliation, alignment, Tier-3 safety and v
 from __future__ import annotations
 
 import unittest
+from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 
@@ -23,7 +24,7 @@ class TwinSyncTests(ProjectTestCase):
 
     def _export(
         self,
-        files: dict[str, str | bytes],
+        files: Mapping[str, str | bytes],
         *,
         fmt: TwinFormat = "txt",
         use_aux: bool = True,
@@ -261,6 +262,164 @@ class TwinSyncTests(ProjectTestCase):
         )
         self.assertTrue(ok_p, err)
         self.assertTrue(ok_c, err)
+
+    def test_consecutive_insertions_round_trip_in_order_with_multiplicity(self) -> None:
+        """Keep every paragraph inserted at one position, including identical copies."""
+        source = (
+            "\\documentclass{article}\r\n\\begin{document}\r\n"
+            "First paragraph.\r\n\r\nLast paragraph.\r\n\\end{document}\r\n"
+        )
+        for second in ("Second addition.", "First addition."):
+            with self.subTest(second=second):
+                project, exported = self._export({"main.tex": source})
+                edited = exported.twin_text.replace(
+                    "Last paragraph.", f"First addition.\n\n{second}\n\nLast paragraph."
+                )
+                plan = plan_twin_sync(project, exported.manifest, edited)
+                self.assertEqual([o.tier for o in plan.block_outcomes], [1, 2, 2, 1])
+                self.assertTrue(plan.verified_parse and plan.verified_commands)
+                expected = source.replace(
+                    "Last paragraph.", f"First addition.\r\n\r\n{second}\r\n\r\nLast paragraph."
+                )
+                self.assertEqual(plan.patched_texts, {"main.tex": expected})
+                _, refreshed = self._export(plan.patched_texts)
+                self.assertEqual(refreshed.twin_text, edited)
+
+    def test_consecutive_list_items_follow_an_edit_at_the_same_offset(self) -> None:
+        """Preserve both the original item's new suffix and the ordered new items."""
+        source = (
+            "\\documentclass{article}\n\\begin{document}\n\\begin{itemize}\n"
+            "  \\item First listed item.\n  \\item Last listed item.\n"
+            "\\end{itemize}\n\\end{document}\n"
+        )
+        project, exported = self._export({"main.tex": source})
+        edited = exported.twin_text.replace(
+            "First listed item.", "First listed item. More.\n\n- Extra.\n\n- Another."
+        )
+        plan = plan_twin_sync(project, exported.manifest, edited)
+        expected = source.replace(
+            "First listed item.", "First listed item. More.\n  \\item Extra.\n  \\item Another."
+        )
+        self.assertEqual(plan.patched_texts, {"main.tex": expected})
+        self.assertTrue(plan.verified_parse and plan.verified_commands)
+
+    def test_insertions_in_repeated_inputs_compare_whole_sequences(self) -> None:
+        """Apply matching insertion runs once and report each conflicting insertion."""
+        project, exported = self._export(
+            {
+                "main.tex": (
+                    "\\documentclass{article}\n\\begin{document}\n"
+                    "\\input{shared}\n\\input{shared}\n\\end{document}\n"
+                ),
+                "shared.tex": "First paragraph.\n\nLast paragraph.\n",
+            }
+        )
+        addition = "One.\n\nTwo.\n\n"
+        edited = exported.twin_text.replace("Last paragraph.", addition + "Last paragraph.")
+        plan = plan_twin_sync(project, exported.manifest, edited)
+        self.assertEqual(
+            plan.patched_texts, {"shared.tex": f"First paragraph.\n\n{addition}Last paragraph.\n"}
+        )
+        for alternative in ("Two.\n\nOne.\n\n", "One.\n\n"):
+            with self.subTest(alternative=alternative):
+                changed = edited.replace(addition, alternative, 1)
+                conflict = plan_twin_sync(project, exported.manifest, changed, skip_conflicts=True)
+                inserted = [o for o in conflict.block_outcomes if o.block_id.startswith("INS")]
+                self.assertTrue(inserted)
+                self.assertTrue(
+                    all(o.conflict_code == "duplicate_include_conflict" for o in inserted)
+                )
+                self.assertEqual(conflict.patched_texts, {})
+
+    def test_adjacent_literal_environments_are_excluded_from_the_twin(self) -> None:
+        """Keep protected material out of editable blocks while editing either side."""
+        for name in ("comment", "verbatim", "Verbatim", "lstlisting", "minted"):
+            with self.subTest(name=name):
+                hidden = f"\\begin{{{name}}}\r\nsensitive code\r\n\\end{{{name}}}"
+                body = f"Before this example. % private note\r\n{hidden}\r\nAfter this example.\r\n"
+                project, exported = self._export(
+                    {
+                        "main.tex": (
+                            "\\documentclass{article}\n\\begin{document}\n"
+                            "Introduction.\n\\input{body}\nConclusion.\n\\end{document}\n"
+                        ),
+                        "body.tex": body,
+                    }
+                )
+                self.assertEqual(
+                    exported.twin_text,
+                    "Introduction.\n\nBefore this example.\n\nAfter this example.\n\nConclusion.\n",
+                )
+                self.assertFalse(
+                    any("sensitive" in block.raw_tex for block in exported.manifest.blocks)
+                )
+                edited = exported.twin_text.replace("Before", "Start").replace("After", "Finish")
+                plan = plan_twin_sync(project, exported.manifest, edited)
+                self.assertTrue(plan.verified_parse and plan.verified_commands)
+                expected = body.replace("Before", "Start").replace("After", "Finish")
+                self.assertEqual(plan.patched_texts, {"body.tex": expected})
+
+    def test_blank_lines_inside_a_literal_never_start_an_editable_paragraph(self) -> None:
+        """Keep a protected argument spanning a paragraph boundary out of the editing file."""
+        source = (
+            "\\documentclass{article}\n\\begin{document}\n"
+            "Before \\lstinline{code\n\nhidden} after.\n\\end{document}\n"
+        )
+        _, exported = self._export({"main.tex": source})
+        self.assertEqual(exported.twin_text, "Before\n\nafter.\n")
+
+    def test_verification_rejects_changes_to_masked_text(self) -> None:
+        """Reject a changed literal or comment even when all visible commands match."""
+        for protected in (
+            "% hidden",
+            "\\verb|hidden|",
+            "\\begin{comment}\nhidden\n\\end{comment}",
+            "\\begin{lstlisting}\nhidden\n\\end{lstlisting}",
+        ):
+            with self.subTest(protected=protected):
+                source = (
+                    "\\documentclass{article}\n\\begin{document}\n"
+                    f"Before.\n{protected}\nAfter.\n\\end{{document}}\n"
+                )
+                project = self.write_project({"main.tex": source})
+                parsed, preserved, error = verify_patched_sources(
+                    project,
+                    "main.tex",
+                    {"main.tex": source.replace("hidden", "changed")},
+                    fmt="txt",
+                )
+                self.assertTrue(parsed)
+                self.assertFalse(preserved)
+                self.assertNotIn("hidden", str(error))
+                self.assertIn("main.tex", str(error))
+
+    def test_allowed_inline_reordering_still_requires_exact_literal_contents(self) -> None:
+        """Check multiplicity and comment order even during whole-block rewrites."""
+        source = (
+            "\\documentclass{article}\n\\begin{document}\n"
+            "First \\verb|a| then \\verb|b|.\n"
+            "% first note\n% second note\n\\end{document}\n"
+        )
+        project = self.write_project({"main.tex": source})
+        reordered = source.replace(r"\verb|a| then \verb|b|", r"\verb|b| then \verb|a|")
+        for proposed, expected in (
+            (reordered, True),
+            (reordered.replace(r"\verb|a|", r"\verb|b|"), False),
+            (
+                reordered.replace("% first note\n% second note", "% second note\n% first note"),
+                False,
+            ),
+        ):
+            with self.subTest(proposed=proposed):
+                parsed, preserved, error = verify_patched_sources(
+                    project,
+                    "main.tex",
+                    {"main.tex": proposed},
+                    fmt="txt",
+                    allow_inline_reorder=True,
+                )
+                self.assertTrue(parsed, error)
+                self.assertEqual(preserved, expected, error)
 
     def test_protected_block_deletion_and_merge_across_comment_conflict(self) -> None:
         project, exported = self._export(
@@ -990,6 +1149,50 @@ class TwinSyncTests(ProjectTestCase):
         self.assertEqual(
             [c.kind_hint for c in chunks_md], ["heading", "caption", "list_item", "list_item"]
         )
+
+    def test_comments_inside_protected_slots_survive_tier3_reorder_and_hoist(self) -> None:
+        proj_reorder, exp_reorder = self._export(
+            {
+                "main.tex": (
+                    "\\documentclass{article}\n\\begin{document}\n"
+                    "First \\cite{a % note 1\n} then \\cite{b % note 2\n}.\n"
+                    "\\end{document}\n"
+                )
+            }
+        )
+        plan_reorder = plan_twin_sync(
+            proj_reorder,
+            exp_reorder.manifest,
+            "Second [2] before [1].\n",
+        )
+        self.assertTrue(
+            plan_reorder.verified_parse and plan_reorder.verified_commands,
+            plan_reorder.verification_error,
+        )
+        self.assertIn("% note 1", plan_reorder.patched_texts["main.tex"])
+        self.assertIn("% note 2", plan_reorder.patched_texts["main.tex"])
+
+        proj_hoist, exp_hoist = self._export(
+            {
+                "main.tex": (
+                    "\\documentclass{article}\n\\begin{document}\n"
+                    "First \\cite{a % cite note\n} then % prose note\ntext here.\n"
+                    "\\end{document}\n"
+                )
+            }
+        )
+        plan_hoist = plan_twin_sync(
+            proj_hoist,
+            exp_hoist.manifest,
+            "Rewritten prose around [1] completely.\n",
+            comment_policy="hoist",
+        )
+        self.assertTrue(
+            plan_hoist.verified_parse and plan_hoist.verified_commands,
+            plan_hoist.verification_error,
+        )
+        self.assertIn("% cite note", plan_hoist.patched_texts["main.tex"])
+        self.assertIn("% prose note", plan_hoist.patched_texts["main.tex"])
 
 
 if __name__ == "__main__":

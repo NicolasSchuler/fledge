@@ -59,7 +59,7 @@ flowchart TB
     reporting -->|"Every outcome"| reports
 ```
 
-The job runner supplies each module with the selected roots, effective settings, appropriate workspace paths, and accumulated results. All source mutation is confined to staging. Checkers return findings; transformations return changes; neither decides independently that a package is ready.
+The job runner supplies each module with the selected roots, effective settings, appropriate workspace paths, and accumulated results. Preparation changes sources only in staging. Checkers return findings and transformations return changes. The workflow decides whether a package is ready.
 
 ## Module responsibilities
 
@@ -208,7 +208,7 @@ The ordered chain of baseline build, transformations, prepared build and final-p
 
 ## Boundaries
 
-- **Input preservation:** originals and the imported snapshot remain unchanged. Tools receive only the job paths needed for their operation and declared toolchain resources.
+- **Input preservation:** Preparation leaves originals and the imported snapshot unchanged. Only an explicit `twin sync --apply` requests in-place prose edits. That workflow stages its candidate, checks for concurrent saves, backs up originals and rolls back failed writes. Tools receive only the job paths needed for their operation and declared toolchain resources.
 - **Execution:** builds, formatting and PDF tooling run under resource and file-access limits. Shell escape and network access are disabled by default; imported executable configuration is not trusted implicitly. The sandbox layer (`sandbox`) exposes generic `SandboxBackend` isolation (`SeatbeltSandbox`, `BubblewrapSandbox`) with generic `SealedExecutable` and read-only tree grants, decoupled from tool-specific logic. On macOS, `biber_toolchain` prepares Biber's self-extracting universal binary as a runtime-owned, sealed single-architecture slice and warmed read-only payload inside the job's `.toolchain` directory and registers it through `ToolRunner.register_sealed_executable`; execution is granted only for that sealed copy, never for files in a writable workspace.
 - **Network:** optional metadata lookup uses a separate bounded client outside the build sandbox. It receives only enabled reference fields and never gains access to arbitrary manuscript files.
 - **Policy:** the application evaluates generic constraints supplied by the user. It contains no maintained publisher or venue profile catalog.

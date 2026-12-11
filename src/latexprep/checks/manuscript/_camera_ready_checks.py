@@ -7,11 +7,15 @@ expanded literal document without executing TeX.
 from __future__ import annotations
 
 import re
+from bisect import bisect_left
+from collections.abc import Iterator
 
 from ...core.finding_weight import Weight
 from ...core.findings import EvidenceKind, Finding
 from ...core.options.manuscript_check_options import ManuscriptCheckOptions
-from ...tex.dead_regions import find_dead_regions
+from ...tex.dead_regions import dead_spans_for_expanded
+from ...tex.expanded_document import ExpandedDocument
+from ...tex.tex_lexer import read_group, skip_trivia
 from ...tex.tex_spans import in_conditional, in_half_open_span
 from .policy_kernel import CheckOutcome, Policy, Reading, policy_finding
 
@@ -48,12 +52,49 @@ _FLOAT_LIMITS_POLICY = Policy(
 )
 _FIGURE_ENVS = frozenset({"figure", "figure*"})
 _TABLE_ENVS = frozenset({"table", "table*"})
-_URL_CMD_RE = re.compile(r"\\(?:url|href|nolinkurl)\s*\{([^{}]+)\}")
+_URL_CMD_PREFIX = re.compile(r"\\(?:url|nolinkurl)(?![A-Za-z@])\*?")
 
 
-def _dead_spans(text: str) -> list[tuple[int, int]]:
-    """Return ``(start, end)`` spans of provably inactive dead regions in ``text``."""
-    return [(region.start, region.end) for region in find_dead_regions(text)]
+def _extract_literal_url(text: str, start: int, end: int) -> str | None:
+    r"""Extract the inner URL text of a masked ``\url`` or ``\nolinkurl`` literal region."""
+    match = _URL_CMD_PREFIX.match(text, start, end)
+    if match is None:
+        return None
+    cursor = skip_trivia(text, match.end())
+    if cursor < end and text[cursor] == "[":
+        option = read_group(text, cursor, "[", "]")
+        if option is not None and option.end < end:
+            cursor = skip_trivia(text, option.end + 1)
+    if cursor >= end:
+        return None
+    if text[cursor] == "{":
+        argument = read_group(text, cursor)
+        if argument is not None and argument.end < end:
+            return argument.value
+        return text[cursor + 1 : end]
+    delimiter = text[cursor]
+    close = text.find(delimiter, cursor + 1, end)
+    return text[cursor + 1 : close] if close >= 0 else text[cursor + 1 : end]
+
+
+def _literal_urls(document: ExpandedDocument) -> Iterator[tuple[int, str]]:
+    r"""Recover masked URL arguments at their expanded offsets. \href stays visible in prose."""
+    for segment in document.segments:
+        source = document.graph.sources.get(segment.path)
+        if source is None:
+            continue
+        regions = source.regions
+        start = segment.source_start
+        end = start + segment.end - segment.start
+        first = bisect_left(regions, start, key=lambda region: region.start)
+        for index in range(first, len(regions)):
+            region = regions[index]
+            if region.start >= end:
+                break
+            if region.kind == "literal":
+                url = _extract_literal_url(source.text, region.start, min(region.end, end))
+                if url:
+                    yield segment.start + region.start - start, url
 
 
 def _url_boilerplate_hits(
@@ -61,34 +102,26 @@ def _url_boilerplate_hits(
     dead: list[tuple[int, int]],
     seen: set[tuple[str | None, int | None, str]],
 ) -> list[dict[str, object]]:
-    r"""Scan active ``\url``/``\href`` arguments for boilerplate/anonymization patterns."""
+    """Scan URL literals outside definitions and inactive branches."""
     document = reading.document
     hits: list[dict[str, object]] = []
-    for segment in document.segments:
-        source = document.graph.sources.get(segment.path)
-        if source is None:
+    for offset, url in _literal_urls(document):
+        if in_half_open_span(reading.definitions, offset) or in_half_open_span(dead, offset):
             continue
-        source_end = segment.source_start + (segment.end - segment.start)
-        for match in _URL_CMD_RE.finditer(source.text):
-            if not (segment.source_start <= match.start() < source_end):
-                continue
-            offset = segment.start + (match.start() - segment.source_start)
-            if in_half_open_span(reading.definitions, offset) or in_half_open_span(dead, offset):
-                continue
-            loc = document.location(offset)
-            for label, pattern in _BOILERPLATE_PATTERNS:
-                found = pattern.search(match.group(1))
-                key = (loc.path, loc.line, label)
-                if found and key not in seen:
-                    seen.add(key)
-                    hits.append({**loc.as_dict(), "kind": label, "match": found.group(0)[:60]})
+        loc = document.location(offset)
+        for label, pattern in _BOILERPLATE_PATTERNS:
+            found = pattern.search(url)
+            key = (loc.path, loc.line, label)
+            if found and key not in seen:
+                seen.add(key)
+                hits.append({**loc.as_dict(), "kind": label, "match": found.group(0)[:60]})
     return hits
 
 
 def _boilerplate_finding(reading: Reading) -> Finding:
     """Detect template placeholder strings and anonymization residue (``MAN020``)."""
     document = reading.document
-    dead = _dead_spans(document.text)
+    dead = dead_spans_for_expanded(document.text, document.commands)
     violations: list[dict[str, object]] = []
     seen: set[tuple[str | None, int | None, str]] = set()
     for label, pattern in _BOILERPLATE_PATTERNS:
@@ -113,7 +146,7 @@ def _boilerplate_finding(reading: Reading) -> Finding:
 def _revision_colors_finding(reading: Reading) -> Finding:
     r"""Detect non-neutral ``\textcolor`` / ``\color`` calls in the document body (``MAN021``)."""
     document = reading.document
-    dead = _dead_spans(document.text)
+    dead = dead_spans_for_expanded(document.text, document.commands)
     violations: list[dict[str, object]] = []
     for command in document.commands:
         if (
@@ -139,7 +172,7 @@ def _revision_colors_finding(reading: Reading) -> Finding:
 def _required_commands_finding(reading: Reading, required: tuple[str, ...]) -> Finding:
     """Check that every command in ``required`` appears in active source (``MAN022``)."""
     document = reading.document
-    dead = _dead_spans(document.text)
+    dead = dead_spans_for_expanded(document.text, document.commands)
     unconditional_present: set[str] = set()
     conditional_present: set[str] = set()
     for command in document.commands:
@@ -177,7 +210,7 @@ def _required_commands_finding(reading: Reading, required: tuple[str, ...]) -> F
 def _float_limits_finding(reading: Reading, options: ManuscriptCheckOptions) -> Finding:
     """Enforce ``max_figures``, ``max_tables``, and ``max_floats`` (``MAN024``)."""
     document = reading.document
-    dead = _dead_spans(document.text)
+    dead = dead_spans_for_expanded(document.text, document.commands)
     figures = tables = 0
     conditional_floats = 0
     for command in document.commands:

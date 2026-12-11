@@ -926,9 +926,7 @@ class IncludedPdfRoleWiringTests(AsyncProjectTestCase):
 
         source = self.root / f"{command.value}-input"
         single_file_project(source)
-        with patch(
-            "latexprep.workflow.document_tasks.run_project_pdf_checks", side_effect=configured
-        ):
+        with patch("latexprep.workflow.pdf_tasks.run_project_pdf_checks", side_effect=configured):
             await run_job(
                 JobRequest(command, source, Settings(main="main.tex"), self.root / command.value),
                 backends=controlled_backends(),

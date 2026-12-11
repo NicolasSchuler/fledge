@@ -16,6 +16,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Literal
 
+from ..core.cancellation import cancellation_point
 from ..core.errors import PreparationError
 from ..core.file_safety import FileTooLargeError, read_regular_file
 from ..tex.tex_lexer import ParseLimitExceeded, scan_source_commands
@@ -98,6 +99,7 @@ def read_bibliography_evidence(
     uncertainty: list[str] = []
     files: list[Path] = []
     for path in output.rglob("*"):
+        cancellation_point()
         if path.suffix not in {".bcf", ".aux"}:
             continue
         if len(files) >= _MAX_CONTROL_FILES:
@@ -109,6 +111,7 @@ def read_bibliography_evidence(
     nocite_all = False
     total = 0
     for path in sorted(files, key=lambda item: (item.suffix != ".bcf", str(item))):
+        cancellation_point()
         relative = path.relative_to(output).as_posix()
         try:
             data = _read_control(path, output if root is None else root, limit, total)
@@ -191,6 +194,7 @@ def _parse_biber_control(text: str) -> tuple[set[str], bool]:
     keys: set[str] = set()
     nocite_all = False
     for elem in document.iter():
+        cancellation_point()
         if elem.tag.rsplit("}", 1)[-1] not in {"citekey", "key"}:
             continue
         if _record_bcf_token(elem.text or "", keys):
@@ -221,6 +225,7 @@ def _parse_aux_control(text: str) -> tuple[bool, set[str], bool]:
     keys: set[str] = set()
     nocite_all = False
     for command in commands:
+        cancellation_point()
         if command.name not in {"citation", "abx@aux@cite", "abx@aux@nocite"}:
             continue
         if not command.arguments:

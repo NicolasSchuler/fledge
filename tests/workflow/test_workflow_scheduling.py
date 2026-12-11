@@ -29,7 +29,7 @@ from latexprep.workflow.job_runner import run_job
 from latexprep.workflow.publication import VerifiedPackage
 from latexprep.workflow.staging import apply_contents
 from latexprep.workspace import publication_folders
-from tests.support import controlled_backends
+from tests.support import controlled_backends, passed_comparison, passed_inspection
 
 
 def project(root: Path) -> None:
@@ -199,7 +199,7 @@ class ParallelWorkflowTests(unittest.IsolatedAsyncioTestCase):
             try:
                 backends = controlled_backends(build=baseline, inspect_pdf=inspect)
                 with patch(
-                    "latexprep.workflow.document_tasks.check_bibliography_integrity",
+                    "latexprep.workflow.source_tasks.check_bibliography_integrity",
                     side_effect=bibliography,
                 ):
                     report = await asyncio.wait_for(
@@ -233,7 +233,7 @@ class ParallelWorkflowTests(unittest.IsolatedAsyncioTestCase):
                 if work.name == "inspect-final":
                     final_inspect.set()
                     await release.wait()
-                return []
+                return passed_inspection()
 
             async def compare(left, _right, work, *_args, **_kwargs):
                 if work.name.startswith("reference-"):
@@ -247,7 +247,7 @@ class ParallelWorkflowTests(unittest.IsolatedAsyncioTestCase):
                 elif work.name == "reference-final":
                     reference_compare.set()
                     await release.wait()
-                return []
+                return passed_comparison()
 
             backends = controlled_backends(build=build, inspect_pdf=inspect, compare_pdfs=compare)
             task = asyncio.create_task(
@@ -393,7 +393,7 @@ class ParallelWorkflowTests(unittest.IsolatedAsyncioTestCase):
             source = Path(directory) / "input"
             project(source)
             with patch(
-                "latexprep.workflow.document_tasks.check_bibliography_integrity", side_effect=crash
+                "latexprep.workflow.source_tasks.check_bibliography_integrity", side_effect=crash
             ):
                 report = await run_job(JobRequest(JobCommand.INSPECT, source, Settings()))
         [finding] = [
@@ -423,7 +423,7 @@ class ParallelWorkflowTests(unittest.IsolatedAsyncioTestCase):
             source = Path(directory) / "input"
             project(source)
             with patch(
-                "latexprep.workflow.document_tasks.check_bibliography_integrity", side_effect=refuse
+                "latexprep.workflow.source_tasks.check_bibliography_integrity", side_effect=refuse
             ):
                 report = await run_job(JobRequest(JobCommand.INSPECT, source, Settings()))
         [finding] = [

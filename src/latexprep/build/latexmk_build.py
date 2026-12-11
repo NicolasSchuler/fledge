@@ -370,9 +370,14 @@ async def _build_once(request: BuildRequest, runner: ToolRunner, biber: BiberPla
         execution, runner, include_font_cache=request.engine == "lualatex"
     )
     max_output_bytes = runner.limits.max_output_bytes
-    log = _read_log(request, layout, max_output_bytes)
-    recorder = read_recorder(request.main, layout, declared_roots, max_output_bytes)
-    submission = collect_submission_dependencies(
+    # Keep bounded file reads and parsing off the loop that monitors other commands.
+    # Each worker drains before this build may release its workspace, even on cancellation.
+    log = await run_in_thread(_read_log, request, layout, max_output_bytes)
+    recorder = await run_in_thread(
+        read_recorder, request.main, layout, declared_roots, max_output_bytes
+    )
+    submission = await run_in_thread(
+        collect_submission_dependencies,
         DependencyRequest(
             layout=layout,
             main=request.main,
@@ -383,11 +388,13 @@ async def _build_once(request: BuildRequest, runner: ToolRunner, biber: BiberPla
             max_bytes=max_output_bytes,
             owned_inputs=(staged.hook,) if isinstance(staged, LoadedOptionsProbe) else (),
             tool_state=tool_state_directory(layout.work),
-        )
+        ),
     )
     bibliography = await _judge_bibliography(request, runner, layout, biber, biber_setup)
     pdf = layout.output / f"{request.stem}.pdf"
-    complete_pdf = _is_complete_pdf(pdf, runner.limits.max_file_bytes, root=layout.work)
+    complete_pdf = await run_in_thread(
+        _is_complete_pdf, pdf, runner.limits.max_file_bytes, root=layout.work
+    )
     output_findings = await run_in_thread(
         _output_findings,
         request,
@@ -413,7 +420,9 @@ async def _build_once(request: BuildRequest, runner: ToolRunner, biber: BiberPla
         for item in findings
     )
     options = (
-        _loaded_options(request, staged, recorder, built=built, max_bytes=max_output_bytes)
+        await run_in_thread(
+            _loaded_options, request, staged, recorder, built=built, max_bytes=max_output_bytes
+        )
         if staged is not None
         else None
     )
@@ -639,8 +648,8 @@ async def _judge_bibliography(
     Raises:
         BiberRequired: A build that deferred Biber wrote a Biber control file.
     """
-    evidence = read_bibliography_evidence(
-        layout.output, runner.limits.max_output_bytes, root=layout.work
+    evidence = await run_in_thread(
+        read_bibliography_evidence, layout.output, runner.limits.max_output_bytes, root=layout.work
     )
     if biber.deferred and "biber" in evidence.observed_backends:
         raise BiberRequired
@@ -831,7 +840,8 @@ def _failure_suggestion(failure: CommandFailure, limits: RuntimeLimits) -> str |
                 "build_memory_mb (memory), max_generated_file_bytes (size of one generated "
                 "file) or max_temporary_bytes (temporary disk) in your configuration."
             )
-    return None
+        case CommandFailure.EXIT_STATUS:
+            return None
 
 
 def _execution_findings(

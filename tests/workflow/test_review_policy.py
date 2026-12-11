@@ -9,13 +9,19 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+from latexprep.checks.pdf.inventory import PdfInspectionOptions, inspect_pdf_inventory
+from latexprep.checks.pdf.measurements import measure_pdf_policies
 from latexprep.checks.submission._scan_findings import ScanLimits
 from latexprep.checks.submission.bundle_checks import check_bundle_policies, check_pdf_identity
+from latexprep.checks.submission.image_metadata import check_image_metadata
+from latexprep.checks.submission.image_metadata_decoders import ImageScanLimits
 from latexprep.core.errors import PreparationError
 from latexprep.core.file_safety import read_regular_file
 from latexprep.core.findings import Finding
-from latexprep.core.measurement_findings import heuristic_finding, measurement_finding
+from latexprep.core.measurement_findings import MAX_SAMPLES, heuristic_finding, measurement_finding
+from latexprep.core.options.metadata_privacy import MetadataPrivacyOptions
 from latexprep.core.options.option_config import read_options
+from latexprep.core.options.pdf_check_options import PdfCheckOptions
 from latexprep.core.options.submission_options import SubmissionOptions
 from latexprep.core.report import Outcome, Report
 from latexprep.workflow.review_policy import (
@@ -26,6 +32,146 @@ from latexprep.workflow.review_policy import (
     review_marker,
     reviewed_findings,
 )
+from tests.pdf_fakes import ConfigurablePdfRunner, DetailRunner, geometry
+
+
+class MeasurementReviewTests(unittest.IsolatedAsyncioTestCase):
+    """Exercise the review gate with measurements from actual check producers."""
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.pdf = self.root / "paper.pdf"
+        self.pdf.write_bytes(b"%PDF-fixture")
+        self.sequence = 0
+
+    async def text_size(self, first: str, second: str) -> Finding:
+        """Resolve ambiguous Poppler sizes with the given MuPDF spans on each page."""
+        xml = "".join(
+            f'<page number="{page}" width="612" height="792"><fontspec id="0" size="10"/>'
+            '<text top="100" left="100" width="50" height="10" font="0">Body</text></page>'
+            for page in (1, 2)
+        )
+        trace = "".join(
+            f'<page number="{page}"><fill_text transform="1 0 0 -1 0 792">{spans}'
+            "</fill_text></page>"
+            for page, spans in enumerate((first, second), 1)
+        )
+        runner = DetailRunner(
+            info="Pages: 2\n",
+            geometry=geometry(pages=2),
+            xml=f"<pdf2xml>{xml}</pdf2xml>",
+            trace=f"<document>{trace}</document>",
+        )
+        self.sequence += 1
+        (finding,) = await measure_pdf_policies(
+            self.pdf,
+            self.root / f"inspect-{self.sequence}",
+            runner,
+            options=PdfCheckOptions(min_text_size_pt=10),
+        )
+        return finding
+
+    async def test_exact_sizes_retain_violations_after_the_display_limit(self) -> None:
+        small = '<span trm="9.9 0 0 9.9"/>'
+        finding = await self.text_size(small * MAX_SAMPLES, small)
+        self.assertEqual(finding.status, "failed")
+        self.assertEqual(finding.details["violation_count"], MAX_SAMPLES + 1)
+        self.assertEqual(finding.details["affected_pages"], [1, 2])
+        self.assertTrue(finding.incomplete)
+        samples = finding.details["violations"]
+        assert isinstance(samples, list)
+        self.assertEqual(len(samples), MAX_SAMPLES)
+        review = ReviewRule("PDF202", "Reviewed page one", page_start=1)
+        options = ReportingOptions(accepted_exceptions=(review,))
+        self.assertTrue(has_unaccepted_blockers([finding], options))
+        global_review = ReportingOptions(accepted_exceptions=(ReviewRule("PDF202", "Reviewed"),))
+        self.assertTrue(has_unaccepted_blockers([finding], global_review))
+        complete = await self.text_size(small * MAX_SAMPLES, '<span trm="10 0 0 10"/>')
+        self.assertFalse(complete.incomplete)
+        self.assertFalse(has_unaccepted_blockers([complete], options))
+
+    def test_total_violations_survives_an_empty_sample(self) -> None:
+        finding = measurement_finding("pdf.rendered_text_size", "Sizes", [], total_violations=3)
+        self.assertEqual(finding.status, "failed")
+        self.assertTrue(finding.is_blocking)
+        self.assertTrue(finding.incomplete)
+        self.assertEqual(finding.details["violation_count"], 3)
+
+    async def test_partial_trace_cannot_clear_a_page_or_waive_a_known_violation(self) -> None:
+        good = '<span trm="10 0 0 10"/>'
+        for first, second, status in (
+            (good, "", "inconclusive"),
+            (good, good + "<span/>", "inconclusive"),
+            ('<span trm="9.9 0 0 9.9"/>', "", "failed"),
+        ):
+            with self.subTest(first=first, second=second):
+                finding = await self.text_size(first, second)
+                self.assertEqual(finding.status, status)
+                self.assertTrue(finding.incomplete)
+                self.assertEqual(finding.details["unmeasured_pages"], [2])
+                options = ReportingOptions(accepted_exceptions=(ReviewRule("PDF202", "Reviewed"),))
+                self.assertTrue(has_unaccepted_blockers([finding], options))
+
+    async def test_missing_image_metric_blocks_an_exception_even_on_a_violating_row(self) -> None:
+        header = (
+            "page num type width height color comp bpc enc interp object ID "
+            "x-ppi y-ppi size ratio\n---\n"
+        )
+        for size in ("-", "45K"):
+            with self.subTest(size=size):
+                rows = header + f"1 0 image 600 600 rgb 3 8 jbig2 no 10 0 300 300 {size} 12%\n"
+                if size != "-":
+                    rows += "1 1 image 600 600 rgb 3 8 jpeg no 11 0 300 300 - 12%\n"
+                findings = await inspect_pdf_inventory(
+                    self.pdf,
+                    self.root / f"inspect-{size}",
+                    ConfigurablePdfRunner(outputs={"pdfimages": rows}),
+                    options=PdfInspectionOptions(
+                        max_image_bytes=100000, forbidden_image_encodings=("jbig2",)
+                    ),
+                )
+                finding = next(item for item in findings if item.code == "PDF115")
+                self.assertEqual(finding.status, "failed")
+                self.assertTrue(finding.incomplete)
+                self.assertTrue(finding.details["unmeasured"])
+                options = ReportingOptions(accepted_exceptions=(ReviewRule("PDF115", "Reviewed"),))
+                self.assertTrue(has_unaccepted_blockers([finding], options))
+
+    def test_partial_figure_scan_keeps_matches_and_prevents_path_suppression(self) -> None:
+        (self.root / "figure.svg").write_text("<svg><title>Alice /home/alice/a.svg</title></svg>")
+        (self.root / "broken.png").write_bytes(b"invalid")
+        terms, paths = check_image_metadata(
+            self.root,
+            MetadataPrivacyOptions(image_identity_terms=("Alice",)),
+            report_home_paths=True,
+        )
+        for finding in (terms, paths):
+            self.assertEqual(finding.status, "failed")
+            self.assertTrue(finding.incomplete)
+            self.assertTrue(finding.details["incomplete"])
+        options = ReportingOptions(suppressions=(ReviewRule("PRV104", "Reviewed"),))
+        reviewed = reviewed_findings([paths], options)
+        self.assertNotIn("review", reviewed[0].details)
+        self.assertEqual(reviewed[-1].rule, "report.review_ineligible")
+
+    def test_only_the_capped_figure_result_is_incomplete(self) -> None:
+        (self.root / "figure.svg").write_text(
+            "<svg><title>Alice /home/alice/a.svg</title><desc>/home/alice/b.svg</desc></svg>"
+        )
+        terms, paths = check_image_metadata(
+            self.root,
+            MetadataPrivacyOptions(image_identity_terms=("Alice /home",)),
+            ImageScanLimits(max_matches=1),
+            report_home_paths=True,
+        )
+        self.assertEqual(terms.status, "failed")
+        self.assertFalse(terms.incomplete)
+        self.assertEqual(paths.details["match_count"], 2)
+        self.assertTrue(paths.incomplete)
+        options = ReportingOptions(suppressions=(ReviewRule("PRV104", "Reviewed"),))
+        self.assertEqual(reviewed_findings([paths], options)[-1].rule, "report.review_ineligible")
 
 
 class ReviewTests(unittest.TestCase):

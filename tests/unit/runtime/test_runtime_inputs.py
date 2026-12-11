@@ -200,8 +200,8 @@ class VersionAndInputTests(unittest.IsolatedAsyncioTestCase):
         with patch(
             "latexprep.runtime.toolchain.tool_path", return_value=Path("/usr/bin/perl")
         ) as resolve:
-            self.assertEqual(runner._resolve_tool("perl"), Path("/usr/bin/perl"))
-            self.assertEqual(runner._resolve_tool("perl"), Path("/usr/bin/perl"))
+            self.assertEqual(runner.resolve_tool("perl"), Path("/usr/bin/perl"))
+            self.assertEqual(runner.resolve_tool("perl"), Path("/usr/bin/perl"))
             resolve.assert_called_once()
         perl = Path("/usr/bin/perl")
         context = runner.toolchain.context(perl)
@@ -386,7 +386,6 @@ class SealedBiberPreparationTests(unittest.IsolatedAsyncioTestCase):
         runner = FailingWarmUpRunner(installed)
         self.assertTrue(biber_needs_preparation(runner))
         with (
-            patch("latexprep.build.biber_toolchain.tool_path", return_value=installed),
             patch("latexprep.runtime.toolchain.tool_path", return_value=installed),
             patch(
                 "latexprep.build.biber_toolchain.create_biber_toolchain",
@@ -411,6 +410,24 @@ class SealedBiberPreparationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(runner.warm_up_workspaces), 1)
         create.assert_called_once()
         self.assertTrue(biber_needs_preparation(runner))
+
+    async def test_cached_missing_biber_preserves_tool_unavailable_cause(self) -> None:
+        from latexprep.core.errors import ToolUnavailableError
+
+        installed = self.root / "installed-biber"
+        installed.write_bytes(b"#!/usr/bin/perl\n")
+        runner = FailingWarmUpRunner(installed)
+        with patch.object(
+            runner.toolchain,
+            "resolve",
+            side_effect=ToolUnavailableError("Missing biber", "biber"),
+        ):
+            with self.assertRaises(PreparationError) as first:
+                await prepare_biber(runner, self.root)
+            with self.assertRaises(PreparationError) as second:
+                await prepare_biber(runner, self.root)
+        self.assertIsInstance(first.exception.__cause__, ToolUnavailableError)
+        self.assertIsInstance(second.exception.__cause__, ToolUnavailableError)
 
 
 if __name__ == "__main__":

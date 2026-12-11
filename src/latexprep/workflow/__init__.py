@@ -13,7 +13,9 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from .config_loader import (
+        ResolvedSettings,
         check_autodiscovered_config_safety,
+        load_project_settings,
         load_settings,
         parse_settings_text,
     )
@@ -22,6 +24,7 @@ if TYPE_CHECKING:
     from .job_context import DocumentBackends, InstallationCache, JobCommand, JobRequest
     from .job_runner import run_job
     from .main_selection import candidate_mains
+    from .progress import JobProgress, ProgressEvent
     from .publication import validate_destination
     from .review_policy import review_marker
     from .rule_catalogue import (
@@ -56,7 +59,10 @@ __all__ = [
     "DocumentBackends",
     "InstallationCache",
     "JobCommand",
+    "JobProgress",
     "JobRequest",
+    "ProgressEvent",
+    "ResolvedSettings",
     "RuleActivation",
     "TwinExportRequest",
     "TwinStatusRequest",
@@ -70,6 +76,7 @@ __all__ = [
     "export_twin",
     "guard_activation_options",
     "is_preparation_check",
+    "load_project_settings",
     "load_settings",
     "not_checked_summary",
     "parse_settings_text",
@@ -92,7 +99,10 @@ _PUBLIC_EXPORTS: dict[str, tuple[str, str]] = {
     "DocumentBackends": ("latexprep.workflow.job_context", "DocumentBackends"),
     "InstallationCache": ("latexprep.workflow.job_context", "InstallationCache"),
     "JobCommand": ("latexprep.workflow.job_context", "JobCommand"),
+    "JobProgress": ("latexprep.workflow.progress", "JobProgress"),
     "JobRequest": ("latexprep.workflow.job_context", "JobRequest"),
+    "ProgressEvent": ("latexprep.workflow.progress", "ProgressEvent"),
+    "ResolvedSettings": ("latexprep.workflow.config_loader", "ResolvedSettings"),
     "RuleActivation": ("latexprep.workflow.rule_catalogue", "RuleActivation"),
     "TwinExportRequest": ("latexprep.workflow.twin", "TwinExportRequest"),
     "TwinStatusRequest": ("latexprep.workflow.twin", "TwinStatusRequest"),
@@ -109,6 +119,7 @@ _PUBLIC_EXPORTS: dict[str, tuple[str, str]] = {
     "export_twin": ("latexprep.workflow.twin", "export_twin"),
     "guard_activation_options": ("latexprep.workflow.rule_catalogue", "guard_activation_options"),
     "is_preparation_check": ("latexprep.workflow.rule_catalogue", "is_preparation_check"),
+    "load_project_settings": ("latexprep.workflow.config_loader", "load_project_settings"),
     "load_settings": ("latexprep.workflow.config_loader", "load_settings"),
     "not_checked_summary": ("latexprep.workflow.coverage_hints", "not_checked_summary"),
     "parse_settings_text": ("latexprep.workflow.config_loader", "parse_settings_text"),

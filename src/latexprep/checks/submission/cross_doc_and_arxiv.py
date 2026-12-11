@@ -12,8 +12,9 @@ Owns:
 from __future__ import annotations
 
 import json
+import posixpath
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator, Sequence
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
@@ -22,14 +23,15 @@ from ...core.file_safety import read_regular_file
 from ...core.findings import EvidenceKind, Finding
 from ...core.path_safety import is_contained, is_relative_posix_path
 from ...core.setting_choices import Engine
-from ...tex.expanded_document import ExpandedDocument
+from ...tex.dead_regions import dead_spans_for_expanded
+from ...tex.expanded_document import ExpandedDocument, commands_before_end
 from ...tex.literal_text import LABEL_COMMANDS, REFERENCE_COMMANDS, reference_labels
-from ...tex.tex_lexer import MAX_SOURCE_BYTES
+from ...tex.source_loading import scan_decoded_source
+from ...tex.tex_lexer import MAX_SOURCE_BYTES, Command, ParseLimitExceeded
 from ...tex.tex_spans import definition_spans, in_half_open_span
 
 _NEWLABEL_RE = re.compile(r"\\newlabel\{([^{}]+)\}")
 _AUX_INPUT_RE = re.compile(r"\\@input\{([^{}\\]+)\}")
-_EXTDOC_SCAN_RE = re.compile(r"\\externaldocument(?:\[[^\[\]]*\])?\{([^{}\\]+)\}")
 _MAX_AUX_DEPTH = 8
 _MAX_AUX_FILES = 64
 # Compilers documented by arXiv's 00README.json specification (info.arxiv.org/help/00README.html).
@@ -65,11 +67,13 @@ def _resolve_aux_rel(root: Path, aux_rel: str, main_dir: PurePosixPath) -> str |
     """Resolve ``aux_rel`` against ``main_dir`` first, then ``root``, within ``root``."""
     candidates: list[str] = []
     if main_dir != PurePosixPath("."):
-        joined = (main_dir / aux_rel).as_posix()
-        if is_relative_posix_path(joined):
+        joined = posixpath.normpath((main_dir / aux_rel).as_posix())
+        if is_relative_posix_path(joined, normalized=True):
             candidates.append(joined)
-    if is_relative_posix_path(aux_rel) and aux_rel not in candidates:
-        candidates.append(PurePosixPath(aux_rel).as_posix())
+    if is_relative_posix_path(aux_rel):
+        normalized = posixpath.normpath(aux_rel)
+        if normalized not in candidates:
+            candidates.append(normalized)
     for rel in candidates:
         if is_contained(root, root / rel, regular_file=True):
             return rel
@@ -121,22 +125,33 @@ def _collect_aux_tree(root: Path, start_rel: str) -> tuple[set[str], set[str]] |
     return visited, labels
 
 
-def external_document_targets(document: ExpandedDocument) -> list[ExternalDocumentRef]:
-    r"""Extract literal ``\externaldocument[prefix]{target}`` declarations from ``document``."""
-    definitions = definition_spans(document.text, document.commands)
-    targets: list[ExternalDocumentRef] = []
-    for command in document.commands:
+def _aux_targets(text: str, commands: Sequence[Command]) -> Iterator[tuple[Command, str]]:
+    """Yield the literal auxiliary targets used by both diagnostics and retention."""
+    definitions = definition_spans(text, commands)
+    dead = dead_spans_for_expanded(text, commands)
+    for command in commands:
         if (
             command.name != "externaldocument"
+            or command.named
             or not command.arguments
             or in_half_open_span(definitions, command.start)
+            or in_half_open_span(dead, command.start)
         ):
             continue
         raw_target = command.arguments[0].value.strip()
         if not raw_target or "\\" in raw_target:
             continue
-        prefix = command.options[0].value.strip() if command.options else ""
         aux_rel = raw_target if raw_target.endswith(".aux") else f"{raw_target}.aux"
+        yield command, aux_rel
+
+
+def external_document_targets(document: ExpandedDocument) -> list[ExternalDocumentRef]:
+    r"""Extract literal ``\externaldocument[prefix]{target}`` declarations from ``document``."""
+    targets: list[ExternalDocumentRef] = []
+    for command, aux_rel in _aux_targets(document.text, document.commands):
+        target_start = command.arguments[0].start
+        prefix_opts = [opt for opt in command.options if opt.start < target_start]
+        prefix = prefix_opts[0].value.strip() if prefix_opts else ""
         loc = document.location(command.start)
         targets.append(ExternalDocumentRef(prefix, aux_rel, loc.path, loc.line))
     return targets
@@ -172,12 +187,13 @@ def external_document_aux_files_in_sources(
             continue
         try:
             text = read_regular_file(candidate, MAX_SOURCE_BYTES).decode("utf-8", errors="replace")
-        except OSError:
+            if r"\externaldocument" not in text:
+                continue
+            source = scan_decoded_source(text)
+        except (OSError, ParseLimitExceeded):
             continue
         rel_dir = PurePosixPath(rel).parent
-        for match in _EXTDOC_SCAN_RE.finditer(text):
-            raw = match.group(1).strip()
-            aux_rel = raw if raw.endswith(".aux") else f"{raw}.aux"
+        for _, aux_rel in _aux_targets(source.masked, commands_before_end(source)):
             resolved = _resolve_aux_rel(root, aux_rel, main_dir) or _resolve_aux_rel(
                 root, aux_rel, rel_dir
             )

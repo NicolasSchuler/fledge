@@ -23,8 +23,9 @@ from .comment_markers import MarkerCategory, marker_pattern
 from .literal_text import LABEL_COMMANDS, REFERENCE_COMMANDS, reference_labels
 from .project_files import project_files
 from .source_file_commands import is_literal_text
+from .source_findings import MAX_LISTED_LINES
 from .source_graph import SourceGraph
-from .source_loading import ParsedSource, document_roots
+from .source_loading import ParsedSource, SourceScans, document_roots
 from .source_resolution import InstalledInputs
 from .tex_commands import MANUSCRIPT_SUFFIXES, ROOT_SUFFIXES
 from .tex_lexer import (
@@ -115,7 +116,7 @@ class SourceAnalysis:
     complete: bool = False
 
 
-def discover_roots(root: Path) -> list[str]:
+def discover_roots(root: Path, *, scans: SourceScans | None = None) -> list[str]:
     r"""Find literal document roots, as :func:`document_roots` defines them.
 
     Oversized, linked and unreadable files are skipped. A file that is not valid UTF-8
@@ -126,6 +127,10 @@ def discover_roots(root: Path) -> list[str]:
     ``\input`` and ``\include`` names between candidates and never chooses between
     several plausible entry points.
 
+    Args:
+        root: The project folder.
+        scans: Optional scans shared with subsequent reads in the same job.
+
     Returns:
         The project-relative paths of the roots.
     """
@@ -135,7 +140,10 @@ def discover_roots(root: Path) -> list[str]:
             continue
         try:
             raw = read_regular_file(path, MAX_SOURCE_BYTES)
-            commands_by_name[name] = scan_source_commands(raw.decode("utf-8-sig", "replace"))
+            text = raw.decode("utf-8-sig", "replace")
+            commands_by_name[name] = (
+                scans.scan(path, text).commands if scans is not None else scan_source_commands(text)
+            )
         except (OSError, ParseLimitExceeded):
             continue
     return document_roots(commands_by_name)
@@ -302,26 +310,36 @@ def _duplicate_label_findings(labels: dict[str, list[tuple[str, int]]]) -> list[
         labels: The path and line of each definition, by label.
 
     Returns:
-        One finding per definition of a repeated label, listing all its locations.
+        One finding per definition. When the location list is bounded, each finding
+        keeps its own path and line, a sample of locations and the full count.
     """
-    return [
-        Finding(
-            "source.duplicate_label",
-            f"Label {label!r} has multiple definitions in the source graph.",
-            path=name,
-            line=line,
-            evidence_kind=EvidenceKind.HEURISTIC,
-            details={
+    findings: list[Finding] = []
+    for label, locations in labels.items():
+        if len(locations) < 2:
+            continue
+        sample = locations[:MAX_LISTED_LINES]
+        truncated = len(sample) < len(locations)
+        for name, line in locations:
+            details: dict[str, object] = {
                 "label": label,
                 "locations": [
-                    {"path": path, "line": location_line} for path, location_line in locations
+                    {"path": path, "line": location_line} for path, location_line in sample
                 ],
-            },
-        )
-        for label, locations in labels.items()
-        if len(locations) > 1
-        for name, line in locations
-    ]
+            }
+            if truncated:
+                details["location_count"] = len(locations)
+            findings.append(
+                Finding(
+                    "source.duplicate_label",
+                    f"Label {label!r} has multiple definitions in the source graph.",
+                    path=name,
+                    line=line,
+                    evidence_kind=EvidenceKind.HEURISTIC,
+                    incomplete=truncated,
+                    details=details,
+                )
+            )
+    return findings
 
 
 def lint_sources(graph: SourceGraph) -> list[Finding]:
@@ -389,30 +407,7 @@ def analyze_sources(
         if installed is None
         else reuse_or_analyse(root, main, analysed, installed=installed)
     ).graph
-    # Every source file is read to discover roots, but a selected document is not
-    # described by lexical uncertainties of files outside its own graph. A main file that
-    # could not be read is never visited, yet its uncertainty describes the document.
-    outside = {
-        id(item)
-        for item in graph.uncertainties
-        if graph.main is not None
-        and item.path is not None
-        and item.path not in graph.visited
-        and item.path != graph.main
-    }
-    findings = [
-        *(item for item in graph.findings if id(item) not in outside),
-        *lint_sources(graph),
-    ]
-    return SourceAnalysis(
-        list(graph.roots),
-        graph.main,
-        findings,
-        set(graph.dependencies),
-        complete=bool(graph.main in graph.visited)
-        and all(id(item) in outside for item in graph.uncertainties)
-        and not any(finding.severity == "error" for finding in findings),
-    )
+    return _analysis(graph)
 
 
 def analyze_selected_sources(
@@ -433,14 +428,30 @@ def analyze_selected_sources(
         The analysis; it is complete when the main file was visited, the graph has no
         uncertainty and no finding is an error.
     """
-    graph = SourceGraph.build(root, main, scope="selected", installed=installed)
-    findings = [*graph.findings, *lint_sources(graph)]
+    return _analysis(SourceGraph.build(root, main, scope="selected", installed=installed))
+
+
+def _analysis(graph: SourceGraph) -> SourceAnalysis:
+    """Keep uncertainties reached by the walk, including sources it failed to parse.
+
+    Project-wide root discovery can encounter failures unrelated to the selected
+    document. A dependency alone does not establish that its contents are TeX source.
+    """
+    outside = {
+        id(item)
+        for item in graph.uncertainties
+        if graph.main is not None and item.path is not None and item.path not in graph.reached
+    }
+    findings = [
+        *(item for item in graph.findings if id(item) not in outside),
+        *lint_sources(graph),
+    ]
     return SourceAnalysis(
-        graph.roots,
+        list(graph.roots),
         graph.main,
         findings,
-        graph.dependencies,
-        complete=bool(graph.main in graph.visited)
-        and not graph.uncertainties
+        set(graph.dependencies),
+        complete=graph.main in graph.visited
+        and all(id(item) in outside for item in graph.uncertainties)
         and not any(finding.severity == "error" for finding in findings),
     )

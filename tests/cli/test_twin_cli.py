@@ -7,10 +7,12 @@ import json
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 from click.testing import CliRunner
 
 from latexprep.cli import cli
+from latexprep.core.errors import RequestError
 from tests.support import ProjectTestCase
 
 _NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -48,6 +50,73 @@ class TwinCliTests(ProjectTestCase):
             },
             "paper",
         )
+
+    def test_diff_redacts_credentials_but_explicit_patch_preserves_context(self) -> None:
+        credential = "SyntheticCredentialValue1234"
+        original = (
+            "\\documentclass{article}\n\\begin{document}\n"
+            f"% password={credential}\n"
+            "The proposed method runs fast.\n\\end{document}\n"
+        )
+        paper = self.write_project({"main.tex": original})
+        runner = CliRunner()
+        exported = runner.invoke(cli, ["twin", "export", str(paper), "--isolated"])
+        self.assertEqual(exported.exit_code, 0, exported.output)
+        twin = paper / "main.twin.txt"
+        twin.write_text(twin.read_text().replace("fast", "reliably"))
+        for fmt in ("json", "terminal", "compact"):
+            with self.subTest(format=fmt):
+                patch_file = self.root / f"{fmt}.patch"
+                response = runner.invoke(
+                    cli,
+                    [
+                        "twin",
+                        "sync",
+                        str(paper),
+                        "--isolated",
+                        "--output-format",
+                        fmt,
+                        "--diff",
+                        "--patch-out",
+                        str(patch_file),
+                    ],
+                )
+                self.assertEqual(response.exit_code, 0, response.output)
+                self.assertNotIn(credential, response.output)
+                self.assertIn("password=[REDACTED]", response.output)
+                self.assertIn("+The proposed method runs reliably.", response.output)
+                raw_patch = patch_file.read_text()
+                self.assertIn(f" % password={credential}\n", raw_patch)
+                self.assertIn("+The proposed method runs reliably.", raw_patch)
+                self.assertEqual((paper / "main.tex").read_text(), original)
+
+    def test_twin_error_and_suggestion_are_redacted_together(self) -> None:
+        credential = "SyntheticCredentialValue1234"
+        error = RequestError(f"Check {credential}", f"Remove password={credential}")
+        paper = self._paper()
+        with patch("latexprep.cli.twin_command.twin_status", side_effect=error):
+            response = CliRunner().invoke(cli, ["twin", "status", str(paper), "--json"])
+        self.assertEqual(response.exit_code, 4)
+        self.assertNotIn(credential, response.output)
+        self.assertEqual(json.loads(response.stdout)["error"], "Check [REDACTED]")
+        self.assertIn("Next: Remove password=[REDACTED]", response.stderr)
+
+    def test_twin_redaction_limit_reports_an_error_without_partial_output(self) -> None:
+        paper = self._paper()
+        runner = CliRunner()
+        exported = runner.invoke(cli, ["twin", "export", str(paper)])
+        self.assertEqual(exported.exit_code, 0, exported.output)
+        with patch("latexprep.core.redaction.MAX_TEXT_CHARS", 8):
+            for fmt in ("json", "compact", "terminal"):
+                with self.subTest(format=fmt):
+                    response = runner.invoke(
+                        cli, ["twin", "status", str(paper), "--output-format", fmt]
+                    )
+                    self.assertEqual(response.exit_code, 4)
+                    self.assertNotIn("main.twin", response.output)
+                    self.assertIn("redaction limits", response.output)
+                    if fmt == "json":
+                        self.assertEqual(json.loads(response.stdout)["outcome"], "error")
 
     def test_export_status_sync_terminal_compact_json_and_diff(self) -> None:
         paper = self._paper()
@@ -256,8 +325,6 @@ class TwinCliTests(ProjectTestCase):
         self.assertNotIn("\u202e", res_compact.output)
 
         # Terminal & compact rendering of stale sync and verification error on status/sync
-        from unittest.mock import patch
-
         from latexprep.core.report import Outcome
         from latexprep.core.twin_model import TwinStatusReport, TwinSyncReport
 
@@ -315,6 +382,14 @@ class TwinCliTests(ProjectTestCase):
         self.assertEqual(r_sy_cmp.exit_code, 4, r_sy_cmp.output)
         self.assertIn("stale: main.tex", r_sy_cmp.output)
         self.assertIn("note: Advisory note", r_sy_cmp.output)
+
+    def test_broken_pipe_propagates_out_of_twin_commands(self) -> None:
+        paper = self._paper()
+        runner = CliRunner()
+        with patch("latexprep.cli.twin_command._render_export", side_effect=BrokenPipeError()):
+            result = runner.invoke(cli, ["twin", "export", str(paper)])
+        self.assertIsInstance(result.exception, BrokenPipeError)
+        self.assertNotIn("Error:", result.output)
 
 
 if __name__ == "__main__":

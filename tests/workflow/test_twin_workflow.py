@@ -705,6 +705,11 @@ class TwinWorkflowTests(ProjectTestCase):
         self.assertEqual(res_ext_skip.outcome, Outcome.PASSED_WITH_ADVISORIES)
         self.assertTrue(any("not overwritten" in a for a in res_ext_skip.advisories))
         self.assertEqual(active_twin.read_text(encoding="utf-8"), orig_active)
+        # Reusing the untouched active file must never reverse the external edits.
+        next_sync = sync_twin(TwinSyncRequest(source=proj_ext, apply=True))
+        self.assertEqual(next_sync.outcome, Outcome.BLOCKED)
+        self.assertFalse(next_sync.applied)
+        self.assertIn("Overview", (proj_ext / "main.tex").read_text())
 
         # 8. TOCTOU source identity change during apply aborts before writing
         proj_toctou = self._sample_project("paper_toctou")

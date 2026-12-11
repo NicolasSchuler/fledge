@@ -16,7 +16,7 @@ from collections import Counter
 from collections.abc import Collection
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Never
 from urllib.parse import unquote, unquote_plus
 
 REDACTED = "[REDACTED]"
@@ -102,6 +102,57 @@ _QUERY = re.compile(r"(?:[?&#;])(?P<key>[^\s=&;#]{1,256})=(?P<value>[^\s&#;<>\"'
 
 class _RedactionLimitExceeded(Exception):
     """Fail closed without exposing the unprocessed report."""
+
+
+def _immutable(*_args: object, **_kwargs: object) -> Never:
+    """Reject changes to the report after the credential scan."""
+    raise TypeError("Redacted reports are immutable. Use to_dict() to get a mutable copy.")
+
+
+class _FrozenDict(dict):
+    """A read-only dictionary that renderers and the JSON encoder recognize as a dict."""
+
+    __slots__ = ()
+    __setitem__ = __delitem__ = __ior__ = _immutable
+    clear = pop = popitem = setdefault = update = _immutable
+
+    def __reduce__(self):
+        return type(self), (dict(self),)
+
+
+class _FrozenList(list):
+    """A read-only list that retains the list shape used by evidence readers."""
+
+    __slots__ = ()
+    __setitem__ = __delitem__ = __iadd__ = __imul__ = _immutable
+    append = clear = extend = insert = pop = remove = reverse = sort = _immutable
+
+    def __reduce__(self):
+        return type(self), (list(self),)
+
+
+def freeze_data(value: Any) -> Any:
+    """Copy the containers of a bounded, sanitized tree into read-only JSON containers."""
+    if isinstance(value, (_FrozenDict, _FrozenList)):
+        return value
+    if isinstance(value, dict):
+        return _FrozenDict((key, freeze_data(item)) for key, item in value.items())
+    if isinstance(value, list):
+        return _FrozenList(freeze_data(item) for item in value)
+    if isinstance(value, tuple):
+        return tuple(freeze_data(item) for item in value)
+    return value
+
+
+def mutable_data(value: Any) -> Any:
+    """Copy the containers of a sanitized tree into ordinary dictionaries and lists."""
+    if isinstance(value, dict):
+        return {key: mutable_data(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [mutable_data(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(mutable_data(item) for item in value)
+    return value
 
 
 def _decoded_json_string(value: str) -> str | None:
@@ -342,7 +393,7 @@ class _Scan:
             return value
         if value is None or type(value) in {bool, int, float}:
             return value
-        if type(value) not in {dict, list, tuple}:
+        if type(value) not in {dict, list, tuple, _FrozenDict, _FrozenList}:
             return "[REDACTED: unsupported value]"
         identity = id(value)
         if identity in self.ancestors:

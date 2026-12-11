@@ -291,14 +291,14 @@ class QpdfObjectGraph:
                     pending.append(resolved["/Next"])
 
     def _name_tree_values(self, tree_root: object) -> list[object]:
-        """Collect all resolved values stored in a catalog ``/Names`` sub-tree."""
+        """Collect values in a catalog ``/Names`` subtree, preserving object references."""
         values: list[object] = []
         seen: set[int] = set()
         pending: list[tuple[object, int]] = [(tree_root, 0)]
         while pending:
             raw, depth = pending.pop()
-            if depth > MAX_PDF_NESTING_LEVELS:
-                continue
+            if depth > MAX_PDF_NESTING_LEVELS or len(seen) >= MAX_PARSED_NODES:
+                raise PreparationError("qpdf name tree exceeds the bounded traversal limit")
             node = self.resolve(raw)
             if not isinstance(node, dict) or id(node) in seen:
                 continue
@@ -309,7 +309,23 @@ class QpdfObjectGraph:
             kids = self.resolve(node.get("/Kids"))
             if isinstance(kids, list):
                 pending.extend((kid, depth + 1) for kid in kids)
+            if len(pending) + len(values) > MAX_PARSED_NODES:
+                raise PreparationError("qpdf name tree exceeds the bounded traversal limit")
         return values
+
+    def embedded_file_specs(self) -> list[object]:
+        """Return the catalog's named file specifications without resolving their identities."""
+        names = self.dictionary(self.root.get("/Names", {}))
+        return self._name_tree_values(names.get("/EmbeddedFiles"))
+
+    def stream_dictionary(self, reference: object) -> dict[str, object] | None:
+        """Return a stream's dictionary only when the reference names a stream object."""
+        if not is_object_reference(reference):
+            return None
+        entry = self.objects.get("obj:" + reference)
+        if not isinstance(entry, dict) or "stream" not in entry or "value" in entry:
+            return None
+        return self.dictionary(reference)
 
     def action_dictionaries(self) -> list[dict[str, object]]:
         """Collect reachable dictionaries that are PDF action dictionaries.

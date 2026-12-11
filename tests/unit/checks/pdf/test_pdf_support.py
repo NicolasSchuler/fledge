@@ -8,12 +8,13 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from typing import Never
 from unittest.mock import patch
 
 from latexprep.checks.pdf.geometry import relative_luminance, wcag_contrast_ratio
 from latexprep.checks.pdf.inventory import evaluate_font_policy
 from latexprep.checks.pdf.measurements import measure_pdf_policies
-from latexprep.checks.pdf.qpdf_graph import parse_qpdf_json_v2
+from latexprep.checks.pdf.qpdf_graph import QpdfObjectGraph, parse_qpdf_json_v2
 from latexprep.checks.pdf.tool_output import (
     font_inventory,
     normalized_text_pages,
@@ -51,7 +52,7 @@ from latexprep.core.options.pdf_check_options import PdfCheckOptions
 from latexprep.core.resource_budget import ResourceBudget
 from latexprep.runtime.command_runner import CommandResult, RunOptions, RuntimeLimits
 from tests.fakes import FakeCommandRunner, Reply, Script
-from tests.pdf_fakes import DetailRunner
+from tests.pdf_fakes import DetailRunner, object_json
 from tests.support import AsyncProjectTestCase
 
 FONTS = (
@@ -384,6 +385,96 @@ class QpdfEnvelopeTests(unittest.TestCase):
                 parse_qpdf_json_v2(output, "the message", pages=2)
 
 
+class QpdfGraphTests(unittest.TestCase):
+    """Navigation, identity and traversal bounds of qpdf's object and name trees."""
+
+    def setUp(self) -> None:
+        self.graph = QpdfObjectGraph(object_json(), 1)
+
+    def test_invalid_catalog_and_unreadable_or_cyclic_references_are_rejected(self) -> None:
+        with self.assertRaisesRegex(PreparationError, "valid catalog"):
+            QpdfObjectGraph(object_json().replace("/Catalog", "/Pages"), 1)
+        for obj in ([], {"stream": None}, {"value": "4 0 R"}):
+            with self.subTest(obj=obj), self.assertRaises(PreparationError):
+                self.graph.objects["obj:4 0 R"] = obj
+                self.graph.resolve("4 0 R")
+        self.graph.pages.extend([None, {}, {"object": 1}])
+        self.assertEqual(self.graph.page_reference_set(), {"3 0 R"})
+
+    def test_legacy_and_nested_destinations_ignore_repeated_children_and_invalid_keys(self) -> None:
+        self.graph.root["/Dests"] = {"/Introduction": ["3 0 R", "/Fit"]}
+        self.graph.root["/Names"] = {"/Dests": {"/Kids": ["4 0 R", "4 0 R", None]}}
+        self.graph.objects["obj:4 0 R"] = {
+            "value": {"/Names": ["u:Method", "5 0 R", 42, "ignored", "Result", "5 0 R"]}
+        }
+        self.graph.objects["obj:5 0 R"] = {"value": ["3 0 R", "/XYZ"]}
+        self.assertTrue(self.graph.has_destination_table())
+        destinations = self.graph.named_destinations()
+        self.assertEqual(
+            destinations,
+            {
+                "Introduction": ["3 0 R", "/Fit"],
+                "Method": ["3 0 R", "/XYZ"],
+                "Result": ["3 0 R", "/XYZ"],
+            },
+        )
+        self.assertIs(self.graph.named_destinations(), destinations)
+
+    def test_file_name_tree_preserves_file_identity_with_shared_and_cyclic_children(self) -> None:
+        self.graph.root["/Names"] = {"/EmbeddedFiles": "4 0 R"}
+        self.graph.objects["obj:4 0 R"] = {"value": {"/Kids": ["5 0 R", "5 0 R", "4 0 R"]}}
+        self.graph.objects["obj:5 0 R"] = {"value": {"/Names": ["u:formula", "6 0 R"]}}
+        self.assertEqual(self.graph.embedded_file_specs(), ["6 0 R"])
+        self.assertIsNone(self.graph.stream_dictionary({"/Type": "/EmbeddedFile"}))
+        self.assertIsNone(self.graph.stream_dictionary("6 0 R"))
+
+    def test_oversized_and_deep_trees_stop_before_reporting_partial_objects(self) -> None:
+        tree = {"/Kids": [{"/Names": ["u:expression", "4 0 R"]}]}
+        self.graph.root["/Names"] = {"/EmbeddedFiles": tree, "/Dests": tree}
+        with patch("latexprep.checks.pdf.qpdf_graph.MAX_PDF_NESTING_LEVELS", 0):
+            for operation in (
+                self.graph.embedded_file_specs,
+                self.graph.named_destinations,
+                self.graph.reachable_dictionaries,
+            ):
+                with (
+                    self.subTest(operation=operation.__name__),
+                    self.assertRaisesRegex(PreparationError, "bounded traversal"),
+                ):
+                    operation()
+        with patch("latexprep.checks.pdf.qpdf_graph.MAX_PARSED_NODES", 2):
+            self.graph.root["/Names"] = {"/EmbeddedFiles": {"/Kids": [None] * 3}}
+            with self.assertRaisesRegex(PreparationError, "name tree"):
+                self.graph.embedded_file_specs()
+            with self.assertRaisesRegex(PreparationError, "object graph"):
+                self.graph.reachable_dictionaries()
+            self.graph.root["/Names"] = {"/JavaScript": {"/Names": ["u:onload", [1, 2, 3]]}}
+            with self.assertRaisesRegex(PreparationError, "action graph"):
+                self.graph.action_dictionaries()
+
+    def test_additional_actions_and_next_chains_are_counted_once(self) -> None:
+        self.graph.root["/AA"] = {"/WC": "4 0 R", "/WS": "5 0 R"}
+        self.graph.objects["obj:4 0 R"] = {
+            "value": {"/Type": "/Action", "/S": "/GoTo", "/Next": ["5 0 R"]}
+        }
+        self.graph.objects["obj:5 0 R"] = {"value": {"/S": "/URI", "/Next": "4 0 R"}}
+        self.assertCountEqual(
+            [action["/S"] for action in self.graph.action_dictionaries()], ["/GoTo", "/URI"]
+        )
+
+    def test_font_attribution_requires_a_named_form_and_an_indirect_font(self) -> None:
+        form = {"/Subtype": "/Form", "/PTEX.FileName": "u:plot.pdf"}
+        self.graph.root["/Forms"] = [
+            {"/Subtype": "/Form"},
+            {**form, "/PTEX.FileName": "u: "},
+            form,
+            {**form, "/Resources": {}},
+            {**form, "/Resources": {"/Font": {"/Direct": {}, "/Indirect": "4 0 R"}}},
+        ]
+        self.graph.objects["obj:4 0 R"] = {"value": {"/Type": "/Font"}}
+        self.assertEqual(self.graph.font_figure_sources(), {"4 0 R": "plot.pdf"})
+
+
 class SessionTestCase(AsyncProjectTestCase):
     """A placeholder PDF in the project root and fresh work directories for tool sessions."""
 
@@ -448,16 +539,28 @@ class MeasurementMemoTests(SessionTestCase):
         self.assertEqual(len(runner.commands), 1)
 
     async def test_a_cancelled_request_lets_the_waiting_one_run_the_tool(self) -> None:
-        runner = recording_runner(delay=0.05)
+        runner = recording_runner()
+        runner.block = asyncio.Event()
         session = await PdfToolSession.open(self.work(), {"document": self.pdf}, runner, None)
-        first = asyncio.create_task(session.measure("first", pdfinfo_argv(), lambda r: r.stdout))
-        await asyncio.sleep(0.01)
-        second = asyncio.create_task(session.measure("second", pdfinfo_argv(), lambda r: r.stdout))
-        await asyncio.sleep(0.01)
-        first.cancel()
-        with self.assertRaises(asyncio.CancelledError):
-            await first
-        self.assertEqual(await second, "Pages: 2\n")
+        waiting = asyncio.Event()
+
+        async def follow() -> str:
+            """Signal entry before yielding at the occupied measurement lock."""
+            waiting.set()
+            return await session.measure("same", pdfinfo_argv(), lambda r: r.stdout)
+
+        async with asyncio.timeout(5), asyncio.TaskGroup() as group:
+            first = group.create_task(session.measure("same", pdfinfo_argv(), lambda r: r.stdout))
+            await runner.started.wait()
+            second = group.create_task(follow())
+            await waiting.wait()
+            self.assertFalse(second.done())
+            self.assertEqual(len(runner.commands), 1)
+            first.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await first
+            runner.block.set()
+            self.assertEqual(await second, "Pages: 2\n")
         self.assertEqual(len(runner.commands), 2)
 
     async def test_separate_sessions_do_not_share_results(self) -> None:
@@ -739,7 +842,7 @@ class ToolMeasurementTests(SessionTestCase):
         threads: list[int] = []
         entered, stopped = threading.Event(), threading.Event()
 
-        def evaluate(_result: CommandResult) -> list[Finding]:
+        def evaluate(_result: CommandResult) -> Never:
             threads.append(threading.get_ident())
             entered.set()
             try:

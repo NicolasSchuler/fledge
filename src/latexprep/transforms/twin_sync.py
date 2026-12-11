@@ -662,7 +662,7 @@ def _reconcile_insert(
     outcome = TwinBlockSyncOutcome(
         block_id, 2, prev_block.file, prev_block.end_line, prev_block.end_line, note
     )
-    return ReconcileUnit(outcome, prev_block.file, (edit,))
+    return ReconcileUnit(outcome, prev_block.file, (edit,), insertion_after=prev_block.id)
 
 
 def _build_footnote_overrides(
@@ -692,23 +692,31 @@ def _build_footnote_overrides(
 def _partition_duplicate_spans(
     units: Sequence[ReconcileUnit], active_indices: Sequence[int]
 ) -> tuple[set[int], set[int]]:
-    """Return ``(conflict_indices, duplicate_skip_indices)`` for shared source spans."""
-    span_owners: dict[tuple[str, int, int], list[tuple[int, tuple[TextEdit, ...]]]] = {}
+    """Compare complete edit sequences from distinct occurrences of a shared source span.
+
+    An insertion after a block can share an offset with both its final word edit and
+    subsequent insertions. Keep the word edit separate and preserve the order of the
+    entire insertion run, even if some paragraphs are identical.
+    """
+    span_owners: dict[tuple[str, int, int, bool], dict[str, list[int]]] = {}
     for idx in active_indices:
         unit = units[idx]
         first_s = min(e.start for e in unit.edits)
         last_e = max(e.end for e in unit.edits)
-        span_owners.setdefault((unit.file, first_s, last_e), []).append((idx, unit.edits))
+        key = unit.file, first_s, last_e, unit.insertion_after is not None
+        owner = unit.insertion_after or unit.outcome.block_id
+        span_owners.setdefault(key, {}).setdefault(owner, []).append(idx)
 
     conflict_indices: set[int] = set()
     skip_duplicate_indices: set[int] = set()
     for owners in span_owners.values():
         if len(owners) <= 1:
             continue
-        if len({edits for _, edits in owners}) == 1:
-            skip_duplicate_indices.update(dup_idx for dup_idx, _ in owners[1:])
+        runs = list(owners.values())
+        if len({tuple(units[idx].edits for idx in run) for run in runs}) == 1:
+            skip_duplicate_indices.update(itertools.chain.from_iterable(runs[1:]))
         else:
-            conflict_indices.update(conf_idx for conf_idx, _ in owners)
+            conflict_indices.update(itertools.chain.from_iterable(runs))
     return conflict_indices, skip_duplicate_indices
 
 
@@ -735,14 +743,21 @@ def _deduplicate_and_resolve_overlaps(
     by_id = {block.id: block for block in blocks}
     resolved_units = list(units)
     for conf_idx in conflict_indices:
-        blk = by_id.get(resolved_units[conf_idx].outcome.block_id)
-        if blk is not None:
-            resolved_units[conf_idx] = conflict_unit(
-                blk,
-                "duplicate_include_conflict",
-                "repeated source inclusion received conflicting edits",
-                "",
-            )
+        outcome = units[conf_idx].outcome
+        block = by_id.get(outcome.block_id)
+        conflict = replace(
+            outcome,
+            tier=4,
+            note=(
+                "Conflict (duplicate_include_conflict): "
+                "repeated source inclusion received conflicting edits"
+            ),
+            conflict_code="duplicate_include_conflict",
+            twin_orig=block.twin_orig if block else "",
+            twin_edited="",
+            remediation="Make the same edit in each occurrence or edit the shared .tex file.",
+        )
+        resolved_units[conf_idx] = ReconcileUnit(conflict, outcome.file)
 
     per_file: dict[str, list[TextEdit]] = {}
     for idx in active_indices:
@@ -946,6 +961,7 @@ def plan_twin_sync(
             fmt=manifest.format,
             allow_item_delta=item_inserted,
             allow_inline_reorder=has_tier3,
+            allow_comment_reorder=has_tier3 or comment_policy == "hoist",
         )
     else:
         v_parse, v_cmds, v_err = True, True, None

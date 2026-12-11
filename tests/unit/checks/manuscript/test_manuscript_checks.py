@@ -14,7 +14,7 @@ from latexprep.core.findings import Finding
 from latexprep.core.options.manuscript_check_options import ManuscriptCheckOptions
 from latexprep.tex.analysed_source import AnalysedSource
 from latexprep.tex.literal_metadata import read_literal_metadata
-from tests.support import ProjectTestCase
+from tests.support import ProjectTestCase, slow
 
 # A growth test compares the processor time of a count and of four times that count: a
 # linear scan takes about four times as long, one that copies the rest of the text per
@@ -229,6 +229,7 @@ class ManuscriptDetailTests(ProjectTestCase):
             best = min(best, time.process_time() - started)
         return best
 
+    @slow
     def test_layout_values_are_read_in_linear_time_before_a_long_document(self) -> None:
         small = self.layout_seconds(LAYOUT_GROWTH_COMMANDS)
         large = self.layout_seconds(GROWTH_INPUT_FACTOR * LAYOUT_GROWTH_COMMANDS)

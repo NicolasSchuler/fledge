@@ -28,7 +28,7 @@ from latexprep.workflow.publication import (
     publish_documents,
     validate_destination,
 )
-from tests.support import controlled_backends, sectioned_project
+from tests.support import controlled_backends, passed_comparison, sectioned_project
 
 
 class WorkflowTests(unittest.IsolatedAsyncioTestCase):
@@ -65,10 +65,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
                     log="",
                 )
 
-            passed = [
-                Finding("pdf.comparison", "Controlled comparison", severity="info", status="passed")
-            ]
-            backends = controlled_backends(build=build, compare_pdfs=passed)
+            backends = controlled_backends(build=build)
             first = await run_job(
                 JobRequest(
                     JobCommand.PREPARE,
@@ -542,7 +539,7 @@ class CliTests(unittest.TestCase):
                 left, right, work, runner, *, budget=None, options=None, previews=None
             ):
                 seen.append("compare")
-                return [Finding("compare.checked", "ok", severity="info", status="passed")]
+                return passed_comparison()
 
             request = JobRequest(
                 JobCommand.CHECK,

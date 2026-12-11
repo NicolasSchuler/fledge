@@ -13,6 +13,7 @@ from pathlib import Path
 
 from ..core.file_safety import write_new_file
 from ..core.findings import Finding
+from ..core.text_safety import escape_single_line_text
 from ..tex.bibtex_syntax import DOI_PATTERN
 
 _PROHIBITED_TOML_CONTROLS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
@@ -32,7 +33,10 @@ def _edits_from_metadata_mismatch(finding: Finding) -> list[tuple[str, str, str,
     """Extract reviewable ``(key, field, expected, replacement, note)`` edits from ``NET002``."""
     entry = finding.details.get("citation_key") or finding.details.get("entry")
     comparisons = finding.details.get("comparisons")
-    provider = finding.details.get("provider", "Crossref")
+    raw_provider = finding.details.get("provider")
+    provider = (
+        raw_provider if isinstance(raw_provider, str) and raw_provider.strip() else "Crossref"
+    )
     raw_venue_field = finding.details.get("venue_field")
     venue_field = (
         raw_venue_field
@@ -75,8 +79,12 @@ def _edits_from_metadata_mismatch(finding: Finding) -> list[tuple[str, str, str,
 
 
 def _edit_from_candidate(finding: Finding) -> tuple[str, str, str | None, str, str] | None:
-    """Extract a reviewable DOI addition from an unambiguous ``NET003`` / ``NET004`` finding."""
-    if finding.details.get("outcome") == "ambiguous_candidates":
+    """Extract only a proposed missing DOI supported by a completed candidate search."""
+    if (
+        finding.incomplete
+        or finding.details.get("outcome") != "candidate"
+        or finding.details.get("doi_edit_eligible") is not True
+    ):
         return None
     entry = finding.details.get("citation_key") or finding.details.get("entry")
     candidates = finding.details.get("candidates")
@@ -89,7 +97,7 @@ def _edit_from_candidate(finding: Finding) -> tuple[str, str, str | None, str, s
     if not isinstance(doi, str) or not DOI_PATTERN.fullmatch(doi.strip()):
         return None
     sim = top.get("title_similarity")
-    if not isinstance(sim, int | float) or isinstance(sim, bool) or sim < 0.9:
+    if not isinstance(sim, int | float) or isinstance(sim, bool) or not 0 <= sim <= 1:
         return None
     note = f"{finding.code} candidate (title similarity {sim})"
     return (entry, "doi", None, doi.strip(), note)
@@ -99,23 +107,25 @@ def _collect_bib_edits(
     findings: Sequence[Finding],
 ) -> list[tuple[str, str, str | None, str, str]]:
     """Collect deduplicated ``(key, field, expected, replacement, note)`` rows from findings."""
-    rows: list[tuple[str, str, str | None, str, str]] = []
-    seen: set[tuple[str, str]] = set()
+    rows: dict[tuple[str, str], tuple[str, str, str | None, str, str] | None] = {}
     for finding in findings:
         if finding.status != "failed":
             continue
         candidates: list[tuple[str, str, str | None, str, str]] = []
         if finding.rule == "online.metadata":
             candidates.extend(_edits_from_metadata_mismatch(finding))
-        elif finding.rule in {"online.missing_doi", "online.published_version"}:
+        elif finding.rule == "online.missing_doi":
             cand = _edit_from_candidate(finding)
             if cand is not None:
                 candidates.append(cand)
         for item in candidates:
-            if (item[0], item[1]) not in seen:
-                seen.add((item[0], item[1]))
-                rows.append(item)
-    return rows
+            key = (item[0], item[1])
+            previous = rows.setdefault(key, item)
+            # A draft names only the citation key and field. Conflicting documents
+            # cannot be disambiguated by that interface.
+            if previous is not None and previous[2:4] != item[2:4]:
+                rows[key] = None
+    return [row for row in rows.values() if row is not None]
 
 
 def render_bib_edits_toml(findings: Sequence[Finding]) -> str:
@@ -130,7 +140,7 @@ def render_bib_edits_toml(findings: Sequence[Finding]) -> str:
         lines.append("# No actionable bibliography field edit candidates were found.")
         return "\n".join(lines) + "\n"
     for key, field_name, expected, replacement, note in rows:
-        lines.append(f"# {note}")
+        lines.append(f"# {escape_single_line_text(note)}")
         lines.append("[[bibliography_transform.field_edits]]")
         lines.append(f"key = {_toml_str(key)}")
         lines.append(f"field = {_toml_str(field_name)}")

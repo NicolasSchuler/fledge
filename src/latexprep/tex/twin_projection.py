@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 
 from ..core.twin_model import (
     CharOrigin,
+    CharOriginKind,
     TwinAnchor,
     TwinBlock,
     TwinCommentAnchor,
@@ -62,6 +63,7 @@ from .literal_text import (
     REFERENCE_COMMANDS,
 )
 from .tex_commands import MULTICITE_COMMANDS, PRINTED_CITATION_COMMANDS, with_capitalized_forms
+from .tex_lexer import blank_regions, source_regions
 from .twin_segments import DocumentSegmentation, RawTwinBlock
 
 _DIRECTIVE_COMMENT_RE = re.compile(
@@ -175,6 +177,9 @@ class _Projector:
 
     raw_tex: str
     ctx: ProjectionContext
+    # Read group and math delimiters from the mask, slot contents from the original.
+    masked: str
+    literals: Mapping[int, tuple[int, bool]]
     saved_tokens: Mapping[int, str] | None = None
     chars: list[str] = field(default_factory=list)
     origins: list[CharOrigin] = field(default_factory=list)
@@ -189,7 +194,7 @@ class _Projector:
     def emit_char(
         self,
         ch: str,
-        kind: str,
+        kind: CharOriginKind,
         tex_s: int,
         tex_e: int,
         *,
@@ -198,9 +203,7 @@ class _Projector:
     ) -> None:
         """Append one projected character with its provenance origin."""
         self.chars.append(ch)
-        self.origins.append(
-            CharOrigin(kind, tex_s, tex_e, slot_id=slot_id, fmt_group=fmt_group)  # type: ignore[arg-type]
-        )
+        self.origins.append(CharOrigin(kind, tex_s, tex_e, slot_id=slot_id, fmt_group=fmt_group))
 
     def emit_slot(
         self,
@@ -279,10 +282,10 @@ class _Projector:
         opener_len = 2 if is_paren else 1
         idx = pos + opener_len
         while idx < end:
-            if self.raw_tex[idx] == "\\" and not is_paren and idx + 1 < end:
+            if self.masked[idx] == "\\" and not is_paren and idx + 1 < end:
                 idx += 2
                 continue
-            if self.raw_tex.startswith(closer, idx):
+            if self.masked.startswith(closer, idx):
                 close_end = idx + len(closer)
                 inner = self.raw_tex[pos + opener_len : idx]
                 simple = _simple_math_token(inner)
@@ -307,23 +310,23 @@ class _Projector:
     ) -> int:
         r"""Project citation commands (``\cite``, ``\citet``, ``\cites``, etc.)."""
         is_multicite = name.lower() in MULTICITE_COMMANDS
-        cursor = _skip_optional_args(self.raw_tex, after_name)
+        cursor = _skip_optional_args(self.masked, after_name)
         if is_multicite:
             # Skip optional global pre/postnote (...) for biblatex multicite commands.
             while cursor < len(self.raw_tex) and self.raw_tex[cursor] == "(":
-                close_p = self.raw_tex.find(")", cursor + 1)
+                close_p = self.masked.find(")", cursor + 1)
                 if close_p == -1:
                     break
-                cursor = _skip_optional_args(self.raw_tex, close_p + 1)
-        grp = _read_braced(self.raw_tex, cursor)
+                cursor = _skip_optional_args(self.masked, close_p + 1)
+        grp = _read_braced(self.masked, cursor)
         if grp is None:
             return self._emit_opaque(start, after_name, fmt_group=fmt_group, consume_args=False)
         keys = [k.strip() for k in grp[0].split(",") if k.strip()]
         end_pos = grp[3]
         if is_multicite:
             while end_pos < len(self.raw_tex):
-                probe = _skip_optional_args(self.raw_tex, end_pos)
-                nxt = _read_braced(self.raw_tex, probe)
+                probe = _skip_optional_args(self.masked, end_pos)
+                nxt = _read_braced(self.masked, probe)
                 if nxt is None:
                     break
                 keys.extend(k.strip() for k in nxt[0].split(",") if k.strip())
@@ -342,13 +345,13 @@ class _Projector:
         self, name: str, start: int, after_name: int, *, lead_tie: bool, fmt_group: int | None
     ) -> int:
         r"""Project cross-reference commands (``\ref``, ``\eqref``, ``\cref``, etc.)."""
-        grp = _read_braced(self.raw_tex, after_name)
+        grp = _read_braced(self.masked, after_name)
         if grp is None:
             return self._emit_opaque(start, after_name, fmt_group=fmt_group)
         end_pos = grp[3]
         keys = [k.strip() for k in grp[0].split(",") if k.strip()]
         if name in RANGE_REFERENCE_COMMANDS:
-            grp2 = _read_braced(self.raw_tex, end_pos)
+            grp2 = _read_braced(self.masked, end_pos)
             if grp2 is not None:
                 keys.append(grp2[0].strip())
                 end_pos = grp2[3]
@@ -385,7 +388,7 @@ class _Projector:
         self, name: str, start: int, after_name: int, *, fmt_group: int | None
     ) -> int:
         r"""Recursively project ``\emph``, ``\textbf`` and other formatting wrappers."""
-        grp = _read_braced(self.raw_tex, after_name)
+        grp = _read_braced(self.masked, after_name)
         if grp is None:
             return self._emit_opaque(start, after_name, fmt_group=fmt_group)
         inner, inner_s, inner_e, end_pos = grp
@@ -422,7 +425,7 @@ class _Projector:
     ) -> int | None:
         r"""Project accent commands (``\"o``, ``\'{e}``) into atomic NFC slots."""
         mark = ACCENT_MARKS[name]
-        grp = _read_braced(self.raw_tex, after_name)
+        grp = _read_braced(self.masked, after_name)
         if grp is not None:
             raw_base = grp[0].strip()
             base = raw_base[1:] if raw_base in {r"\i", r"\j"} else raw_base
@@ -441,11 +444,11 @@ class _Projector:
         """Advance past directly attached optional ``[...]`` and braced ``{...}`` arguments."""
         cursor = pos
         while cursor < len(self.raw_tex):
-            opt = _read_optional(self.raw_tex, cursor)
+            opt = _read_optional(self.masked, cursor)
             if opt is not None:
                 cursor = opt[1]
                 continue
-            grp = _read_braced(self.raw_tex, cursor)
+            grp = _read_braced(self.masked, cursor)
             if grp is not None:
                 cursor = grp[3]
                 continue
@@ -484,51 +487,43 @@ class _Projector:
             self.emit_char(" ", "ws", pos, pos + 1, fmt_group=fmt_group)
         return self._dispatch_non_tie_command(name, cmd_pos, after_name, fmt_group=fmt_group)
 
-    def _handle_verb(self, cmd_pos: int, after_name: int, *, fmt_group: int | None) -> int:
-        r"""Project inline ``\verb|...|`` or ``\verb*|...|`` as an atomic code slot."""
-        size = len(self.raw_tex)
-        if after_name >= size or self.raw_tex[after_name] in "\r\n":
-            return self._emit_opaque(cmd_pos, after_name, fmt_group=fmt_group, consume_args=False)
-        delim = self.raw_tex[after_name]
-        idx = after_name + 1
-        while idx < size and self.raw_tex[idx] not in "\r\n":
-            if self.raw_tex[idx] == delim:
-                tok = _format_inline_code(self.raw_tex[after_name + 1 : idx], self.ctx.format)
-                self.emit_slot("code", tok, cmd_pos, idx + 1, fmt_group=fmt_group)
-                return idx + 1
-            idx += 1
-        return self._emit_opaque(cmd_pos, after_name, fmt_group=fmt_group, consume_args=False)
-
-    def _handle_code_or_url(
+    def _handle_literal(
         self, name: str, cmd_pos: int, after_name: int, *, fmt_group: int | None
-    ) -> int | None:
-        r"""Project ``\texttt{...}`` or ``\url{...}`` when a braced argument follows."""
-        grp = _read_braced(self.raw_tex, after_name)
-        if grp is None:
-            return None
-        inner = _unescape_texttt(grp[0]) if name == "texttt" else grp[0]
-        kind: TwinSlotKind = "code" if name == "texttt" else "url"
+    ) -> int:
+        r"""Keep each lexer-delimited literal in one slot, rendering ``\verb`` and braced URLs."""
+        end, closed = self.literals[cmd_pos]
+        braced_url = name in _URL_COMMANDS and self.raw_tex.startswith("{", after_name)
+        if not closed or not (name == "verb" or braced_url):
+            return self._emit_opaque(cmd_pos, end, fmt_group=fmt_group, consume_args=False)
+        inner = self.raw_tex[after_name + 1 : end - 1]
+        kind: TwinSlotKind = "url" if braced_url else "code"
         tok = _format_inline_code(inner, self.ctx.format)
-        self.emit_slot(kind, tok, cmd_pos, grp[3], fmt_group=fmt_group)
-        return grp[3]
+        self.emit_slot(kind, tok, cmd_pos, end, fmt_group=fmt_group)
+        return end
+
+    def _contains_region(self, start: int, end: int) -> bool:
+        """Return whether an argument rendered as a single token hides a comment or literal."""
+        return self.masked[start:end] != self.raw_tex[start:end]
 
     def _dispatch_non_tie_command(
         self, name: str, cmd_pos: int, after_name: int, *, fmt_group: int | None
     ) -> int:
         """Handle commands that do not absorb a preceding tie ``~``."""
-        if name == "verb":
-            return self._handle_verb(cmd_pos, after_name, fmt_group=fmt_group)
+        if cmd_pos in self.literals:
+            return self._handle_literal(name, cmd_pos, after_name, fmt_group=fmt_group)
         if name in _ALL_FMT_WRAPPERS:
             return self._handle_fmt_wrapper(name, cmd_pos, after_name, fmt_group=fmt_group)
-        if (name == "texttt" or name in _URL_COMMANDS) and (
-            res := self._handle_code_or_url(name, cmd_pos, after_name, fmt_group=fmt_group)
-        ) is not None:
-            return res
+        if name == "texttt" and (grp := _read_braced(self.masked, after_name)) is not None:
+            if self._contains_region(after_name, grp[3]):
+                return self._emit_opaque(cmd_pos, grp[3], fmt_group=fmt_group, consume_args=False)
+            tok = _format_inline_code(_unescape_texttt(grp[0]), self.ctx.format)
+            self.emit_slot("code", tok, cmd_pos, grp[3], fmt_group=fmt_group)
+            return grp[3]
         if name == "href":
             return self._handle_href(cmd_pos, after_name, fmt_group=fmt_group)
         if name in {"footnote", "footnotetext"}:
             return self._handle_footnote(cmd_pos, after_name, fmt_group=fmt_group)
-        if name == "label" and (grp := _read_braced(self.raw_tex, after_name)) is not None:
+        if name == "label" and (grp := _read_braced(self.masked, after_name)) is not None:
             self.anchors.append(
                 TwinAnchor(
                     "label", self.raw_tex[cmd_pos : grp[3]], cmd_pos, grp[3], len(self.chars)
@@ -539,12 +534,14 @@ class _Projector:
 
     def _handle_href(self, cmd_pos: int, after_name: int, *, fmt_group: int | None) -> int:
         r"""Project ``\href{url}{label}``."""
-        url_grp = _read_braced(self.raw_tex, after_name)
+        url_grp = _read_braced(self.masked, after_name)
         if url_grp is None:
             return self._emit_opaque(cmd_pos, after_name, fmt_group=fmt_group)
-        lbl_grp = _read_braced(self.raw_tex, url_grp[3])
+        lbl_grp = _read_braced(self.masked, url_grp[3])
         if lbl_grp is None:
             return self._emit_opaque(cmd_pos, url_grp[3], fmt_group=fmt_group)
+        if self._contains_region(after_name, lbl_grp[3]):
+            return self._emit_opaque(cmd_pos, lbl_grp[3], fmt_group=fmt_group, consume_args=False)
         url = url_grp[0]
         label_text = lbl_grp[0]
         tok = f"[{label_text}]({url})" if self.ctx.format == "md" else label_text
@@ -553,8 +550,8 @@ class _Projector:
 
     def _handle_footnote(self, cmd_pos: int, after_name: int, *, fmt_group: int | None) -> int:
         r"""Project an inline ``\footnote{...}`` as a compact superscript/Markdown anchor."""
-        cursor = _skip_optional_args(self.raw_tex, after_name)
-        grp = _read_braced(self.raw_tex, cursor)
+        cursor = _skip_optional_args(self.masked, after_name)
+        grp = _read_braced(self.masked, cursor)
         if grp is None:
             return self._emit_opaque(cmd_pos, after_name, fmt_group=fmt_group)
         fn_num = self.ctx.footnote_number_at(cmd_pos)
@@ -580,7 +577,7 @@ class _Projector:
             )
             return end_pos
         if name == "\\":
-            opt = _read_optional(self.raw_tex, after_name)
+            opt = _read_optional(self.masked, after_name)
             end_pos = opt[1] if opt is not None else after_name
             return self._emit_opaque(cmd_pos, end_pos, fmt_group=fmt_group, consume_args=False)
         if name in _SPACE_COMMANDS:
@@ -757,7 +754,17 @@ def project_tex_block(
     saved_tokens: Mapping[int, str] | None = None,
 ) -> ProjectedBlock:
     """Project one raw LaTeX slice into twin text with exact character provenance."""
-    projector = _Projector(raw_tex=raw_tex, ctx=ctx, saved_tokens=saved_tokens)
+    regions, unclosed = source_regions(raw_tex)
+    unclosed_starts = set(unclosed)
+    projector = _Projector(
+        raw_tex=raw_tex,
+        ctx=ctx,
+        masked=blank_regions(raw_tex, regions) if regions else raw_tex,
+        literals={
+            r.start: (r.end, r.start not in unclosed_starts) for r in regions if r.kind == "literal"
+        },
+        saved_tokens=saved_tokens,
+    )
     projector.scan(0, len(raw_tex))
     return projector.finish()
 

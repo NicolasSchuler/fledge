@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import os
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
+from latexprep.core.file_safety import read_regular_file
 from latexprep.core.findings import has_blockers
 from latexprep.tex.source_analysis import analyze_selected_sources, analyze_sources, discover_roots
+from latexprep.tex.source_findings import MAX_LISTED_LINES
 from latexprep.tex.source_graph import SourceGraph
+from latexprep.tex.source_resolution import InstalledInputs
 from latexprep.tex.tex_lexer import MAX_ARGUMENT_CHARS, mask_literals
 from latexprep.transforms.flat_layout import plan_flatten
 from tests.support import ProjectTestCase
@@ -135,18 +137,18 @@ class SourceAnalysisTests(ProjectTestCase):
         self.write("c-huge.tex", "x" * 129)
         self.write("d-budget.tex", "x" * 110)
         self.write("other.tex", "\\documentclass{book}")
-        read_bytes = Path.read_bytes
-
-        def read_selected(path: Path) -> bytes:
-            self.assertIn(path.relative_to(self.root).as_posix(), {"main.tex", "body.tex"})
-            return read_bytes(path)
-
         with (
-            patch.object(Path, "read_bytes", read_selected),
+            patch(
+                "latexprep.tex.source_loading.read_regular_file", wraps=read_regular_file
+            ) as read,
             patch("latexprep.tex.source_loading.MAX_SOURCE_BYTES", 128),
             patch("latexprep.tex.source_loading.MAX_TOTAL_SOURCE_BYTES", 128),
         ):
             selected = analyze_selected_sources(self.root, "main.tex")
+        self.assertEqual(
+            [call.args[0] for call in read.call_args_list],
+            [self.root / "main.tex", self.root / "body.tex"],
+        )
         self.assertTrue(selected.complete, selected.findings)
         self.assertEqual(selected.dependencies, {"main.tex", "body.tex"})
         self.assertEqual(selected.roots, ["main.tex"])
@@ -231,25 +233,75 @@ class SourceAnalysisTests(ProjectTestCase):
         self,
     ) -> None:
         self.write("main.tex", "\\documentclass{article}\n\\input{body}\n")
+        self.write("unrelated.tex", "\\input{")
         for body, rule in (
             (b"caf\xe9", "source.foreign_encoding"),
             (b"caf\x00\xe9", "source.encoding"),
             (b"\\input{", "source.argument_limit"),
         ):
-            with self.subTest(rule=rule):
-                self.write("body.tex", body)
-                selected = analyze_selected_sources(self.root, "main.tex")
-                self.assertFalse(selected.complete)
-                self.assertIn(rule, {item.rule for item in selected.findings})
+            self.write("body.tex", body)
+            for analyze in (analyze_sources, analyze_selected_sources):
+                with self.subTest(rule=rule, analyze=analyze.__name__):
+                    selected = analyze(self.root, "main.tex")
+                    self.assertFalse(selected.complete)
+                    self.assertEqual(selected.dependencies, {"main.tex", "body.tex"})
+                    self.assertEqual(
+                        [(item.rule, item.path) for item in selected.findings], [(rule, "body.tex")]
+                    )
         self.write("main.tex", "\\documentclass{article}\n\\usepackage{helper}\n")
         self.write("actual.sty", "\\ProvidesPackage{helper}")
         (self.root / "helper.sty").symlink_to("actual.sty")
-        selected = analyze_selected_sources(self.root, "main.tex")
-        self.assertFalse(selected.complete)
-        self.assertIn("source.link", {item.rule for item in selected.findings})
+        for analyze in (analyze_sources, analyze_selected_sources):
+            with self.subTest(analyze=analyze.__name__):
+                selected = analyze(self.root, "main.tex")
+                self.assertFalse(selected.complete)
+                self.assertIn("source.link", {item.rule for item in selected.findings})
         missing = analyze_selected_sources(self.root, "missing.tex")
         self.assertFalse(missing.complete)
         self.assertIsNone(missing.main)
+
+    def test_only_reached_tex_files_can_make_the_selected_document_incomplete(self) -> None:
+        self.write("main.tex", "\\documentclass{article}\n\\input{chapter}\n")
+        self.write("chapter.tex", "\\usepackage{helper}\n\\lstinputlisting{sample.tex}\n")
+        for name in ("helper.sty", "sample.tex", "unrelated.tex"):
+            self.write(name, "\\input{")
+        installed = InstalledInputs(frozenset(), {}, identical=frozenset({"helper.sty"}))
+        for analyze in (analyze_sources, analyze_selected_sources):
+            with self.subTest(analyze=analyze.__name__):
+                selected = analyze(self.root, "main.tex", installed=installed)
+                self.assertTrue(selected.complete, selected.findings)
+                self.assertEqual(selected.findings, [])
+                self.assertEqual(
+                    selected.dependencies, {"main.tex", "chapter.tex", "sample.tex", "helper.sty"}
+                )
+                local = analyze(self.root, "main.tex")
+                self.assertFalse(local.complete)
+                self.assertEqual(
+                    [(item.rule, item.path) for item in local.findings],
+                    [("source.argument_limit", "helper.sty")],
+                )
+
+    def test_duplicate_labels_keep_each_line_and_bound_repeated_location_details(self) -> None:
+        for count in (2, MAX_LISTED_LINES, MAX_LISTED_LINES + 1, 256):
+            with self.subTest(count=count):
+                self.write("main.tex", "\\documentclass{article}\n" + "\\label{x}\n" * count)
+                result = analyze_sources(self.root, "main.tex")
+                expected = [("main.tex", line) for line in range(2, count + 2)]
+                self.assertEqual([(item.path, item.line) for item in result.findings], expected)
+                self.assertTrue(result.complete)
+                truncated = count > MAX_LISTED_LINES
+                details: dict[str, object] = {
+                    "label": "x",
+                    "locations": [
+                        {"path": path, "line": line} for path, line in expected[:MAX_LISTED_LINES]
+                    ],
+                }
+                if truncated:
+                    details["location_count"] = count
+                for item in result.findings:
+                    self.assertEqual(item.rule, "source.duplicate_label")
+                    self.assertEqual(item.incomplete, truncated)
+                    self.assertEqual(item.details, details)
 
     def test_source_advisories_do_not_make_literal_dependencies_incomplete(self) -> None:
         self.write("main.tex", "\\documentclass{article}\nTODO \\ref{unresolved}\n")
@@ -485,6 +537,11 @@ class SourceAnalysisTests(ProjectTestCase):
         graph = SourceGraph.build(self.root, "main.tex")
         self.assertTrue(graph.is_complete)
         self.assertEqual(graph.other_roots(), ["other.tex"])
+        self.write("body.tex", "\\input{")
+        graph = SourceGraph.build(self.root, "main.tex")
+        self.assertEqual(graph.reached, {"main.tex", "body.tex"})
+        self.assertEqual(graph.visited, {"main.tex"})
+        self.assertEqual(graph.unparsed, {"body.tex"})
         self.write("body.tex", "\\input{\\chosen}\n")
         self.assertFalse(SourceGraph.build(self.root, "main.tex").is_complete)
         self.write("body.tex", "Body.\n")

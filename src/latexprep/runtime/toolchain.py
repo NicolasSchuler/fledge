@@ -290,11 +290,9 @@ def distribution_roots(executable: Path) -> set[Path]:
     """
     resolved = executable.resolve()
     roots: set[Path] = {resolved}
+    if (distribution := texlive_root(resolved)) is not None:
+        roots.add(distribution)
     parts = resolved.parts
-    if "texlive" in parts:
-        index = parts.index("texlive")
-        if len(parts) > index + 1 and _TEXLIVE_DIRECTORY.fullmatch(parts[index + 1]):
-            roots.add(Path(*parts[: index + 2]))
     if "Cellar" in parts:
         index = parts.index("Cellar")
         if len(parts) > index + 2:
@@ -306,16 +304,20 @@ def distribution_roots(executable: Path) -> set[Path]:
     return roots
 
 
-def texlive_root(roots: frozenset[Path]) -> Path | None:
-    """Return the declared TeX Live distribution directory, if the roots include one.
+def texlive_root(path: Path) -> Path | None:
+    """Return the TeX Live installation containing a resolved path.
 
     Args:
-        roots: The declared resource roots.
+        path: A resolved executable, search directory or declared resource root.
 
     Returns:
-        The smallest root named like a TeX Live year directory, or ``None``.
+        The ``texlive/<year>`` or ``texlive/<year>basic`` directory, or ``None``.
     """
-    return min((root for root in roots if _TEXLIVE_DIRECTORY.fullmatch(root.name)), default=None)
+    parts = path.parts
+    for index in range(len(parts) - 1):
+        if parts[index] == "texlive" and _TEXLIVE_DIRECTORY.fullmatch(parts[index + 1]):
+            return Path(*parts[: index + 2])
+    return None
 
 
 def _homebrew_runtime_roots(package: Path, cellar: Path) -> set[Path]:
@@ -543,8 +545,9 @@ class Toolchain:
 
         The context is built once per executable. Its search path is the executable's own
         directory, ``/usr/bin``, ``/bin`` and the directories of the declared executables,
-        without repeats; its resource roots add the executable's distribution roots to the
-        toolchain's.
+        without repeats. A TeX Live executable searches its own installation before system
+        tools and skips other TeX Live installations. The declared resource grants remain
+        shared across the job.
 
         Args:
             executable: The executable the tool runs.
@@ -554,13 +557,29 @@ class Toolchain:
         """
         if executable not in self._contexts:
             executables = self._executables | {executable}
+            distribution = texlive_root(executable.resolve())
+            # latexmk often resolves to a script outside the installation's bin directory,
+            # and ``tlmgr path add`` symlinks binaries from /usr/local/bin into texlive/<year>.
+            # Classify each directory by the target installation so the chosen TeX Live
+            # stays ahead of any distro-packaged copies in /usr/bin.
+            preferred = {
+                item.parent.resolve()
+                for item in executables
+                if distribution and texlive_root(item.resolve()) == distribution
+            }
+            other = {
+                item.parent.resolve()
+                for item in executables
+                if not distribution or texlive_root(item.resolve()) is None
+            }
             search_paths = tuple(
                 dict.fromkeys(
                     [
                         str(executable.parent),
+                        *sorted(map(str, preferred)),
                         "/usr/bin",
                         "/bin",
-                        *sorted({str(item.parent.resolve()) for item in executables}),
+                        *sorted(map(str, other)),
                     ]
                 )
             )

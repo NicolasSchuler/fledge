@@ -9,16 +9,16 @@ import unittest
 import zlib
 from unittest.mock import patch
 
-from latexprep.core.cancellation import AnalysisCancelled
-from latexprep.core.errors import PreparationError
-from latexprep.core.limits import CANCELLATION_STRIDE_CHARS
-from latexprep.core.pdf_metadata_reader import (
+from latexprep.checks.submission.pdf_metadata_reader import (
     MetadataOrigin,
     NotPdfError,
     PdfMetadataLimits,
     read_pdf_metadata,
     xmp_fields,
 )
+from latexprep.core.cancellation import AnalysisCancelled
+from latexprep.core.errors import PreparationError
+from latexprep.core.limits import CANCELLATION_STRIDE_CHARS
 from latexprep.core.settings import Settings
 from latexprep.workflow.job_context import JobCommand, JobRequest
 from latexprep.workflow.job_runner import run_job
@@ -391,12 +391,12 @@ class HostileXmpTests(unittest.TestCase):
 
     def test_a_long_scan_lets_a_cancellation_through(self) -> None:
         packet = b"<a/>" * (_HOSTILE_CHARACTERS // 4)
-        with patch("latexprep.core.pdf_metadata_reader.cancellation_point") as point:
+        with patch("latexprep.checks.submission.pdf_metadata_reader.cancellation_point") as point:
             self.assertEqual(list(xmp_fields(packet)), [])
         self.assertGreaterEqual(point.call_count, len(packet) // CANCELLATION_STRIDE_CHARS)
         with (
             patch(
-                "latexprep.core.pdf_metadata_reader.cancellation_point",
+                "latexprep.checks.submission.pdf_metadata_reader.cancellation_point",
                 side_effect=AnalysisCancelled("Analysis cancelled"),
             ),
             self.assertRaises(AnalysisCancelled),

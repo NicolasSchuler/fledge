@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable, Sequence
-from dataclasses import KW_ONLY, asdict, dataclass, field
+from dataclasses import KW_ONLY, asdict, dataclass, field, fields, replace
 from enum import StrEnum
 from typing import Any, Literal, NotRequired, TypedDict
 
@@ -29,7 +29,7 @@ from .package_inventory import (
     PackageInventory,
     PackageStatus,
 )
-from .redaction import redact_data, scrub_local_paths
+from .redaction import REDACTED, freeze_data, mutable_data, redact_data, scrub_local_paths
 
 # Increases only when a JSON report field is removed, renamed or changes meaning;
 # new fields may appear within a version. docs/_static/report.schema.json describes it.
@@ -71,6 +71,7 @@ WITHHELD_SCOPE = "report sanitization"
 # Finding details describe what a check observed: their keys name the observation, as
 # ``tokens`` names the words of a title, so a key's name never makes a detail a secret.
 _DESCRIPTIVE_RECORDS = frozenset({"details"})
+_PACKAGE_ARTIFACTS = frozenset({"archive", "sources", "pdf", "report"})
 
 
 class Outcome(StrEnum):
@@ -195,6 +196,9 @@ class StageName(StrEnum):
     FORMATTING = "formatting"
 
 
+_STAGE_NAMES = frozenset(StageName)
+
+
 class StageRecord(TypedDict):
     """One task, build or diagnostic step in ``Report.stages``.
 
@@ -213,6 +217,70 @@ class StageRecord(TypedDict):
     elapsed_seconds: NotRequired[float]
     queue_seconds: NotRequired[float]
     document: NotRequired[str]
+
+
+def _restore_stages(stages: object, originals: Sequence[StageRecord]) -> tuple[StageRecord, ...]:
+    """Keep known stage names and statuses, rejecting a missing or corrupted field.
+
+    Args:
+        stages: Sanitized stage dictionaries in their original order.
+        originals: Original stages, used only for the defined names and statuses.
+
+    Returns:
+        The sanitized records with their control values restored.
+
+    Raises:
+        KeyError: Redaction replaced a required key.
+        TypeError: A stage record is malformed.
+        ValueError: A status is unknown or the stage count changed.
+    """
+    if not isinstance(stages, (list, tuple)):
+        raise TypeError("invalid stages collection")
+    for stage, original in zip(stages, originals, strict=True):
+        if not isinstance(stage, dict) or not isinstance(stage.get("name"), str):
+            raise TypeError("invalid stage record")
+        if "status" not in stage:
+            raise KeyError("status")
+        stage["status"] = StageStatus(original["status"]).value
+        if original["name"] in _STAGE_NAMES:
+            stage["name"] = original["name"]
+    return tuple(stages)
+
+
+def _restore_artifacts(records: object, originals: dict[str, str]) -> dict[str, str]:
+    """Restore only the fixed artifact kind, retaining sanitized document names and paths.
+
+    Args:
+        records: Pairs of the sanitized document prefix and one sanitized artifact entry.
+        originals: The published artifacts in the same order.
+
+    Returns:
+        The sanitized paths indexed by their public artifact names.
+
+    Raises:
+        TypeError: A record is malformed.
+        ValueError: Redaction lost an entry or made two names indistinguishable.
+    """
+    if not isinstance(records, list):
+        raise TypeError("invalid artifacts collection")
+    artifacts: dict[str, str] = {}
+    for (document, entry), original in zip(records, originals, strict=True):
+        if not isinstance(entry, dict):
+            raise TypeError("invalid artifact record")
+        [(name, path)] = entry.items()
+        namespace, separator, kind = original.rpartition(".")
+        if kind in _PACKAGE_ARTIFACTS:
+            # A secret spanning the document and its suffix may have masked the
+            # entire key. Appending the suffix to the prefix would reveal it again.
+            if separator and not name.endswith(f".{kind}"):
+                document = REDACTED
+            name = f"{document}{separator}{kind}"
+        elif namespace == "preview" and kind.isascii() and kind.isdecimal():
+            name = original
+        if name in artifacts:
+            raise ValueError("ambiguous redacted artifact name")
+        artifacts[name] = path
+    return artifacts
 
 
 @dataclass(frozen=True, slots=True)
@@ -305,6 +373,15 @@ class Report:
             raw_report = asdict(self)
         except RecursionError:
             return _withheld_report(self.command, _REDACTION_LIMIT_CAUSE)
+        # Two artifact kinds can both redact to the same key. Scan each entry
+        # separately and include its document prefix so only the kind needs restoring.
+        if not isinstance(self.artifacts, dict) or not all(
+            isinstance(name, str) and isinstance(path, str) for name, path in self.artifacts.items()
+        ):
+            return _withheld_report(self.command, "invalid_artifacts")
+        raw_report["artifacts"] = [
+            (name.rpartition(".")[0], {name: path}) for name, path in self.artifacts.items()
+        ]
         values = redact_data(raw_report, descriptive_keys=_DESCRIPTIVE_RECORDS)
         if not isinstance(values, dict):
             return _withheld_report(self.command, _REDACTION_LIMIT_CAUSE)
@@ -321,13 +398,6 @@ class Report:
             # from raw content or throw a diagnostic containing that content; the
             # error type alone tells such a collision or defect from an oversized report.
             return _withheld_report(self.command, type(error).__name__)
-        if any(
-            not isinstance(stage, dict)
-            or not isinstance(stage.get("name"), str)
-            or not isinstance(stage.get("status"), str)
-            for stage in result.stages
-        ):
-            return _withheld_report(self.command, "invalid_stage_record")
         return result
 
     def _with_control_data(self, values: dict[str, Any]) -> dict[str, Any]:
@@ -362,10 +432,8 @@ class Report:
             item["kind"] = ChangeKind(original.kind)
         values["findings"] = tuple(Finding(**item) for item in values["findings"])
         values["changes"] = tuple(Change(**item) for item in values["changes"])
-        raw_stages = values["stages"]
-        if not isinstance(raw_stages, (list, tuple)):
-            raise TypeError("invalid stages collection")
-        values["stages"] = tuple(raw_stages)
+        values["stages"] = _restore_stages(values["stages"], self.stages)
+        values["artifacts"] = _restore_artifacts(values["artifacts"], self.artifacts)
         values["package_contents"] = _restore_package_contents(
             values["package_contents"], self.package_contents
         )
@@ -422,6 +490,21 @@ class RedactedReport:
     artifacts: dict[str, str] = field(default_factory=dict)
     execution: dict[str, object] = field(default_factory=dict)
     package_contents: tuple[PackageInventory, ...] = ()
+
+    def __post_init__(self) -> None:
+        # A frozen dataclass prevents field reassignment. Also protect the containers
+        # trusted by renderers, including the dictionaries inside a finding's details.
+        for key in ("settings", "tools", "artifacts", "execution"):
+            object.__setattr__(self, key, freeze_data(getattr(self, key)))
+        object.__setattr__(self, "stages", tuple(freeze_data(item) for item in self.stages))
+        object.__setattr__(self, "changes", tuple(self.changes))
+        object.__setattr__(self, "package_contents", tuple(self.package_contents))
+        snapshots = []
+        for finding in self.findings:
+            snapshot = replace(finding)
+            object.__setattr__(snapshot, "details", freeze_data(snapshot.details))
+            snapshots.append(snapshot)
+        object.__setattr__(self, "findings", tuple(snapshots))
 
     @property
     def submission_written(self) -> bool:
@@ -554,7 +637,10 @@ def redact_report(report: Report | RedactedReport) -> RedactedReport:
 
 def redacted_dict(public: RedactedReport) -> dict[str, object]:
     """Return the JSON layout of an already sanitized report, with deterministic ordering."""
-    result: dict[str, object] = {"schema_version": REPORT_SCHEMA_VERSION, **asdict(public)}
+    result: dict[str, object] = {
+        "schema_version": REPORT_SCHEMA_VERSION,
+        **{item.name: getattr(public, item.name) for item in fields(public)},
+    }
     findings = [
         {**asdict(finding), "code": finding.code, "next_step": finding.next_step}
         for finding in public.sorted_findings()
@@ -577,7 +663,7 @@ def redacted_dict(public: RedactedReport) -> dict[str, object]:
     assert isinstance(raw_stages, (list, tuple))
     result["stages"] = sorted(raw_stages, key=lambda item: str(item["name"]))
     result["package_contents"] = [package.to_report() for package in public.package_contents]
-    return result
+    return mutable_data(result)
 
 
 def redacted_json(public: RedactedReport) -> str:

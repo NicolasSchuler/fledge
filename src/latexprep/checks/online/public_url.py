@@ -24,11 +24,12 @@ from urllib.parse import (
 
 from ...core.options.online_options import (
     RESERVED_DNS_SUFFIXES,
-    FetchOutcome,
-    NetworkFailure,
+    STANDARD_PORTS,
+    is_dns_name,
     is_public_ip_address,
     parse_languagetool_endpoint,
 )
+from .outcomes import FetchOutcome, NetworkFailure
 
 _SECRET_KEY = re.compile(
     r"token|secret|password|passwd|api.?key|authorization|signature|credential|session|jwt|bearer"
@@ -36,9 +37,6 @@ _SECRET_KEY = re.compile(
     re.I,
 )
 _MAX_URL_CHARACTERS = 8192
-_MAX_HOST_CHARACTERS = 253
-_DNS_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
-_STANDARD_PORTS = {"http": 80, "https": 443}
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,15 +169,6 @@ def _require_no_credentials(parts: SplitResult) -> None:
         )
 
 
-def _is_dns_name(host: str) -> bool:
-    """Return whether ``host`` is a dotted name of valid DNS labels within the length limit."""
-    return (
-        "." in host
-        and len(host) <= _MAX_HOST_CHARACTERS
-        and all(_DNS_LABEL.fullmatch(label) for label in host.split("."))
-    )
-
-
 def _public_host(hostname: str, parts: SplitResult) -> tuple[str, int]:
     """Return the ASCII host and the port of ``parts`` if both may be requested.
 
@@ -200,14 +189,14 @@ def _public_host(hostname: str, parts: SplitResult) -> tuple[str, int]:
         raise NetworkFailure(
             FetchOutcome.UNSAFE_TARGET, "Reserved or local DNS names are forbidden"
         )
-    standard = _STANDARD_PORTS[parts.scheme]
+    standard = STANDARD_PORTS[parts.scheme]
     port = parts.port or standard
     if port != standard or "%" in host:
         raise ValueError
     try:
         address = ipaddress.ip_address(host)
     except ValueError:
-        if not _is_dns_name(host):
+        if not is_dns_name(host):
             raise ValueError from None
     else:
         require_public_ip(str(address))
@@ -228,11 +217,11 @@ def parse_public_url(url: str) -> Target:
     try:
         parts = urlsplit(url)
         hostname = parts.hostname
-        if parts.scheme not in _STANDARD_PORTS or not hostname:
+        if parts.scheme not in STANDARD_PORTS or not hostname:
             raise ValueError
         _require_no_credentials(parts)
         host, port = _public_host(hostname, parts)
-    except (ValueError, UnicodeError) as error:
+    except ValueError as error:
         raise NetworkFailure(
             FetchOutcome.UNSAFE_TARGET,
             "Only public HTTP/HTTPS URLs on their standard ports are supported",
@@ -258,5 +247,8 @@ def parse_languagetool_url(url: str) -> tuple[Target, bool]:
     ``http://localhost:<port>/...``, ``http://[::1]:<port>/...``). Refuses embedded
     credentials, query parameters, fragments, and non-loopback private/LAN hosts.
     """
-    normalized, scheme, host, port, path, is_loopback = parse_languagetool_endpoint(url)
+    try:
+        normalized, scheme, host, port, path, is_loopback = parse_languagetool_endpoint(url)
+    except ValueError as error:
+        raise NetworkFailure(FetchOutcome.UNSAFE_TARGET, str(error)) from error
     return Target(normalized, scheme, host, port, path), is_loopback

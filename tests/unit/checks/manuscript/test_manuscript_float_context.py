@@ -15,7 +15,7 @@ from latexprep.core.findings import Finding
 from latexprep.core.options.manuscript_check_options import ManuscriptCheckOptions
 from latexprep.tex.tex_lexer import scan_source_commands
 from latexprep.tex.tex_spans import definition_spans, macro_definitions
-from tests.support import ProjectTestCase, clean_case
+from tests.support import ProjectTestCase, clean_case, slow
 
 # The definition reader is timed on a count of bodiless definitions and on four times that
 # count: a linear reader takes about four times as long, one that rescans the text after
@@ -181,11 +181,13 @@ class FloatContextTests(ProjectTestCase):
             best = min(best, time.process_time() - started)
         return best
 
+    @slow
     def test_reading_definitions_stays_linear(self) -> None:
         small = self.definition_seconds(DEFINITION_GROWTH_COUNT)
         large = self.definition_seconds(GROWTH_INPUT_FACTOR * DEFINITION_GROWTH_COUNT)
         self.assertLess(large, MAX_GROWTH_FACTOR * max(small, MIN_MEASURED_SECONDS))
 
+    @slow
     def test_many_floats_and_many_unread_references_stay_fast(self) -> None:
         # Review: every float was matched against every reference that was not read, which
         # took over a minute for a 1 MB file. The references are looked up by label.
@@ -298,6 +300,7 @@ class FloatContextTests(ProjectTestCase):
         self.assertNotEqual(results["float_captions"].status, "failed")
         self.assertNotEqual(results["float_labels"].status, "failed")
 
+    @slow
     def test_reading_nested_definitions_stays_bounded(self) -> None:
         # Each nested definition spans the rest of the text, so finding where all of them
         # end takes time quadratic in their number, however the policies read them. The

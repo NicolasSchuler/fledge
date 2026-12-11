@@ -19,34 +19,28 @@ by default, and each check is a separate switch. What a check shares is stated i
 from __future__ import annotations
 
 import contextlib
-import difflib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
-from typing import NamedTuple, TypeVar
+from typing import NamedTuple, TypedDict, TypeVar, Unpack
 
 from ...core.cancellation import bounded_map, run_in_thread
 from ...core.findings import EvidenceKind, Finding, Status
-from ...core.options.online_options import FetchOutcome, OnlineOptions
+from ...core.options.online_options import OnlineOptions
 from ...core.options.prose_check_options import ProseCheckOptions
 from ...core.resource_budget import ResourceBudget
 from ...tex.analysed_source import AnalysedSource, reuse_or_analyse
 from ...tex.bibliography_preprints import is_arxiv_doi, preprint_evidence
-from .comparison import MetadataComparison, compare_work, normalized_text
+from .comparison import MetadataComparison, candidate_matches_entry, compare_work
 from .crossref import (
     SEARCH_ROWS,
-    CrossrefCandidate,
     CrossrefReplyError,
     CrossrefWork,
     NoticeReply,
     doi_url,
     notices_url,
     parse_notice_reply,
-    parse_search_reply,
-    parse_work_reply,
-    search_url,
-    work_url,
 )
 from .findings import (
     coverage_findings,
@@ -61,14 +55,18 @@ from .findings import (
     request_summary,
     sharing_finding,
 )
-from .http_session import Fetch, OnlineClient, Transport
+from .http_session import Fetch, OnlineClient, OnlineRequestBudget, Transport
 from .inputs import BibReferenceInput, OnlineInputs, collect_inputs
 from .languagetool import RULE_NAME as LANGUAGETOOL_RULE
 from .languagetool import check_online_languagetool
+from .outcomes import FetchOutcome
 from .pinned_dns import Resolver
 from .providers import (
+    PROVIDER_LABELS,
+    GroundedCandidate,
+    ProviderSearch,
+    ProviderWorkResult,
     check_citation_grounding,
-    fetch_openalex_retraction,
     fetch_work_from_providers,
     search_providers_by_title,
 )
@@ -154,32 +152,6 @@ async def _crossref_reply(
         return None, _unusable_reply(fetched, error.reason, error.outcome)
 
 
-async def _crossref_work(
-    client: OnlineClient, reference: BibReferenceInput
-) -> tuple[CrossrefWork | None, Fetch]:
-    """Fetch the Crossref record of the reference's DOI, or ``None`` with the failed fetch.
-
-    A record of a different DOI counts as an identifier mismatch.
-
-    Args:
-        client: The online client.
-        reference: The entry whose DOI is looked up.
-
-    Returns:
-        The record, or ``None``, and the fetch.
-    """
-    if not reference.doi:
-        return None, Fetch(FetchOutcome.INPUT_UNAVAILABLE, "")
-    work, fetched = await _crossref_reply(client, work_url(reference.doi), parse_work_reply)
-    if work is not None and work.doi.casefold() != reference.doi.casefold():
-        return None, _unusable_reply(
-            fetched,
-            "Crossref returned the record of a different DOI",
-            FetchOutcome.IDENTIFIER_MISMATCH,
-        )
-    return work, fetched
-
-
 # --- DOI resolution and metadata agreement ------------------------------------------
 
 
@@ -194,19 +166,19 @@ async def _check_doi_resolution(client: OnlineClient, reference: BibReferenceInp
     )
 
 
-def _difference(name: str, comparison: MetadataComparison) -> str:
-    """Describe one differing field with the entry's and Crossref's value."""
+def _difference(name: str, comparison: MetadataComparison, provider: str) -> str:
+    """Describe one differing field with the entry's and the provider's value."""
     row = comparison.fields[name]
     return (
         f"{name}: the entry has {quoted(row.local, others=row.local_truncated)}"
-        f" but Crossref has {quoted(row.remote)}"
+        f" but {provider} has {quoted(row.remote)}"
     )
 
 
-def _differences(comparison: MetadataComparison) -> str:
-    """List the first differing fields with the entry's and Crossref's value of each."""
+def _differences(comparison: MetadataComparison, provider: str) -> str:
+    """List the first differences with the entry's and the provider's values."""
     fields = comparison.mismatched
-    listed = [_difference(name, comparison) for name in fields[:_MAX_LISTED_DIFFERENCES]]
+    listed = [_difference(name, comparison, provider) for name in fields[:_MAX_LISTED_DIFFERENCES]]
     if len(fields) > _MAX_LISTED_DIFFERENCES:
         listed.append(f"and {len(fields) - _MAX_LISTED_DIFFERENCES} more field(s)")
     return "; ".join(listed)
@@ -219,19 +191,20 @@ _METADATA_STATUS: dict[str, Status] = {
 }
 
 
-def _metadata_message(key: str, comparison: MetadataComparison) -> str:
+def _metadata_message(key: str, comparison: MetadataComparison, provider: str) -> str:
     """Describe the outcome of a metadata comparison for the entry ``key``."""
     if comparison.outcome == "mismatch":
         return (
-            f"Entry {key!r} differs from its Crossref record ({_differences(comparison)}). "
+            f"Entry {key!r} differs from its {provider} record "
+            f"({_differences(comparison, provider)}). "
             "Check which version is right before editing the entry."
         )
     if comparison.outcome == "incomplete":
         return (
-            f"Entry {key!r}: the comparison with Crossref is incomplete because "
+            f"Entry {key!r}: the comparison with {provider} is incomplete because "
             f"{', '.join(comparison.unmeasured)} cannot be compared."
         )
-    return f"Entry {key!r}: supported literal metadata agrees with Crossref."
+    return f"Entry {key!r}: supported literal metadata agrees with {provider}."
 
 
 def _metadata_finding(
@@ -262,7 +235,7 @@ def _metadata_finding(
     return reference_finding(
         "online.metadata",
         reference,
-        _metadata_message(reference.key, comparison),
+        _metadata_message(reference.key, comparison, provider),
         status=status,
         severity="info" if status == "passed" else "warning",
         evidence=EvidenceKind.HEURISTIC,
@@ -292,7 +265,7 @@ def _check_metadata(
     if work is not None:
         return _metadata_finding(reference, work, fetched.url, provider=provider)
     if reference.doi:
-        return lookup_unavailable("online.metadata", reference, fetched)
+        return lookup_unavailable("online.metadata", reference, fetched, provider=provider)
     return input_unavailable(
         "online.metadata", reference, "A supported literal DOI is required for metadata comparison."
     )
@@ -301,49 +274,10 @@ def _check_metadata(
 # --- Candidate searches: missing DOIs and published versions --------------------------
 
 
-class _Ranked(NamedTuple):
-    """One search candidate and how similar its title is to the entry's.
-
-    Attributes:
-        candidate: The Crossref search result.
-        similarity: The title similarity, from 0 to 1, rounded to three places.
-    """
-
-    candidate: CrossrefCandidate
-    similarity: float
-    provider: str = "Crossref"
-
-
-class _Search(NamedTuple):
-    """The ranked candidates of a title search, and the fetch that returned them.
-
-    Attributes:
-        ranked: The candidates, most similar first.
-        fetched: The fetch of the search.
-    """
-
-    ranked: list[_Ranked]
-    fetched: Fetch
-
-
-def _candidate_row(ranked: _Ranked) -> dict[str, object]:
-    """Describe one candidate as a row of finding details."""
-    candidate = ranked.candidate
-    return {
-        "doi": candidate.doi or None,
-        "url": doi_url(candidate.doi) if candidate.doi else candidate.locator,
-        "title": candidate.titles[0],
-        "authors": candidate.authors,
-        "years": candidate.years,
-        "title_similarity": ranked.similarity,
-        "provider": ranked.provider,
-    }
-
-
-def _candidate_list(ranked: list[_Ranked]) -> str:
+def _candidate_list(ranked: list[GroundedCandidate]) -> str:
     """List the first few candidates with their title and similarity, for a message."""
     listed = [
-        f"{item.candidate.doi} ({quoted([item.candidate.titles[0]])}, "
+        f"{item.provider} suggests {item.candidate.doi} ({quoted([item.candidate.titles[0]])}, "
         f"title match {item.similarity:.0%})"
         for item in ranked[:_MAX_LISTED_ITEMS]
     ]
@@ -352,14 +286,17 @@ def _candidate_list(ranked: list[_Ranked]) -> str:
     return "; ".join(listed)
 
 
+_COMPETING_DOILESS_SIMILARITY = 0.85
+
+
 async def _search(
     client: OnlineClient,
     reference: BibReferenceInput,
     rule: str,
     *,
     only_types: frozenset[str] | None,
-) -> _Search | Finding:
-    """Search Crossref for the entry's title: the ranked candidates, or the finding saying why not.
+) -> tuple[ProviderSearch, bool] | Finding:
+    """Find ranked candidates for the entry's title through the selected providers.
 
     Args:
         client: The online client.
@@ -369,7 +306,8 @@ async def _search(
             dropped when its type is not among them, or when it is the entry's own DOI.
 
     Returns:
-        The candidates, most similar first, with the fetch; or a finding when the entry
+        ``(search, competing_without_doi)`` with DOI-bearing candidates most similar first
+        and whether a close DOI-less candidate also matched; or a finding when the entry
         has no usable title or the reply is unusable.
     """
     title = reference.values.get("title")
@@ -380,40 +318,36 @@ async def _search(
             f"Entry {reference.key!r}: a literal title of at most {_MAX_TITLE_CHARACTERS} "
             "characters is required for the candidate search.",
         )
-    if client.options.online_providers != ("crossref",):
-        grounded, fetched = await search_providers_by_title(client, title)
-        if not grounded and fetched.outcome != FetchOutcome.AVAILABLE:
-            return lookup_unavailable(rule, reference, fetched)
-        ranked = [
-            _Ranked(item.candidate, item.similarity, item.provider)
-            for item in grounded
-            if item.candidate.doi
-            and (only_types is None or item.candidate.work_type in only_types)
-            and not (reference.doi and item.candidate.doi.casefold() == reference.doi.casefold())
-        ]
-        return _Search(ranked, fetched)
-    results, fetched = await _crossref_reply(client, search_url(title), parse_search_reply)
-    if results is None:
-        return lookup_unavailable(rule, reference, fetched)
-    ranked = []
-    for candidate in results:
-        if only_types is not None and candidate.work_type not in only_types:
-            continue
-        if reference.doi and candidate.doi.casefold() == reference.doi.casefold():
-            continue
-        if candidate.authors is None:
-            reason = "Crossref returned a result with unusable author names"
-            return lookup_unavailable(rule, reference, _unusable_reply(fetched, reason))
-        similarity = difflib.SequenceMatcher(
-            None, normalized_text(title), normalized_text(candidate.titles[0])
-        ).ratio()
-        ranked.append(_Ranked(candidate, round(similarity, 3)))
-    ranked.sort(key=lambda item: (-item.similarity, item.candidate.doi))
-    return _Search(ranked, fetched)
+    search = await search_providers_by_title(client, title)
+    matching_type = [
+        item
+        for item in search.ranked
+        if (only_types is None or item.candidate.work_type in only_types)
+        and not (
+            reference.doi
+            and item.candidate.doi
+            and item.candidate.doi.casefold() == reference.doi.casefold()
+        )
+    ]
+    ranked = [item for item in matching_type if item.candidate.doi]
+    competing_without_doi = any(
+        not item.candidate.doi and item.similarity >= _COMPETING_DOILESS_SIMILARITY
+        for item in matching_type
+    )
+    search = search._replace(ranked=ranked)
+    if failure := search.failure(rule, reference):
+        return failure
+    return search, competing_without_doi
 
 
 def _candidates_finding(
-    rule: str, reference: BibReferenceInput, search: _Search, status: Status, text: str
+    rule: str,
+    reference: BibReferenceInput,
+    search: ProviderSearch,
+    status: Status,
+    text: str,
+    *,
+    competing_without_doi: bool = False,
 ) -> Finding:
     """Report the candidates of a search, which never confirm identity.
 
@@ -423,13 +357,15 @@ def _candidates_finding(
         search: The ranked candidates and the fetch.
         status: The status of the finding.
         text: The message of the finding.
+        competing_without_doi: Whether a close DOI-less candidate also matched.
 
     Returns:
         The heuristic finding, with every candidate in its details.
     """
     ranked = search.ranked
-    outcome = "ambiguous_candidates" if len(ranked) > 1 else "candidate" if ranked else "no_match"
-    provider = ranked[0].provider if ranked else "Crossref"
+    ambiguous = len(ranked) > 1 or (bool(ranked) and competing_without_doi)
+    outcome = "ambiguous_candidates" if ambiguous else "candidate" if ranked else "no_match"
+    provider = search.provider
     return reference_finding(
         rule,
         reference,
@@ -439,17 +375,26 @@ def _candidates_finding(
         evidence=EvidenceKind.HEURISTIC,
         outcome=outcome,
         provider=provider,
-        source_url=search.fetched.url,
-        candidates=[_candidate_row(item) for item in ranked],
+        source_url=search.fetches[provider].url,
+        provider_outcomes=search.outcomes,
+        candidates=search.candidate_rows(),
+        doi_edit_eligible=(
+            rule == "online.missing_doi"
+            and status == "failed"
+            and len(ranked) == 1
+            and not competing_without_doi
+            and ranked[0].similarity >= 0.9
+            and candidate_matches_entry(reference, ranked[0].candidate)
+        ),
         search_limit=SEARCH_ROWS,
         identity_confirmed=False,
     )
 
 
-def _no_candidate_text(key: str) -> str:
+def _no_candidate_text(key: str, search: ProviderSearch) -> str:
     """Say that the bounded search for the entry ``key`` found no candidate."""
     return (
-        f"Entry {key!r}: Crossref returned no candidate in the bounded search; "
+        f"Entry {key!r}: {', '.join(search.fetches)} returned no candidate in the bounded search; "
         "this does not establish absence."
     )
 
@@ -467,18 +412,23 @@ async def _check_missing_doi(client: OnlineClient, reference: BibReferenceInput)
         The ``online.missing_doi`` finding.
     """
     rule = "online.missing_doi"
-    search = await _search(client, reference, rule, only_types=None)
-    if isinstance(search, Finding):
-        return search
+    found = await _search(client, reference, rule, only_types=None)
+    if isinstance(found, Finding):
+        return found
+    search, competing_without_doi = found
     ranked, key = search.ranked, reference.key
     if not ranked:
-        return _candidates_finding(rule, reference, search, "passed", _no_candidate_text(key))
+        return _candidates_finding(
+            rule, reference, search, "passed", _no_candidate_text(key, search)
+        )
     text = (
-        f"Entry {key!r} has no DOI; Crossref suggests {_candidate_list(ranked)}. Check each "
-        "candidate before adding a DOI; no bibliography was changed."
+        f"Entry {key!r} has no DOI; {_candidate_list(ranked)}. "
+        "Check each candidate before adding a DOI. No bibliography was changed."
     )
-    status: Status = "inconclusive" if len(ranked) > 1 else "failed"
-    return _candidates_finding(rule, reference, search, status, text)
+    status: Status = "inconclusive" if len(ranked) > 1 or competing_without_doi else "failed"
+    return _candidates_finding(
+        rule, reference, search, status, text, competing_without_doi=competing_without_doi
+    )
 
 
 async def _published_candidates(client: OnlineClient, reference: BibReferenceInput) -> Finding:
@@ -492,46 +442,55 @@ async def _published_candidates(client: OnlineClient, reference: BibReferenceInp
         The ``online.published_version`` finding, inconclusive when there are candidates.
     """
     rule = "online.published_version"
-    search = await _search(client, reference, rule, only_types=_PUBLISHED_TYPES)
-    if isinstance(search, Finding):
-        return search
+    found = await _search(client, reference, rule, only_types=_PUBLISHED_TYPES)
+    if isinstance(found, Finding):
+        return found
+    search, competing_without_doi = found
     ranked, key = search.ranked, reference.key
     if not ranked:
-        return _candidates_finding(rule, reference, search, "passed", _no_candidate_text(key))
+        return _candidates_finding(
+            rule, reference, search, "passed", _no_candidate_text(key, search)
+        )
     # A published-version candidate is never more than a lead to review.
     text = (
         f"Entry {key!r} may have a published version: {_candidate_list(ranked)}. Title "
         "similarity does not establish identity, so check each candidate."
     )
-    return _candidates_finding(rule, reference, search, "inconclusive", text)
+    return _candidates_finding(
+        rule, reference, search, "inconclusive", text, competing_without_doi=competing_without_doi
+    )
 
 
 def _crossref_lacks_record(reference: BibReferenceInput, fetched: Fetch) -> bool:
-    """Return whether Crossref holds no record of the entry's DOI to declare a version in.
+    """Return whether DOI work lookup has no record to declare a version in.
 
     arXiv registers its DOIs with DataCite, so Crossref never holds them; any other DOI is
-    missing when its lookup was answered with not found or gone.
+    missing when its lookup was answered with not found or gone, or when the configured
+    providers do not support DOI work lookup (such as DBLP-only).
 
     Args:
         reference: The preprint entry.
-        fetched: The lookup of its Crossref record, if one was made.
+        fetched: The lookup of its DOI record, if one was made.
 
     Returns:
         Whether only a title search can find a published version.
     """
-    return is_arxiv_doi(reference.doi) or fetched.outcome in _NO_RECORD
+    return (
+        is_arxiv_doi(reference.doi)
+        or fetched.outcome in _NO_RECORD
+        or fetched.outcome == FetchOutcome.INPUT_UNAVAILABLE
+    )
 
 
 async def _check_published_version(
-    client: OnlineClient, reference: BibReferenceInput, work: CrossrefWork | None, fetched: Fetch
+    client: OnlineClient, reference: BibReferenceInput, resolved: ProviderWorkResult
 ) -> Finding:
     """Report a published version that Crossref declares, else search for candidates.
 
     Args:
         client: The online client.
         reference: The preprint entry.
-        work: The Crossref record of its DOI, or ``None``.
-        fetched: The fetch of the record.
+        resolved: The work lookup and its provider.
 
     Returns:
         The ``online.published_version`` finding: failed for a declared version,
@@ -540,6 +499,7 @@ async def _check_published_version(
         search.
     """
     rule = "online.published_version"
+    work, fetched = resolved.work, resolved.fetched
     versions = work.published_versions if work else []
     if versions is None:
         reason = "Crossref returned a relation list that could not be read"
@@ -565,7 +525,7 @@ async def _check_published_version(
             ],
         )
     if reference.doi and work is None and not _crossref_lacks_record(reference, fetched):
-        return lookup_unavailable(rule, reference, fetched)
+        return lookup_unavailable(rule, reference, fetched, provider=resolved.provider)
     return await _published_candidates(client, reference)
 
 
@@ -581,27 +541,54 @@ def _notice_list(reply: NoticeReply) -> str:
     return "; ".join(listed)
 
 
-async def _check_notices(
-    client: OnlineClient, reference: BibReferenceInput, *, openalex_retracted: bool = False
+async def _openalex_notice(
+    client: OnlineClient, reference: BibReferenceInput, prior: ProviderWorkResult
 ) -> Finding:
-    """Look up correction and retraction notices for the entry's DOI."""
+    """Check OpenAlex's retraction flag, reusing an earlier DOI lookup when possible.
+
+    Args:
+        client: The document's online client.
+        reference: An entry with a literal DOI.
+        prior: The metadata lookup for this entry, if one was made.
+
+    Returns:
+        The flag's value or the reason it is unknown.
+    """
     rule = "online.notices"
+    record = (
+        prior
+        if prior.provider == "OpenAlex"
+        else await fetch_work_from_providers(client, reference, providers=("openalex",))
+    )
+    if record.retracted is None:
+        fetched = record.fetched
+        if record.work is not None:
+            fetched = _unusable_reply(fetched, "OpenAlex omitted a usable is_retracted flag")
+        return lookup_unavailable(rule, reference, fetched, provider="OpenAlex")
     doi = reference.doi
-    if not doi:
-        return input_unavailable(
-            rule, reference, "A supported literal DOI is required for notice lookup."
-        )
-    if openalex_retracted:
-        return reference_finding(
-            rule,
-            reference,
-            f"Entry {reference.key!r}: OpenAlex flags this work ({doi}) as retracted.",
-            status="failed",
-            severity="warning",
-            provider="OpenAlex",
-            outcome="notices",
-            notices=[{"type": "retraction", "notice_doi": doi, "updated_doi": doi}],
-        )
+    return reference_finding(
+        rule,
+        reference,
+        f"Entry {reference.key!r}: OpenAlex flags this work ({doi}) as retracted."
+        if record.retracted
+        else f"Entry {reference.key!r}: OpenAlex does not flag this work as retracted.",
+        status="failed" if record.retracted else "passed",
+        severity="warning" if record.retracted else "info",
+        provider="OpenAlex",
+        source_url=record.fetched.url,
+        outcome="notices" if record.retracted else "no_notice_found",
+        notices=[{"type": "retraction", "notice_doi": doi, "updated_doi": doi}]
+        if record.retracted
+        else [],
+        coverage="OpenAlex retraction flag only",
+    )
+
+
+async def _crossref_notices(
+    client: OnlineClient, reference: BibReferenceInput, doi: str
+) -> Finding:
+    """Look up correction and retraction notices in Crossref for the entry's DOI."""
+    rule = "online.notices"
     reply, fetched = await _crossref_reply(
         client, notices_url(doi), partial(parse_notice_reply, doi=doi)
     )
@@ -657,22 +644,42 @@ async def _check_reference_link(client: OnlineClient, reference: BibReferenceInp
     )
 
 
-async def _resolve_openalex_retraction(
-    client: OnlineClient,
-    reference: BibReferenceInput,
-    *,
-    already_retracted: bool,
-    provider_label: str,
-) -> bool:
-    """Query OpenAlex for retraction status when configured and not already checked."""
-    if (
-        already_retracted
-        or not reference.doi
-        or "openalex" not in client.options.online_providers
-        or provider_label == "OpenAlex"
-    ):
-        return already_retracted
-    return await fetch_openalex_retraction(client, reference.doi)
+async def _check_notices(
+    client: OnlineClient, reference: BibReferenceInput, prior: ProviderWorkResult
+) -> Finding:
+    """Check only the selected notice providers, retaining gaps in coverage.
+
+    Args:
+        client: The document's online client.
+        reference: The entry whose DOI needs checking.
+        prior: The result of any earlier metadata lookup.
+
+    Returns:
+        The notice evidence, or an inconclusive finding when coverage is insufficient.
+    """
+    rule = "online.notices"
+    if not reference.doi:
+        return input_unavailable(
+            rule, reference, "A supported literal DOI is required for notice lookup."
+        )
+    selected = client.options.online_providers
+    flag = await _openalex_notice(client, reference, prior) if "openalex" in selected else None
+    if flag is not None and (flag.status == "failed" or "crossref" not in selected):
+        return flag
+    if "crossref" not in selected:
+        return input_unavailable(rule, reference, "No selected provider supports notice lookup.")
+    notices = await _crossref_notices(client, reference, reference.doi)
+    if flag is None or flag.status == "passed":
+        return notices
+    return replace(
+        notices,
+        status="inconclusive" if notices.status == "passed" else notices.status,
+        severity="warning",
+        incomplete=True,
+        message=f"{notices.message} {flag.message}",
+        suggestion=notices.suggestion or flag.suggestion,
+        details={**notices.details, "openalex": flag.details},
+    )
 
 
 async def _check_reference(client: OnlineClient, reference: BibReferenceInput) -> list[Finding]:
@@ -684,37 +691,23 @@ async def _check_reference(client: OnlineClient, reference: BibReferenceInput) -
     )
     if options.online_doi_resolution and has_doi_field:
         result.append(await _check_doi_resolution(client, reference))
-    # One Crossref record serves both the metadata and the published-version checks; it
-    # cannot declare the published version of an arXiv DOI, which Crossref never holds.
-    work, fetched, provider_label, retracted = (
-        None,
-        Fetch(FetchOutcome.INPUT_UNAVAILABLE, ""),
-        "Crossref",
-        False,
-    )
+    # Reuse a single work lookup for metadata, declared relations and retraction flags.
     need_work = options.online_metadata or (published and not is_arxiv_doi(reference.doi))
-    if need_work:
-        if options.online_providers == ("crossref",):
-            work, fetched = await _crossref_work(client, reference)
-        else:
-            resolved = await fetch_work_from_providers(client, reference)
-            work, fetched, provider_label, retracted = (
-                resolved.work,
-                resolved.fetched,
-                resolved.provider,
-                resolved.retracted,
-            )
+    resolved = (
+        await fetch_work_from_providers(client, reference)
+        if need_work
+        else ProviderWorkResult(None, Fetch(FetchOutcome.INPUT_UNAVAILABLE, ""), "")
+    )
     if options.online_metadata and has_doi_field:
-        result.append(_check_metadata(reference, work, fetched, provider=provider_label))
+        result.append(
+            _check_metadata(reference, resolved.work, resolved.fetched, provider=resolved.provider)
+        )
     if options.online_missing_doi and not has_doi_field:
         result.append(await _check_missing_doi(client, reference))
     if published:
-        result.append(await _check_published_version(client, reference, work, fetched))
+        result.append(await _check_published_version(client, reference, resolved))
     if options.online_notices and has_doi_field:
-        retracted = await _resolve_openalex_retraction(
-            client, reference, already_retracted=retracted, provider_label=provider_label
-        )
-        result.append(await _check_notices(client, reference, openalex_retracted=retracted))
+        result.append(await _check_notices(client, reference, resolved))
     if options.online_grounding and not has_doi_field:
         result.append(await check_citation_grounding(client, reference))
     if options.online_reference_links and "url" in reference.values:
@@ -816,16 +809,28 @@ class OnlineProseContext:
     env: Mapping[str, str] | None = None
 
 
+class _NetworkOverrides(TypedDict, total=False):
+    """Network replacements for controlled runs of the online checks.
+
+    Attributes:
+        resolver: Replaces name resolution.
+        transport: Replaces a single HTTP exchange.
+    """
+
+    resolver: Resolver | None
+    transport: Transport | None
+
+
 async def check_online_references(
     root: Path,
     main: str | None = None,
     *,
     options: OnlineOptions = _DEFAULT_OPTIONS,
     budget: ResourceBudget | None = None,
-    resolver: Resolver | None = None,
-    transport: Transport | None = None,
+    request_budget: OnlineRequestBudget | None = None,
     analysed: AnalysedSource | None = None,
     prose_context: OnlineProseContext | None = None,
+    **network: Unpack[_NetworkOverrides],
 ) -> list[Finding]:
     """Run the selected online checks; opt-in only and explicitly bounded.
 
@@ -842,12 +847,12 @@ async def check_online_references(
         options: The online options; without network permission every selected check is
             reported as skipped.
         budget: The job's resource budget, or ``None``.
-        resolver: Replaces name resolution, so that tests run without a network.
-        transport: Replaces the network exchange, so that tests run without a network.
+        request_budget: The request counter shared by the job's documents, if any.
         analysed: The source analysis of the same root and main file, shared with other
             checks.
         prose_context: Optional prose settings, enable flag, and env mapping for
             ``online.languagetool``.
+        **network: Optional ``resolver`` and ``transport`` to run without a network.
 
     Returns:
         The findings sorted by path, line, rule and message, or an empty list when no
@@ -866,10 +871,12 @@ async def check_online_references(
         return []
     want_languagetool = LANGUAGETOOL_RULE in enabled
     bib_enabled = [rule for rule in enabled if rule != LANGUAGETOOL_RULE]
-    client = OnlineClient(options, budget, resolver=resolver, transport=transport)
+    client = OnlineClient(options, budget, request_budget=request_budget, **network)
+    providers = ", ".join(PROVIDER_LABELS[name] for name in options.online_providers)
     findings: list[Finding] = [
         sharing_finding(
             enabled,
+            providers=providers,
             languagetool_url=options.languagetool_server_url,
             annotated_languagetool=options.languagetool_use_annotated_text,
         )
@@ -889,7 +896,9 @@ async def check_online_references(
                 env=prose.env,
             )
         )
-    findings.append(request_summary(client, include_languagetool=want_languagetool))
+    findings.append(
+        request_summary(client, providers=providers, include_languagetool=want_languagetool)
+    )
     return sorted(
         findings,
         key=lambda finding: (finding.path or "", finding.line or 0, finding.rule, finding.message),

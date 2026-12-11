@@ -15,12 +15,15 @@ from unittest.mock import AsyncMock, patch
 from click.testing import CliRunner
 
 from latexprep.cli import cli
-from latexprep.core.errors import PreparationError
+from latexprep.core.errors import PreparationError, ToolUnavailableError
 from latexprep.core.findings import Finding
+from latexprep.core.options.pdf_check_options import PdfCheckOptions
+from latexprep.core.options.prose_check_options import ProseCheckOptions
 from latexprep.core.options.workflow_options import DocumentOptions, WorkflowOptions
 from latexprep.core.report import Outcome, RedactedReport, Report
 from latexprep.core.settings import Settings
 from latexprep.runtime.command_runner import CommandResult
+from latexprep.runtime.jvm_launcher import JVM_OPEN_FILES, JvmClasspathToolSpec, JvmToolSpec
 from latexprep.runtime.resource_monitor import ResourceMonitor
 from latexprep.runtime.runner import ToolRunner
 from latexprep.workflow.doctor import diagnostic_engines, run_doctor
@@ -228,6 +231,85 @@ class DoctorTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(_tool(report, "pdflatex")["installed"])
         self.assertFalse(_tool(report, "pdflatex")["version_verified"])
         self.assertFalse(_tool(report, "pdflatex")["exercised"])
+
+    def jvm_settings(self) -> Settings:
+        """Enable the two optional JVM-backed tools in the inventory."""
+        return Settings(
+            prose_checks=ProseCheckOptions(linters=("languagetool",)),
+            pdf_checks=PdfCheckOptions(verapdf_profile="2b"),
+        )
+
+    async def test_jvm_probes_use_private_workspaces_and_record_reproducible_arguments(self):
+        java = Path("/test-tools/java")
+        jar = JvmToolSpec("languagetool", java, Path("/test-tools/language.jar"))
+        base = Path("/test-tools/vera")
+        validator = JvmClasspathToolSpec("verapdf", java, base, (base / "bin/app.jar",), "Vera")
+        with (
+            patch("latexprep.workflow.doctor.resolve_jvm_jar_tool", return_value=jar),
+            patch("latexprep.workflow.doctor.resolve_verapdf_jvm", return_value=validator),
+        ):
+            report = await run_doctor(self.jvm_settings())
+        assert self.runner is not None
+        tools = self.runner.tools
+        probes = {
+            call.workspace.name: (call, options)
+            for call, options in zip(tools.calls, tools.call_options, strict=True)
+            if call.tool == str(java)
+        }
+        self.assertEqual(set(probes), {"version-languagetool", "version-verapdf"})
+        for name, argument in (("languagetool", "-jar"), ("verapdf", "-classpath")):
+            with self.subTest(name=name):
+                tool = _tool(report, name)
+                self.assertTrue(tool["version_verified"], report.findings)
+                self.assertEqual(tool["version_arguments"][0], argument)
+                self.assertEqual(tool["version_arguments"][-1], "--version")
+                call, options = probes[f"version-{name}"]
+                assert options is not None
+                self.assertTrue(options.jvm_mode)
+                self.assertEqual(options.open_files, JVM_OPEN_FILES)
+                home = call.workspace / "jvm-home"
+                self.assertIn(f"-Duser.home={home}", call.argv)
+                self.assertIn(f"-Djava.io.tmpdir={call.workspace / 'jvm-tmp'}", call.argv)
+                if name == "verapdf":
+                    self.assertIn(("APPDATA", str(home)), options.extra_env)
+
+    async def test_unavailable_java_installations_fall_back_to_the_wrapper(self):
+        for reason in (None, ToolUnavailableError("missing Java", "java")):
+            with (
+                self.subTest(reason=reason),
+                patch(
+                    "latexprep.workflow.doctor.resolve_jvm_jar_tool",
+                    return_value=None,
+                    side_effect=reason,
+                ),
+                patch(
+                    "latexprep.workflow.doctor.resolve_verapdf_jvm",
+                    return_value=None,
+                    side_effect=reason,
+                ),
+            ):
+                report = await run_doctor(self.jvm_settings())
+                for name in ("languagetool", "verapdf"):
+                    self.assertTrue(_tool(report, name)["version_verified"], report.findings)
+                    self.assertEqual(_tool(report, name)["version_arguments"], ["--version"])
+
+    async def test_jvm_probe_with_too_little_memory_is_inconclusive(self):
+        settings = self.jvm_settings()
+        jar = JvmToolSpec(
+            "languagetool", Path("/test-tools/java"), Path("/test-tools/language.jar")
+        )
+        with (
+            patch("latexprep.workflow.doctor.resolve_jvm_jar_tool", return_value=jar),
+            patch("latexprep.workflow.doctor.resolve_verapdf_jvm", return_value=None),
+            patch("latexprep.workflow.doctor.COORDINATOR_MEMORY_MB", settings.memory_mb - 127),
+        ):
+            report = await run_doctor(settings)
+        self.assertFalse(_tool(report, "languagetool")["version_verified"])
+        (issue,) = [f for f in report.findings if "127 MiB" in f.message]
+        self.assertEqual((issue.rule, issue.status), ("doctor.tool_unavailable", "inconclusive"))
+        self.assertIn("128 MiB", issue.message)
+        assert self.runner is not None
+        self.assertNotIn("/test-tools/java", self.runner.tools.probes)
 
     async def test_version_probes_run_at_the_same_time(self):
         original = DoctorRunner.tool_version

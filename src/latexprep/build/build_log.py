@@ -14,6 +14,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..core.cancellation import cancellation_point
 from ..core.file_safety import read_file_prefix
 from ..core.findings import Finding, Severity
 from ..core.path_safety import contained_relative_name, lexically_escapes
@@ -308,6 +309,7 @@ def log_messages(log: str) -> Iterator[str]:
     """
     lines = log.splitlines()
     for index, line in enumerate(lines):
+        cancellation_point()
         parts = [line.strip()]
         length = len(parts[0])
         for following in lines[index + 1 : index + 1 + _MAX_CONTINUATION_LINES]:
@@ -391,6 +393,7 @@ def bibliography_log_findings(log: str, main: str) -> list[Finding]:
     distinct: dict[str, None] = {}
     lines = log.splitlines()
     for index, line in enumerate(lines):
+        cancellation_point()
         text = line.strip()
         if text.startswith(_BIBTEX_WARNING):
             warning = text.removeprefix(_BIBTEX_WARNING)

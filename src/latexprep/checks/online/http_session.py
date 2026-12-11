@@ -31,14 +31,10 @@ from typing import NamedTuple
 from urllib.parse import urlencode, urljoin
 
 from ...core.limits import DEFAULT_LEASE_MEMORY_MB, IO_CHUNK_BYTES, MIB
-from ...core.options.online_options import (
-    DEFAULT_USER_AGENT,
-    FetchOutcome,
-    NetworkFailure,
-    OnlineOptions,
-)
+from ...core.options.online_options import DEFAULT_USER_AGENT, OnlineOptions
 from ...core.resource_budget import ResourceBudget
 from .http_wire import Response, build_request, read_response
+from .outcomes import FetchOutcome, NetworkFailure
 from .pinned_dns import JobResolver, Resolver
 from .public_url import (
     Target,
@@ -153,7 +149,7 @@ async def open_pinned(
         try:
             async with asyncio.timeout(connect_timeout):
                 await asyncio.get_running_loop().sock_connect(sock, (address, target.port))
-        except (OSError, TimeoutError) as error:
+        except OSError as error:
             raise ConnectFailure from error
         return await asyncio.open_connection(
             sock=sock,
@@ -360,12 +356,31 @@ class _Trail:
     host: str | None = None
 
 
+@dataclass(slots=True)
+class OnlineRequestBudget:
+    """Count requests across clients running on one job's event loop.
+
+    Attributes:
+        used: The total number of requests admitted for this job.
+    """
+
+    used: int = 0
+
+    def admit(self, maximum: int) -> bool:
+        """Return whether a request fits, consuming its slot without yielding control."""
+        if self.used >= maximum:
+            return False
+        self.used += 1
+        return True
+
+
 class OnlineClient:
     """Fetches URLs within one job's bounds; see the module documentation.
 
     Args:
         options: The online options, kept as ``options``.
         budget: The job's resource budget, kept as ``budget``.
+        request_budget: Request counter shared by all documents of the job.
         resolver: Names a host's addresses; defaults to the job's DNS resolver. Tests
             replace it to keep the network out.
         transport: Performs one exchange with one address; defaults to :func:`exchange`.
@@ -374,7 +389,7 @@ class OnlineClient:
     Attributes:
         options: The online options, which set the budget, timeouts, spacing and limits.
         budget: The job's resource budget that each request leases from, or ``None``.
-        requests: The requests made so far.
+        requests: The requests made by this client alone.
         cache: The finished fetches kept for repeated URLs.
     """
 
@@ -383,12 +398,16 @@ class OnlineClient:
         options: OnlineOptions,
         budget: ResourceBudget | None = None,
         *,
+        request_budget: OnlineRequestBudget | None = None,
         resolver: Resolver | None = None,
         transport: Transport | None = None,
     ) -> None:
         self.options = options
         self.budget = budget
         self.requests = 0
+        self._request_budget = (
+            request_budget if request_budget is not None else OnlineRequestBudget()
+        )
         self.cache = _BoundedCache(_CACHE_MAX_ENTRIES, _CACHE_MAX_BODY_BYTES)
         self._resolve: Resolver = resolver or JobResolver()
         self._transport: Transport = transport or exchange
@@ -404,6 +423,11 @@ class OnlineClient:
     def in_flight(self) -> int:
         """The number of distinct fetches in progress; zero when the client is idle."""
         return len(self._in_flight)
+
+    @property
+    def job_requests(self) -> int:
+        """The total requests spent across the job's shared request budget."""
+        return self._request_budget.used
 
     @contextlib.asynccontextmanager
     async def _exclusive(self, key: tuple[str, bool]) -> AsyncGenerator[None]:
@@ -719,14 +743,16 @@ class OnlineClient:
                     "Provider throttled an earlier request; no automatic retry",
                 )
             await asyncio.sleep(max(0.0, self._next_request.get(host, 0.0) - time.monotonic()))
-            if self.requests >= self.options.online_max_requests:
+            maximum = self.options.online_max_requests
+            if self._request_budget.used >= maximum:
                 raise self._budget_exhausted()
             async with self._lease():
                 # Different providers may have waited for the same shared resource slot.
                 # Admission and increment must not be separated by an await.
-                if self.requests >= self.options.online_max_requests:
+                if not self._request_budget.admit(maximum):
                     raise self._budget_exhausted()
                 self.requests += 1
+                request_number = self._request_budget.used
                 interval = self.options.online_provider_interval_seconds
                 started = time.monotonic()
                 self._next_request[host] = started + interval
@@ -739,8 +765,8 @@ class OnlineClient:
                     host,
                     response.status,
                     time.monotonic() - started,
-                    self.requests,
-                    self.options.online_max_requests,
+                    request_number,
+                    maximum,
                 )
                 if response.status == 429:
                     self._throttled.add(host)

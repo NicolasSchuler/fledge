@@ -22,7 +22,6 @@ from typing import Final, NamedTuple
 
 from ..core.cancellation import cancellation_point
 from ..core.errors import PreparationError
-from ..core.extra_image_metadata import strip_jpeg_metadata, strip_png_metadata
 from ..core.file_safety import read_regular_file
 from ..core.file_scan import inventory_files
 from ..core.findings import Finding, has_blockers
@@ -52,6 +51,7 @@ from ..tex.tex_lexer import (
     source_regions,
 )
 from ..tex.tex_spans import conditional_spans, in_conditional
+from .image_metadata_edits import strip_jpeg_metadata, strip_png_metadata
 
 # Problems named in a message; the finding's details list every one.
 _MAX_LISTED_PROBLEMS: Final = 3

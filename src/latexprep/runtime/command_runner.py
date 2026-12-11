@@ -10,7 +10,7 @@ toolchain code.
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import KW_ONLY, dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -28,6 +28,8 @@ from ..core.options.option_config import POSITIVE_INTEGER, Bounds, validate_scal
 
 if TYPE_CHECKING:
     from ..core.resource_budget import ResourceBudget
+    from .jvm_launcher import JvmClasspathToolSpec
+    from .sandbox import SealedExecutable
 
 # The part of a failed tool's standard error that a message quotes.
 _STDERR_QUOTE_CHARS = 1000
@@ -276,7 +278,8 @@ class CommandResult:
                 return self.resource_exceeded
             case CommandFailure.EXIT_STATUS:
                 return f"{tool} failed ({self.returncode}): {self.stderr[:_STDERR_QUOTE_CHARS]}"
-        return None
+            case None:
+                return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -305,6 +308,45 @@ class RunOptions:
     jvm_mode: bool = False
 
 
+class SealedExecutableRegistry(Protocol):
+    """The runner's stable owner for executable preparation and sandbox grants.
+
+    Decorators forward the same registry so preparations and their locks remain
+    shared. Its lifetime also bounds weakly keyed preparation state.
+    """
+
+    def resolve_tool(self, name: str) -> Path:
+        """Resolve the installed executable through this runner's toolchain."""
+        ...
+
+    def toolchain_directory(self, root: Path) -> Path:
+        """Return the directory for prepared assets under the job root or fallback root."""
+        ...
+
+    def register_sealed_executable(self, name: str, executable: SealedExecutable) -> None:
+        """Substitute the prepared executable and register its verified grants."""
+        ...
+
+    def forget_sealed_executable(self, name: str) -> None:
+        """Withdraw a failed or cancelled preparation and restore normal lookup."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class LaunchCapabilities:
+    """Launch services available to adapters, forwarded unchanged by decorators.
+
+    Attributes:
+        sealed_executables: The registry for backends requiring prepared copies outside
+            writable workspaces. Other backends accept the ordinary executable name.
+        resolve_verapdf_jvm: Resolve a direct sandboxed Java command when supported.
+            Without a resolver the runner accepts the ordinary veraPDF command.
+    """
+
+    sealed_executables: SealedExecutableRegistry | None = None
+    resolve_verapdf_jvm: Callable[[], JvmClasspathToolSpec | None] | None = None
+
+
 class CommandRunner(Protocol):
     """What tool adapters need from a runner: limits, admission, frozen inputs and commands.
 
@@ -315,6 +357,11 @@ class CommandRunner(Protocol):
 
     limits: RuntimeLimits
     budget: ResourceBudget | None
+
+    @property
+    def launch_capabilities(self) -> LaunchCapabilities:
+        """The launch services of the runner that executes the command."""
+        ...
 
     def freeze_input(self, source: Path, storage: Path) -> Path:
         """Copy ``source`` once into ``storage``; tools are granted only that copy.

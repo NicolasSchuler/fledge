@@ -433,7 +433,9 @@ class PdfJvmAndFigureRegressionTests(unittest.TestCase):
                         out = Path(argv[-1].split(":", 1)[1])
                         if out.suffix == ".jpg":
                             # Larger than original PNG so JPEG conversion is declined!
-                            out.write_bytes(b"\xff\xd8" + (b"J" * (len(dirty_png) + 200)))
+                            out.write_bytes(
+                                b"\xff\xd8\xff" + (b"J" * (len(dirty_png) + 200)) + b"\xff\xd9"
+                            )
                         else:
                             out.write_bytes(dirty_png)
                     return CommandResult(0, "", "", resolved_command=list(argv))
@@ -538,7 +540,7 @@ class PdfJvmAndFigureRegressionTests(unittest.TestCase):
     def test_standalone_and_final_biber_forward_bibliography_options(self) -> None:
         import inspect
 
-        from latexprep.workflow import document_tasks, standalone_checks
+        from latexprep.workflow import source_tasks, standalone_checks
 
         self.assertIn(
             "options=settings.bibliography_checks",
@@ -546,7 +548,7 @@ class PdfJvmAndFigureRegressionTests(unittest.TestCase):
         )
         self.assertIn(
             "options=settings.bibliography_checks",
-            inspect.getsource(document_tasks._final_source_tasks),
+            inspect.getsource(source_tasks.final_source_tasks),
         )
 
     def test_python_framework_trampoline_proselint_empty_exit_one_and_preset_with_project_toml(
@@ -679,7 +681,6 @@ class PdfJvmAndFigureRegressionTests(unittest.TestCase):
         from latexprep.runtime import jvm_launcher
         from latexprep.runtime import sandbox as sandbox_mod
         from latexprep.runtime.toolchain import _app_bundle_root
-        from latexprep.transforms.figure_optimization import _rewrite_tex_figure_ref
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
@@ -773,9 +774,3 @@ class PdfJvmAndFigureRegressionTests(unittest.TestCase):
                 _app_bundle_root(Path("/Applications/Inkscape.app/Contents/MacOS/inkscape")),
                 Path("/Applications/Inkscape.app"),
             )
-
-            # 8. LOW-9: _rewrite_tex_figure_ref matches uppercase .SVG -> .PDF.
-            svg_tex = root / "svg.tex"
-            svg_tex.write_text("\\includesvg{plot.SVG}\n", encoding="utf-8")
-            _rewrite_tex_figure_ref({"svg.tex": svg_tex}, "plot.SVG", "plot.PDF")
-            self.assertIn("\\includegraphics{plot.PDF}", svg_tex.read_text(encoding="utf-8"))

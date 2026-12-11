@@ -12,8 +12,10 @@ from click.testing import CliRunner
 
 from latexprep.cli import USAGE_EXIT_CODE, cli
 from latexprep.cli.cli_inputs import check_selection_note, choose_input
+from latexprep.core.redaction import scrub_local_paths
 from latexprep.core.report import Outcome, Report
 from latexprep.workflow.job_context import JobCommand
+from latexprep.workspace.config_discovery import load_toml
 from tests.support import ProjectTestCase
 
 
@@ -222,6 +224,90 @@ class PrepareDestinationTests(InputTestCase):
                 self.assertEqual(explicit_res.exit_code, 0, explicit_res.output)
                 self.assertIsNotNone(explicit_req)
                 cfg.unlink()
+
+
+class ProjectSettingsTests(InputTestCase):
+    """Keep the settings used for a command tied to the file it authorized."""
+
+    def test_file_replacement_cannot_authorize_the_original_settings(self) -> None:
+        def replace_after_read(candidate: Path) -> dict[str, object]:
+            """Replace the selected settings immediately after parsing them."""
+            values = load_toml(candidate)
+            new_text = "[tool.fledge]\n" if candidate.name == "pyproject.toml" else ""
+            candidate.write_text(new_text, encoding="utf-8")
+            return values
+
+        for filename, prefix in (("fledge.toml", ""), ("pyproject.toml", "tool.fledge.")):
+            for command in (("inspect",), ("twin", "export")):
+                with self.subTest(filename=filename, command=command):
+                    project = self.write_project(
+                        {
+                            "main.tex": "\\documentclass{article}\n",
+                            filename: (
+                                f"[{prefix}online_checks]\nonline = true\n"
+                                "online_languagetool = true\n"
+                            ),
+                        },
+                        f"{command[0]}-{filename}",
+                    )
+                    with patch(
+                        "latexprep.workspace.config_discovery.load_toml",
+                        side_effect=replace_after_read,
+                    ) as read:
+                        request, result = self.run_job_of(*command, str(project), "--json")
+                    self.assertEqual(result.exit_code, 4, result.output)
+                    self.assertIsNone(request)
+                    self.assertIn("Auto-discovered settings file", result.output)
+                    read.assert_called_once_with(project / filename)
+                    self.assertFalse((project / "main.twin.txt").exists())
+
+    def test_job_source_is_independent_of_report_serialization(self) -> None:
+        path = self.write("paper/fledge.toml", "jobs = 2\n")
+        with patch("latexprep.cli.command_settings.record_settings_source"):
+            request, result = self.run_job_of("inspect", str(self.project), "--json")
+        self.assertEqual(result.exit_code, 0, result.output)
+        self.assertEqual(request.settings_file, path)
+        self.assertEqual(request.settings.jobs, 2)
+
+    def test_online_override_requires_trust_and_isolation_skips_discovery(self) -> None:
+        path = self.write("paper/fledge.toml", "[online_checks]\nonline_languagetool = true\n")
+        for flags, expected in (
+            ((), None),
+            (("--config", str(path)), True),
+            (("--isolated",), False),
+        ):
+            with self.subTest(flags=flags):
+                request, result = self.run_job_of(
+                    "inspect", str(self.project), "--online", "--json", *flags
+                )
+                if expected is None:
+                    self.assertIsNone(request)
+                    self.assertEqual(result.exit_code, 4, result.output)
+                    self.assertIn("Auto-discovered settings file", result.output)
+                else:
+                    self.assertEqual(result.exit_code, 0, result.output)
+                    self.assertIs(request.settings.online_checks.online_languagetool, expected)
+                    self.assertEqual(request.settings_file, path if expected else None)
+
+    def test_malformed_and_non_utf8_settings_are_request_errors(self) -> None:
+        for filename in ("fledge.toml", "pyproject.toml"):
+            for content in (b"[tool.fledge", b"# invalid UTF-8 \xff"):
+                with self.subTest(filename=filename, content=content):
+                    project = self.write_project({filename: content}, f"broken-{filename}")
+                    path = project / filename
+                    request, result = self.run_job_of("inspect", str(project), "--json")
+                    self.assertIsNone(request)
+                    self.assertEqual(result.exit_code, 4, result.output)
+                    payload = json.loads(result.stdout)
+                    self.assertEqual(
+                        payload["execution"]["config_path"], scrub_local_paths(str(path))
+                    )
+                    [finding] = payload["findings"]
+                    self.assertEqual(finding["rule"], "execution.request")
+                    self.assertIn("Cannot read settings", finding["message"])
+                    twin = CliRunner().invoke(cli, ["twin", "export", str(project), "--json"])
+                    self.assertEqual(twin.exit_code, 4, twin.output)
+                    self.assertIn("Cannot read settings", twin.output)
 
 
 class CheckSelectionNoteTests(InputTestCase):

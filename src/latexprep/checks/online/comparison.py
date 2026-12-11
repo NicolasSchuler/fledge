@@ -20,7 +20,7 @@ from datetime import date
 from typing import Literal, NamedTuple
 
 from ...tex.bibtex_names import AuthorList, FamilyName, parse_author_list
-from .crossref import CrossrefWork
+from .crossref import CrossrefCandidate, CrossrefWork
 from .inputs import BibReferenceInput
 
 MetadataOutcome = Literal["mismatch", "incomplete", "agreement"]
@@ -163,6 +163,25 @@ def _publication_year(values: Mapping[str, str | None]) -> str | None:
         return None
     date_year = written[:4]
     return date_year if not year or year == date_year else None
+
+
+def candidate_matches_entry(reference: BibReferenceInput, candidate: CrossrefCandidate) -> bool:
+    """Return whether the author list and any supplied year support a proposed DOI.
+
+    Args:
+        reference: The entry without a DOI.
+        candidate: The unique title match from a completed search.
+
+    Returns:
+        Whether authors agree and any supplied date or year is corroborated.
+    """
+    text = reference.author_text or reference.values.get("author")
+    authors = parse_author_list(text) if text else None
+    if not authors or not candidate.authors or not _authors_agree(authors, candidate.authors):
+        return False
+    if "year" not in reference.values and "date" not in reference.values:
+        return True
+    return _publication_year(reference.values) in candidate.years
 
 
 def _publication_venue(values: Mapping[str, str | None]) -> str | None:

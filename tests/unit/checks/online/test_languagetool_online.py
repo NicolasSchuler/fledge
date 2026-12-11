@@ -14,13 +14,14 @@ from latexprep.checks.online.checks import OnlineProseContext, check_online_refe
 from latexprep.checks.online.http_session import ExchangeRequest, OnlineClient
 from latexprep.checks.online.http_wire import Response
 from latexprep.checks.online.languagetool import check_online_languagetool
+from latexprep.checks.online.outcomes import FetchOutcome, NetworkFailure
 from latexprep.checks.online.public_url import (
     parse_languagetool_url,
     parse_public_url,
     require_loopback_ip,
 )
 from latexprep.core.errors import SettingsError
-from latexprep.core.options.online_options import FetchOutcome, NetworkFailure, OnlineOptions
+from latexprep.core.options.online_options import OnlineOptions, parse_languagetool_endpoint
 from latexprep.core.options.prose_check_options import ProseCheckOptions
 from latexprep.core.redaction import redact_data
 from latexprep.tex.analysed_source import reuse_or_analyse
@@ -567,12 +568,20 @@ class LanguageToolOnlineTests(unittest.TestCase):
             "http://127.0.0.1:65536/v2/check",
             "https://[::1",
             "https://lt.internal/v2/check",
+            "http://lt.example.org/v2/check",
+            "https://user:secret@lt.example.org/v2/check",
         ):
             with self.subTest(bad=bad_url):
-                with self.assertRaises(SettingsError):
+                with self.assertRaises(ValueError) as invalid:
+                    parse_languagetool_endpoint(bad_url)
+                with self.assertRaises(SettingsError) as setting:
                     OnlineOptions(languagetool_server_url=bad_url)
-                with self.assertRaises(NetworkFailure):
+                with self.assertRaises(NetworkFailure) as failure:
                     parse_languagetool_url(bad_url)
+                self.assertEqual(failure.exception.outcome, FetchOutcome.UNSAFE_TARGET)
+                self.assertEqual(str(setting.exception), str(invalid.exception))
+                self.assertEqual(str(failure.exception), str(invalid.exception))
+                self.assertNotIn("secret", str(invalid.exception))
 
     def test_languagetool_form_fields_errors_and_empty_body_paths(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

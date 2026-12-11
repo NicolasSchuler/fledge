@@ -27,7 +27,13 @@ from latexprep.core.findings import Finding, has_blockers
 from latexprep.core.report import RedactedReport
 from latexprep.core.resource_budget import ResourceBudget
 from latexprep.core.settings import Settings
-from latexprep.runtime.command_runner import CommandResult, RunOptions, RuntimeLimits, ToolVersion
+from latexprep.runtime.command_runner import (
+    CommandResult,
+    LaunchCapabilities,
+    RunOptions,
+    RuntimeLimits,
+    ToolVersion,
+)
 from latexprep.tex.analysed_source import AnalysedSource
 from latexprep.tex.citation_graph import resource_declarations, selected_bibliography
 from latexprep.tex.expanded_document import reachable_sources
@@ -65,6 +71,7 @@ class KpsewhichRunner:
         self.calls: list[list[str]] = []
         self.limits = RuntimeLimits()
         self.budget: ResourceBudget | None = None
+        self.launch_capabilities = LaunchCapabilities()
 
     def freeze_input(self, source: Path, storage: Path) -> Path:
         """Return ``source`` unchanged; kpsewhich fixtures do not freeze inputs."""

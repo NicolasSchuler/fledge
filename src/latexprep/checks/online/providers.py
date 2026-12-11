@@ -14,7 +14,6 @@ from typing import NamedTuple
 from urllib.parse import quote, urlencode
 
 from ...core.findings import EvidenceKind, Finding
-from ...core.options.online_options import FetchOutcome
 from ...tex.bibtex_names import parse_author_list
 from ...tex.bibtex_syntax import DOI_PATTERN
 from .comparison import normalized_text
@@ -23,6 +22,7 @@ from .crossref import (
     CrossrefCandidate,
     CrossrefReplyError,
     CrossrefWork,
+    doi_url,
     parse_search_reply,
     parse_work_reply,
     search_url,
@@ -31,11 +31,18 @@ from .crossref import (
 from .findings import input_unavailable, lookup_unavailable, quoted, reference_finding
 from .http_session import Fetch, OnlineClient
 from .inputs import BibReferenceInput
+from .outcomes import FetchOutcome
 
 DATACITE_DOIS_URL = "https://api.datacite.org/dois"
 OPENALEX_WORKS_URL = "https://api.openalex.org/works"
 DBLP_SEARCH_URL = "https://dblp.org/search/publ/api"
 _GROUNDING_THRESHOLD = 0.85
+PROVIDER_LABELS = {
+    "crossref": "Crossref",
+    "datacite": "DataCite",
+    "openalex": "OpenAlex",
+    "dblp": "DBLP",
+}
 # Normalize provider-native work types onto Crossref vocabulary so published-version filters work.
 _PROVIDER_WORK_TYPE_MAP: dict[str, str] = {
     "article": "journal-article",
@@ -56,7 +63,7 @@ class ProviderWorkResult(NamedTuple):
     work: CrossrefWork | None
     fetched: Fetch
     provider: str
-    retracted: bool = False
+    retracted: bool | None = None
 
 
 class GroundedCandidate(NamedTuple):
@@ -65,6 +72,71 @@ class GroundedCandidate(NamedTuple):
     candidate: CrossrefCandidate
     similarity: float
     provider: str
+
+    def as_details(self) -> dict[str, object]:
+        """Return the candidate with its provider and a persistent locator."""
+        item = self.candidate
+        return {
+            "doi": item.doi or None,
+            "url": doi_url(item.doi) if item.doi else item.locator,
+            "title": item.titles[0],
+            "authors": item.authors,
+            "years": item.years,
+            "title_similarity": self.similarity,
+            "provider": self.provider,
+        }
+
+
+class ProviderSearch(NamedTuple):
+    """Keep title matches and the individual provider responses together.
+
+    Attributes:
+        ranked: Matches sorted by title similarity.
+        fetches: The outcome for each configured provider supporting title search.
+    """
+
+    ranked: list[GroundedCandidate]
+    fetches: dict[str, Fetch]
+
+    @property
+    def outcomes(self) -> dict[str, str]:
+        """The request outcomes keyed by provider name."""
+        return {name: fetched.outcome.value for name, fetched in self.fetches.items()}
+
+    @property
+    def provider(self) -> str:
+        """The provider of the first match, or the first searched provider if none matched."""
+        return self.ranked[0].provider if self.ranked else next(iter(self.fetches))
+
+    def candidate_rows(self) -> list[dict[str, object]]:
+        """Return each candidate alongside the redacted URL that supplied its evidence."""
+        return [
+            {**item.as_details(), "source_url": self.fetches[item.provider].url}
+            for item in self.ranked
+        ]
+
+    def failure(self, rule: str, reference: BibReferenceInput) -> Finding | None:
+        """Explain gaps in a search without discarding results from the other providers.
+
+        Args:
+            rule: The check that needs a complete search.
+            reference: The bibliography entry being checked.
+
+        Returns:
+            An inconclusive finding, or ``None`` if every search completed.
+        """
+        for label, fetched in self.fetches.items():
+            if fetched.outcome != FetchOutcome.AVAILABLE:
+                failure = lookup_unavailable(rule, reference, fetched, provider=label)
+                return replace(
+                    failure,
+                    details={
+                        **failure.details,
+                        "provider_outcomes": self.outcomes,
+                        "candidates": self.candidate_rows(),
+                    },
+                )
+        return None
 
 
 def normalize_provider_work_type(raw_type: str | None) -> str | None:
@@ -191,7 +263,7 @@ def _openalex_authors(raw_authorships: object) -> list[str]:
     return authors
 
 
-def parse_openalex_work_reply(body: bytes) -> tuple[CrossrefWork, bool]:
+def parse_openalex_work_reply(body: bytes) -> tuple[CrossrefWork, bool | None]:
     """Parse an OpenAlex work JSON reply into ``(CrossrefWork, is_retracted)``."""
     try:
         data = json.loads(body.decode("utf-8"))
@@ -213,7 +285,10 @@ def parse_openalex_work_reply(body: bytes) -> tuple[CrossrefWork, bool]:
         source = primary.get("source")
         if isinstance(source, dict) and isinstance(source.get("display_name"), str):
             venues.append(source["display_name"].strip())
-    return CrossrefWork(doi, titles, authors, years, venues, []), bool(data.get("is_retracted"))
+    flag = data.get("is_retracted")
+    return CrossrefWork(doi, titles, authors, years, venues, []), (
+        flag if isinstance(flag, bool) else None
+    )
 
 
 def parse_openalex_search_reply(body: bytes) -> list[CrossrefCandidate]:
@@ -222,22 +297,22 @@ def parse_openalex_search_reply(body: bytes) -> list[CrossrefCandidate]:
         data = json.loads(body.decode("utf-8"))
         if not isinstance(data, dict):
             raise TypeError("search payload is not an object")
-        results = data.get("results", [])
-        if not isinstance(results, list):
+        results = data.get("results")
+        if not isinstance(results, list) or len(results) > SEARCH_ROWS:
             raise TypeError("results is not a list")
     except (UnicodeDecodeError, ValueError, TypeError) as error:
         raise CrossrefReplyError("OpenAlex search returned malformed JSON") from error
     candidates: list[CrossrefCandidate] = []
-    for item in results[:SEARCH_ROWS]:
+    for item in results:
         if not isinstance(item, dict):
-            continue
+            raise CrossrefReplyError("OpenAlex returned an invalid search result")
         title = item.get("title")
         if not isinstance(title, str) or not title.strip():
-            continue
+            raise CrossrefReplyError("OpenAlex returned a result without a title")
         doi = _clean_doi(item.get("doi")) or ""
         locator = str(item.get("id") or "").strip() or None
         if not doi and not locator:
-            continue
+            raise CrossrefReplyError("OpenAlex returned a result without an identifier")
         raw_authorships = item.get("authorships", [])
         authors = (
             [
@@ -311,18 +386,22 @@ def parse_dblp_search_reply(body: bytes) -> list[CrossrefCandidate]:
             raise TypeError("DBLP payload is not an object")
         result_obj = data.get("result")
         hits_obj = result_obj.get("hits") if isinstance(result_obj, dict) else None
-        hits = hits_obj.get("hit", []) if isinstance(hits_obj, dict) else []
+        if not isinstance(hits_obj, dict):
+            raise TypeError("hits is not an object")
+        hits = hits_obj.get("hit", [] if str(hits_obj.get("@total")) == "0" else None)
         if isinstance(hits, dict):
             hits = [hits]
-        if not isinstance(hits, list):
+        if not isinstance(hits, list) or len(hits) > SEARCH_ROWS:
             raise TypeError("hits is not a list")
     except (UnicodeDecodeError, ValueError, TypeError, AttributeError) as error:
         raise CrossrefReplyError("DBLP returned malformed search metadata") from error
-    return [
-        candidate
-        for hit in hits[:SEARCH_ROWS]
-        if (candidate := _dblp_hit_to_candidate(hit)) is not None
-    ]
+    candidates = []
+    for hit in hits:
+        candidate = _dblp_hit_to_candidate(hit)
+        if candidate is None:
+            raise CrossrefReplyError("DBLP returned a result without a title or identifier")
+        candidates.append(candidate)
+    return candidates
 
 
 def _provider_work_endpoint(provider: str, doi: str) -> tuple[str, str] | None:
@@ -336,40 +415,29 @@ def _provider_work_endpoint(provider: str, doi: str) -> tuple[str, str] | None:
     return None
 
 
-def _parse_provider_work(provider: str, body: bytes) -> tuple[CrossrefWork, bool]:
+def _parse_provider_work(provider: str, body: bytes) -> tuple[CrossrefWork, bool | None]:
     """Decode one provider's DOI work JSON into ``(CrossrefWork, is_retracted)``."""
     if provider == "crossref":
-        return parse_work_reply(body), False
+        return parse_work_reply(body), None
     if provider == "datacite":
-        return parse_datacite_work_reply(body), False
+        return parse_datacite_work_reply(body), None
     return parse_openalex_work_reply(body)
 
 
-async def fetch_openalex_retraction(client: OnlineClient, doi: str) -> bool:
-    """Query OpenAlex solely for its ``is_retracted`` flag on ``doi``."""
-    fetched = await client.fetch(openalex_work_url(doi), want_body=True)
-    if fetched.outcome != FetchOutcome.AVAILABLE or fetched.response is None:
-        return False
-    try:
-        work, retracted = parse_openalex_work_reply(fetched.response.body)
-    except CrossrefReplyError:
-        return False
-    return retracted and work.doi.casefold() == doi.casefold()
-
-
 async def fetch_work_from_providers(
-    client: OnlineClient, reference: BibReferenceInput
+    client: OnlineClient, reference: BibReferenceInput, *, providers: tuple[str, ...] | None = None
 ) -> ProviderWorkResult:
     """Resolve DOI metadata across ``client.options.online_providers`` in configured order."""
     if not reference.doi:
         return ProviderWorkResult(None, Fetch(FetchOutcome.INPUT_UNAVAILABLE, ""), "Crossref")
+    selected = client.options.online_providers if providers is None else providers
+    last_provider = ", ".join(PROVIDER_LABELS[name] for name in selected)
     last_fetch = Fetch(
         FetchOutcome.INPUT_UNAVAILABLE,
-        f"Configured online_providers ({', '.join(client.options.online_providers)}) do not "
-        "support DOI work lookup.",
+        "",
+        message=f"Configured providers ({last_provider}) do not support DOI work lookup.",
     )
-    last_provider = ", ".join(client.options.online_providers) or "Crossref"
-    for provider in client.options.online_providers:
+    for provider in selected:
         endpoint = _provider_work_endpoint(provider, reference.doi)
         if endpoint is None:
             continue
@@ -384,14 +452,19 @@ async def fetch_work_from_providers(
         try:
             work, retracted = _parse_provider_work(provider, fetched.response.body)
         except CrossrefReplyError as error:
-            last_fetch = replace(fetched, outcome=error.outcome, message=error.reason)
-            continue
+            return ProviderWorkResult(
+                None, replace(fetched, outcome=error.outcome, message=error.reason), label
+            )
         if work.doi.casefold() == reference.doi.casefold():
             return ProviderWorkResult(work, fetched, label, retracted)
-        last_fetch = replace(
-            fetched,
-            outcome=FetchOutcome.IDENTIFIER_MISMATCH,
-            message=f"{label} returned the record of a different DOI",
+        return ProviderWorkResult(
+            None,
+            replace(
+                fetched,
+                outcome=FetchOutcome.IDENTIFIER_MISMATCH,
+                message=f"{label} returned the record of a different DOI",
+            ),
+            label,
         )
     return ProviderWorkResult(None, last_fetch, last_provider)
 
@@ -412,31 +485,28 @@ def _search_provider_spec(provider: str, title: str):
     return None
 
 
-async def search_providers_by_title(
-    client: OnlineClient, title: str
-) -> tuple[list[GroundedCandidate], Fetch]:
+async def search_providers_by_title(client: OnlineClient, title: str) -> ProviderSearch:
     """Query configured search providers (crossref, dblp, openalex) and rank candidates."""
     local_norm = normalized_text(title)
     ranked: list[GroundedCandidate] = []
     seen_ids: set[str] = set()
-    last_fetch = Fetch(FetchOutcome.INPUT_UNAVAILABLE, "")
-    first_good_fetch: Fetch | None = None
+    fetches: dict[str, Fetch] = {}
     for provider in client.options.online_providers:
         spec = _search_provider_spec(provider, title)
         if spec is None:
             continue
         label, url, parser = spec
         fetched = await client.fetch(url, want_body=True)
-        last_fetch = fetched
+        fetches[label] = fetched
         if fetched.outcome != FetchOutcome.AVAILABLE or fetched.response is None:
             continue
         try:
             candidates = parser(fetched.response.body)
+            if provider == "crossref" and any(item.authors is None for item in candidates):
+                raise CrossrefReplyError("Crossref returned a result with unusable author names")
         except CrossrefReplyError as error:
-            last_fetch = replace(fetched, outcome=error.outcome, message=error.reason)
+            fetches[label] = replace(fetched, outcome=error.outcome, message=error.reason)
             continue
-        if first_good_fetch is None:
-            first_good_fetch = fetched
         for item in candidates:
             ident = _candidate_identity(item)
             if not item.titles or not ident or ident in seen_ids:
@@ -448,7 +518,12 @@ async def search_providers_by_title(
             )
             ranked.append(GroundedCandidate(item, sim, label))
     ranked.sort(key=lambda entry: (-entry.similarity, _candidate_identity(entry.candidate)))
-    return ranked, (first_good_fetch if first_good_fetch is not None else last_fetch)
+    if not fetches:
+        label = ", ".join(PROVIDER_LABELS[name] for name in client.options.online_providers)
+        fetches[label] = Fetch(
+            FetchOutcome.INPUT_UNAVAILABLE, "", message="No selected provider supports title search"
+        )
+    return ProviderSearch(ranked, fetches)
 
 
 def _authors_overlap(local_fams: set[str], remote_authors: list[str] | None) -> bool | None:
@@ -462,16 +537,17 @@ def _authors_overlap(local_fams: set[str], remote_authors: list[str] | None) -> 
 
 
 async def check_citation_grounding(client: OnlineClient, reference: BibReferenceInput) -> Finding:
-    """Verify a DOI-less entry against configured bibliographic search providers (``NET008``)."""
+    """Verify a DOI-less entry against configured bibliographic search providers (``NET009``)."""
     rule = "online.citation_grounding"
     title = reference.values.get("title")
     if not title or not title.strip():
         return input_unavailable(
             rule, reference, "A literal title is required for DOI-less citation grounding."
         )
-    ranked, fetched = await search_providers_by_title(client, title)
-    if not ranked and fetched.outcome != FetchOutcome.AVAILABLE:
-        return lookup_unavailable(rule, reference, fetched)
+    search = await search_providers_by_title(client, title)
+    if failure := search.failure(rule, reference):
+        return failure
+    ranked = search.ranked
     close = [entry for entry in ranked if entry.similarity >= _GROUNDING_THRESHOLD]
     if not close:
         top_sim = ranked[0].similarity if ranked else 0.0
@@ -479,14 +555,14 @@ async def check_citation_grounding(client: OnlineClient, reference: BibReference
             rule,
             reference,
             f"Entry {reference.key!r}: no close bibliographic match found across "
-            f"{', '.join(client.options.online_providers)} (best title similarity {top_sim:.0%}).",
+            f"{', '.join(search.fetches)} (best title similarity {top_sim:.0%}).",
             status="failed",
             severity="warning",
             evidence=EvidenceKind.HEURISTIC,
-            providers=list(client.options.online_providers),
+            providers=list(search.fetches),
             best_similarity=top_sim,
         )
-    raw_author = reference.values.get("author")
+    raw_author = reference.author_text or reference.values.get("author")
     parsed_authors = parse_author_list(raw_author) if raw_author else None
     local_fams = (
         {f.last.casefold() for f in parsed_authors.names if f.last}
@@ -533,14 +609,14 @@ async def check_citation_grounding(client: OnlineClient, reference: BibReference
             candidate_locator=cand.locator,
             title_similarity=best.similarity,
         )
-    ident = cand.doi or cand.locator or ""
     return reference_finding(
         rule,
         reference,
-        f"Entry {reference.key!r}: grounded in {best.provider} ({ident}, "
-        f"title match {best.similarity:.0%}).",
-        status="passed",
-        severity="info",
+        f"Entry {reference.key!r} has a close title match in {best.provider}, "
+        "but the author names could not be corroborated.",
+        status="inconclusive",
+        incomplete=True,
+        severity="warning",
         evidence=EvidenceKind.HEURISTIC,
         provider=best.provider,
         candidate_doi=cand.doi or None,

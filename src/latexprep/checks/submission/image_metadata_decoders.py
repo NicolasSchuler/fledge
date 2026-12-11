@@ -17,9 +17,9 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Final, Literal, NamedTuple
 
-from .errors import PreparationError
-from .limits import MIB
-from .png_support import iter_png_chunks
+from ...core.errors import PreparationError
+from ...core.limits import MIB
+from ...core.png_support import iter_png_chunks
 
 
 @dataclass(frozen=True, slots=True)

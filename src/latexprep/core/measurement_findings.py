@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 
 from .errors import PreparationError, ToolUnavailableError
+from .finding_text import check_status
 from .findings import DetailKey, EvidenceKind, Finding, Severity
 
 # Violations kept in a finding's details; the count of all of them is kept separately.
@@ -77,7 +78,8 @@ def measurement_finding(
         violations: The violations found; the first ``MAX_SAMPLES`` are kept in the details.
         details: What the finding reports about the measurement; the violations, their
             count and ``incomplete`` are added to it and win over equally named entries.
-        incomplete: Whether the evidence is incomplete.
+        incomplete: Whether the measurement was incomplete. A bounded list of violations
+            also makes the reported evidence incomplete, even with an exact total.
         severity: The severity whatever the outcome; advisory candidates pass one fixed
             severity. Without it a violation or incomplete evidence is an error and a
             clean measurement is informational.
@@ -88,9 +90,13 @@ def measurement_finding(
     Returns:
         The finding, failed, inconclusive or passed.
     """
-    status = "failed" if violations else "inconclusive" if incomplete else "passed"
+    samples = list(violations[:MAX_SAMPLES])
+    count = len(violations) if total_violations is None else total_violations
+    incomplete |= count != len(samples) or len(violations) > len(samples)
+    count = max(count, len(violations))
+    status = check_status(failed=count > 0, incomplete=incomplete)
     if severity is None:
-        severity = "error" if violations or incomplete else "info"
+        severity = "info" if status == "passed" else "error"
     return Finding(
         rule,
         message,
@@ -100,8 +106,8 @@ def measurement_finding(
         incomplete=incomplete,
         details={
             **(details or {}),
-            "violations": list(violations[:MAX_SAMPLES]),
-            "violation_count": len(violations) if total_violations is None else total_violations,
+            "violations": samples,
+            "violation_count": count,
             "incomplete": incomplete,
         },
     )

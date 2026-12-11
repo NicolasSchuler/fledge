@@ -145,6 +145,11 @@ fledge bib check paper --online --emit-bib-edits draft-edits.toml
 It needs `--online` and an enabled lookup check, such as `online_metadata` or
 `online_missing_doi` under `[online_checks]`. `fledge check` accepts it too.
 
+For a missing DOI, the search must finish with one candidate whose title
+similarity is at least 0.9. The authors must match and any year supplied in
+the entry must agree. Published versions of preprints remain leads to review
+in the report.
+
 ## Inline the bibliography or merge input files
 
 Use this when a venue wants a single `.tex` file, or the bibliography inside the

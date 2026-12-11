@@ -31,6 +31,7 @@ from .bibtex_syntax import ParsedBibFiles
 from .expanded_document import ExpandedDocument, expand_document
 from .prose_projection import ProseProjection, extract_prose_projection
 from .source_graph import SourceGraph
+from .source_loading import SourceScans
 from .source_resolution import InstalledInputs
 
 logger = logging.getLogger(__name__)
@@ -68,6 +69,7 @@ class AnalysedSource:
         "_graph_lock",
         "_prose_lock",
         "_prose_projection",
+        "_scans",
         "bib_files",
         "installed",
         "main",
@@ -75,11 +77,17 @@ class AnalysedSource:
     )
 
     def __init__(
-        self, root: Path, main: str | None, *, installed: InstalledInputs | None = None
+        self,
+        root: Path,
+        main: str | None,
+        *,
+        installed: InstalledInputs | None = None,
+        scans: SourceScans | None = None,
     ) -> None:
         self.root = root
         self.main = main
         self.installed = installed
+        self._scans = scans
         self.bib_files = ParsedBibFiles()
         self._graph: SourceGraph | None = None
         self._expanded: ExpandedDocument | None = None
@@ -98,8 +106,9 @@ class AnalysedSource:
                 if graph is None:
                     started = time.monotonic()
                     graph = self._graph = SourceGraph.build(
-                        self.root, self.main, installed=self.installed
+                        self.root, self.main, installed=self.installed, scans=self._scans
                     )
+                    self._scans = None
                     logger.debug(
                         "source graph built: %d files in %.2f s",
                         len(graph.sources),
@@ -199,10 +208,14 @@ class AnalysedSourceCache:
     The orchestration layer asks for the analysis of each root a task reads, so tasks that
     run concurrently on the same sources share one build. The cache holds the built graphs,
     which can be large; :meth:`clear` releases them once the checks that share them are done.
+
+    Attributes:
+        scans: The lexical scans shared by root discovery, installation lookup and analysis.
     """
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
+        self.scans = SourceScans()
         self._analyses: dict[tuple[Path, str | None], list[AnalysedSource]] = {}
 
     def get(
@@ -227,7 +240,7 @@ class AnalysedSourceCache:
                 if analysis.covers(root, main, installed=installed):
                     logger.debug("source analysis cache hit for main %s", main or "(the only root)")
                     return analysis
-            analysis = AnalysedSource(root, main, installed=installed)
+            analysis = AnalysedSource(root, main, installed=installed, scans=self.scans)
             bucket.append(analysis)
             logger.debug(
                 "source analysis cache miss for main %s (%d analyses held)",
@@ -240,3 +253,4 @@ class AnalysedSourceCache:
         """Forget every analysis; analyses already handed out stay valid."""
         with self._lock:
             self._analyses.clear()
+            self.scans = SourceScans()

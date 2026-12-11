@@ -717,7 +717,7 @@ class UnexpectedFailureTests(ProjectTestCase):
 
     def test_an_input_output_error_before_the_job_starts_is_a_request_error(self):
         with patch(
-            "latexprep.cli.command_settings.resolve_config_path",
+            "latexprep.cli.command_settings.select_config",
             side_effect=OSError("unreadable"),
         ):
             code, report, _ = self.inspect_json()
@@ -920,7 +920,7 @@ class UnexpectedFailureTests(ProjectTestCase):
     def test_a_defect_in_a_check_exits_70_and_debug_prints_its_traceback(self):
         crash = RuntimeError("check defect")
         with patch(
-            "latexprep.workflow.document_tasks.check_bibliography_integrity", side_effect=crash
+            "latexprep.workflow.source_tasks.check_bibliography_integrity", side_effect=crash
         ):
             quiet_code, quiet_report, quiet_err = self.inspect_json()
             code, report, err = self.inspect_json("--debug")
@@ -939,7 +939,7 @@ class UnexpectedFailureTests(ProjectTestCase):
     def test_an_expected_failure_in_a_check_could_not_check_and_prints_no_traceback(self):
         failure = OSError("the bibliography cannot be read")
         with patch(
-            "latexprep.workflow.document_tasks.check_bibliography_integrity", side_effect=failure
+            "latexprep.workflow.source_tasks.check_bibliography_integrity", side_effect=failure
         ):
             code, report, err = self.inspect_json("--debug")
         # An unreadable input means Fledge could not check, not that the paper needs a fix.

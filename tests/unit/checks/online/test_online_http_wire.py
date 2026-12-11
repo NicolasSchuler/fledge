@@ -20,8 +20,8 @@ from latexprep.checks.online.http_session import (
     open_pinned,
 )
 from latexprep.checks.online.http_wire import build_request, read_response
+from latexprep.checks.online.outcomes import NetworkFailure
 from latexprep.checks.online.public_url import Target, parse_public_url
-from latexprep.core.options.online_options import NetworkFailure
 
 
 def reader_of(payload: bytes) -> asyncio.StreamReader:

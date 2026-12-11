@@ -1,8 +1,8 @@
 """Bounded single-PDF inspection and explicitly configured acceptance policies.
 
 Every inspection reads the same Poppler inventories (geometry, fonts, text, attachments
-and images) and reports what they show; it then evaluates only the acceptance policies
-the user configured. A failed measurement makes the observation and each of its
+and images) and reports what they show. The optional MathML exemption also requires
+qpdf association evidence. A failed measurement makes the observation and each of its
 configured policies inconclusive, never a pass. The opt-in measurements that run only
 when configured belong to ``pdf_checks``; this module is the always-on inventory.
 """
@@ -29,6 +29,8 @@ from ...core.resource_budget import ResourceBudget
 from ...core.rules.pdf_rule_names import PdfRule
 from ...runtime.command_runner import CommandRunner
 from ._inventory_policies import (
+    associated_mathml_files,
+    attachment_policy_finding,
     extra_font_policy_findings,
     extra_image_policy_findings,
     garbled_text_finding,
@@ -38,6 +40,7 @@ from ._inventory_policies import (
     version_policy_finding,
 )
 from .job_sessions import PdfJobSessions
+from .qpdf_graph import QpdfObjectGraph
 from .tool_output import (
     PdfFont,
     font_inventory,
@@ -46,6 +49,7 @@ from .tool_output import (
     parse_page_sizes,
 )
 from .tools import (
+    PdfToolSession,
     SharedPdfSession,
     ToolMeasurement,
     attachment_list_argv,
@@ -54,6 +58,7 @@ from .tools import (
     layout_text_argv,
     page_boxes_argv,
     preflight_pdf,
+    qpdf_objects_argv,
     run_tool_measurements,
 )
 
@@ -78,7 +83,6 @@ _POLICY_SUGGESTIONS = {
     PdfRule.ENCRYPTION_POLICY: "Export an unencrypted PDF when this policy is required.",
     PdfRule.FORMS_POLICY: "Remove form fields from a separate submission PDF copy.",
     PdfRule.JAVASCRIPT_POLICY: "Remove JavaScript from a separate submission PDF copy.",
-    PdfRule.ATTACHMENTS_POLICY: "Remove embedded files from a separate submission PDF copy.",
 }
 
 
@@ -523,90 +527,81 @@ def _text_findings(output: str, context: _InspectionContext) -> list[Finding]:
     return findings
 
 
-def _attachment_findings(output: str, context: _InspectionContext) -> list[Finding]:
-    """Report the embedded files and the configured attachment policy.
-
-    Args:
-        output: The attachment list of pdfdetach.
-        context: What every inventory evaluation shares.
-
-    Returns:
-        The findings.
-
-    Raises:
-        PreparationError: pdfdetach reported no count or an incomplete inventory.
-    """
-    match = re.search(r"^(\d+) embedded files\s*$", output, re.MULTILINE)
-    if match is None:
+def _attachment_inventory(output: str) -> tuple[str, list[str]]:
+    """Read pdfdetach's entire numbered inventory, rejecting missing or ambiguous rows."""
+    lines = output.splitlines()
+    if not lines or not (match := re.fullmatch(r"(\d+) embedded files\s*", lines[0])):
         raise PreparationError("pdfdetach did not report its attachment count")
-    count = int(match[1])
-    entries_raw = re.findall(r"^(\d+):\s*(\S.*)$", output, re.MULTILINE)
-    if [int(index) for index, _ in entries_raw] != list(range(1, count + 1)):
+    if match[1] != str(len(lines) - 1):
         raise PreparationError("pdfdetach did not return a complete attachment inventory")
-    findings = [
-        Finding(
+    names = []
+    for index, line in enumerate(lines[1:], 1):
+        number, _, name = line.partition(":")
+        if number != str(index) or not name.strip():
+            raise PreparationError("pdfdetach did not return a complete attachment inventory")
+        names.append(name.strip())
+    return output, names
+
+
+@dataclass(frozen=True, slots=True)
+class _AttachmentMeasurement:
+    """Observe attachments and, only for potential exemptions, verify object associations."""
+
+    context: _InspectionContext
+
+    @property
+    def argv(self) -> list[str]:
+        """Return the mandatory Poppler command."""
+        return attachment_list_argv()
+
+    async def run(self, session: PdfToolSession) -> list[Finding]:
+        """Keep the attachment observation even when qpdf cannot establish an exemption."""
+        options = self.context.options
+        try:
+            output, names = await session.measure(
+                "attachments",
+                self.argv,
+                lambda result: _attachment_inventory(result.stdout),
+                in_thread=True,
+            )
+        except (PreparationError, OSError) as error:
+            findings = [_unavailable(PdfRule.ATTACHMENTS_UNAVAILABLE, error)]
+            if options.forbid_attachments:
+                findings.append(_unavailable(PdfRule.ATTACHMENTS_POLICY, error))
+            return findings
+        observation = Finding(
             PdfRule.ATTACHMENTS,
-            f"PDF contains {count} embedded files.",
+            f"PDF contains {len(names)} embedded files.",
             severity="info",
             status="passed",
-            details={"count": count, "inventory": output},
+            details={"count": len(names), "inventory": output},
         )
-    ]
-    if context.options.forbid_attachments:
-        exempt: list[str] = []
-        unverified_xml: list[str] = []
-        if context.options.allow_accessibility_associated_files:
-            for _, raw_name in entries_raw:
-                cleaned = raw_name.strip()
-                lowered = cleaned.lower()
-                if lowered.endswith((".mml", ".mathml")) or (
-                    lowered.endswith(".xml") and ("mathml" in lowered or "mml" in lowered)
-                ):
-                    exempt.append(cleaned)
-                elif lowered.endswith(".xml"):
-                    unverified_xml.append(cleaned)
-        remaining = count - len(exempt) - len(unverified_xml)
-        if remaining == 0 and unverified_xml:
-            findings.append(
-                Finding(
-                    PdfRule.ATTACHMENTS_POLICY,
-                    f"PDF contains {len(unverified_xml)} XML embedded file(s) whose PDF/UA "
-                    "associated-file (/AF) status cannot be confirmed from pdfdetach alone.",
-                    severity="error",
-                    status="inconclusive",
-                    evidence_kind=EvidenceKind.DERIVED,
-                    incomplete=True,
-                    details={
-                        "count": count,
-                        "disallowed_count": remaining,
-                        "exempt_associated_files": exempt,
-                        "unverified_xml_files": unverified_xml,
-                        "inventory": output,
-                    },
+        if not options.forbid_attachments:
+            return [observation]
+        candidates = [
+            name
+            for name in names
+            if options.allow_accessibility_associated_files
+            and name.lower().endswith((".mml", ".mathml", ".xml"))
+        ]
+        associated: set[str] = set()
+        problem: Exception | None = None
+        if candidates:
+            try:
+                associated = await session.measure(
+                    "objects",
+                    qpdf_objects_argv(),
+                    lambda result: associated_mathml_files(
+                        QpdfObjectGraph(result.stdout, self.context.pages)
+                    ),
+                    in_thread=True,
                 )
-            )
-        else:
-            findings.append(
-                _policy_finding(
-                    PdfRule.ATTACHMENTS_POLICY,
-                    f"PDF contains {remaining + len(unverified_xml)} disallowed embedded files"
-                    + (
-                        f" ({len(exempt)} accessibility MathML associated file(s) exempt)"
-                        if exempt
-                        else ""
-                    )
-                    + "; configured maximum: 0.",
-                    violated=(remaining + len(unverified_xml)) > 0,
-                    details={
-                        "count": count,
-                        "disallowed_count": remaining + len(unverified_xml),
-                        "exempt_associated_files": exempt,
-                        "unverified_xml_files": unverified_xml,
-                        "inventory": output,
-                    },
-                )
-            )
-    return findings
+            except (PreparationError, OSError) as error:
+                problem = error
+        return [
+            observation,
+            attachment_policy_finding(output, len(names), candidates, associated, problem),
+        ]
 
 
 @dataclass(frozen=True, slots=True)
@@ -819,7 +814,9 @@ def _image_findings(output: str, context: _InspectionContext) -> list[Finding]:
     return findings
 
 
-def _inspection_measurements(context: _InspectionContext) -> tuple[ToolMeasurement, ...]:
+def _inspection_measurements(
+    context: _InspectionContext,
+) -> tuple[ToolMeasurement | _AttachmentMeasurement, ...]:
     """Return the inventory commands, in report order; every one runs whatever is configured.
 
     Each also gates the policies that read it: when its command fails, its own
@@ -877,13 +874,7 @@ def _inspection_measurements(context: _InspectionContext) -> tuple[ToolMeasureme
             _font_findings,
         ),
         measurement("text", layout_text_argv(), PdfRule.TEXT_UNAVAILABLE, (), _text_findings),
-        measurement(
-            "attachments",
-            attachment_list_argv(),
-            PdfRule.ATTACHMENTS_UNAVAILABLE,
-            (PdfRule.ATTACHMENTS_POLICY,),
-            _attachment_findings,
-        ),
+        _AttachmentMeasurement(context),
         measurement(
             "images",
             image_list_argv(),
@@ -899,10 +890,10 @@ def _inspection_measurements(context: _InspectionContext) -> tuple[ToolMeasureme
 
 
 def required_inspection_tools() -> set[str]:
-    """Return the external tools of the inspection, which runs every measurement above.
+    """Return the external tools that every inspection runs.
 
     Each tool is the command of a measurement's argument list, so the set cannot drift
-    from what the inspection runs; pdfinfo also reads the document properties first.
+    from what the inspection runs. The conditional MathML check may also use qpdf.
     """
     context = _InspectionContext(1, PdfInspectionOptions(), frozenset())
     return {"pdfinfo", *(item.argv[0] for item in _inspection_measurements(context))}

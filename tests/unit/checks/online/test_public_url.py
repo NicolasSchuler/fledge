@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import unittest
 
+from latexprep.checks.online.outcomes import NetworkFailure
 from latexprep.checks.online.public_url import parse_public_url, redact_url, require_public_ip
-from latexprep.core.options.online_options import NetworkFailure
 
 
 class PublicAddressTests(unittest.TestCase):

@@ -5,6 +5,7 @@ from __future__ import annotations
 import unittest
 from unittest.mock import patch
 
+from latexprep.core.limits import CANCELLATION_STRIDE_CHARS
 from latexprep.tex.tex_lexer import (
     MAX_ARGUMENT_CHARS,
     ParseLimitExceeded,
@@ -25,6 +26,25 @@ from latexprep.tex.tex_spans import (
 
 class TexLexerTests(unittest.TestCase):
     """Spans, conditionals, source regions, argument scanning and the bounds of the lexer."""
+
+    def test_long_prose_keeps_command_offsets_groups_and_escaped_comments(self) -> None:
+        for delta in (-1, 0, 1):
+            with self.subTest(delta=delta):
+                prose = "é" * (CANCELLATION_STRIDE_CHARS + delta)
+                text = prose + "\\% % \\hidden\r\n\\\n{more " + prose + "\\seen{a}}\\verb|\\x|\\"
+                escaped, seen = scan_source_commands(text)
+                self.assertEqual((escaped.name, escaped.start), ("%", len(prose)))
+                self.assertEqual((seen.name, seen.start), ("seen", text.index("\\seen")))
+                self.assertEqual((seen.line, seen.depth, seen.arguments[0].value), (3, 1, "a"))
+
+    def test_plain_text_still_checks_for_cancellation_at_each_stride(self) -> None:
+        for scan in (source_regions, scan_commands):
+            with (
+                self.subTest(scan=scan.__name__),
+                patch("latexprep.tex.tex_lexer.cancellation_point") as check,
+            ):
+                scan("x" * (CANCELLATION_STRIDE_CHARS * 4 + 1))
+                self.assertEqual(check.call_count, 5)
 
     def test_span_tests_differ_only_at_span_boundaries(self) -> None:
         spans = merge_spans([(10, 20), (20, 25), (30, 40), (32, 35)])
@@ -157,6 +177,21 @@ class TexLexerTests(unittest.TestCase):
             with self.assertRaises(ParseLimitExceeded) as error:
                 scan_source_commands(text)
         self.assertEqual((error.exception.reason, error.exception.offset), ("command_count", 9))
+
+    def test_extra_verbatims_and_is_environment_distinguish_literal_forms(self) -> None:
+        text = (
+            "% comment\n"
+            "\\url{https://example.com}\n"
+            "\\begin{mycode}\n\\cmd % inside\n\\end{mycode}\n"
+            "\\begin{mycode}\nunclosed"
+        )
+        regions, unclosed = source_regions(text, extra_verbatims=("mycode",))
+        self.assertEqual(
+            [(r.kind, r.is_environment(text)) for r in regions],
+            [("comment", False), ("literal", False), ("literal", True), ("literal", True)],
+        )
+        self.assertEqual(len(unclosed), 1)
+        self.assertEqual(unclosed[0], regions[-1].start)
 
 
 if __name__ == "__main__":

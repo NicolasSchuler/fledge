@@ -16,7 +16,7 @@ from latexprep.workflow.review_policy import (
     ReportingOptions,
     ReviewRule,
 )
-from tests.support import controlled_backends, minimal_project
+from tests.support import controlled_backends, minimal_project, passed_comparison, passed_inspection
 
 
 class WorkflowReviewTests(unittest.IsolatedAsyncioTestCase):
@@ -44,7 +44,7 @@ class WorkflowReviewTests(unittest.IsolatedAsyncioTestCase):
             )
         )
         failure = Finding("pdf.page_limit", "Too many pages", severity="error")
-        backends = controlled_backends(inspect_pdf=[failure])
+        backends = controlled_backends(inspect_pdf=[*passed_inspection(), failure])
         result = await run_job(
             JobRequest(JobCommand.PREPARE, self.source, settings, self.base / "out"),
             backends=backends,
@@ -74,14 +74,21 @@ class WorkflowReviewTests(unittest.IsolatedAsyncioTestCase):
         changed = Finding("compare.rendering", "Pixels differ", severity="error")
 
         async def compare(_left, _right, work, *_args, **_options):
-            return [changed] if work.name == "compare-prepared" else []
+            return [
+                changed if work.name == "compare-prepared" and item.rule == changed.rule else item
+                for item in passed_comparison()
+            ]
 
         backends = controlled_backends(compare_pdfs=compare)
         result = await run_job(
             JobRequest(JobCommand.PREPARE, self.source, settings, self.base / "out"),
             backends=backends,
         )
-        stages = {item.details.get("stage") for item in result.findings if item.code == "CMP003"}
+        stages = {
+            item.details.get("stage")
+            for item in result.findings
+            if item.code == "CMP003" and item.status == "failed"
+        }
         self.assertEqual(stages, {BASELINE_VERSUS_PREPARED_STAGE})
         self.assertEqual(result.outcome, "accepted_exceptions", result.to_dict())
 

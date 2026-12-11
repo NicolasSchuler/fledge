@@ -40,9 +40,9 @@ from latexprep.tex.source_analysis import analyze_selected_sources
 from latexprep.transforms.metadata_source_edits import plan_metadata_sanitization
 from latexprep.transforms.source_transform import plan_source_transforms
 from latexprep.workflow.config_loader import load_settings
-from latexprep.workflow.document_tasks import source_readiness_findings
 from latexprep.workflow.job_context import JobCommand, JobRequest
 from latexprep.workflow.job_runner import run_job
+from latexprep.workflow.source_tasks import source_readiness_findings
 from latexprep.workflow.staging import StagingBuildContext, transform_sources
 from tests.support import ProjectTestCase, clean_case, controlled_backends, fake_build
 
@@ -1290,7 +1290,10 @@ class SourceHygieneTests(ReadinessCase):
     def test_metadata_stripping_preserves_apng_chunks_and_jpeg_orientation_across_scans(
         self,
     ) -> None:
-        from latexprep.core.extra_image_metadata import strip_jpeg_metadata, strip_png_metadata
+        from latexprep.transforms.image_metadata_edits import (
+            strip_jpeg_metadata,
+            strip_png_metadata,
+        )
 
         text_payload = b"Author\x00Alice Lab /Users/alice/shot.png"
         text_chunk = (

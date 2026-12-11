@@ -95,14 +95,18 @@ async def resolve_main(context: JobContext, snapshot: Path) -> MainChoice:
     roots = (
         []
         if selected
-        else await context.thread_operation("discover roots", discover_roots, snapshot)
+        else await context.thread_operation(
+            "discover roots", discover_roots, snapshot, scans=context.sources.scans
+        )
     )
     if selected is None and len(roots) == 1:
         selected = roots[0]
     if selected is None:
         return MainChoice(None, roots)
     if not names_project_file(snapshot, selected):
-        roots = roots or await context.thread_operation("discover roots", discover_roots, snapshot)
+        roots = roots or await context.thread_operation(
+            "discover roots", discover_roots, snapshot, scans=context.sources.scans
+        )
         raise main_selection_error(selected, roots)
     return MainChoice(Path(selected).as_posix(), roots)
 

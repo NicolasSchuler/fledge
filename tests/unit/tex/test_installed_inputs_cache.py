@@ -246,7 +246,6 @@ class StandaloneBibliographyInstalledInputsTests(AsyncProjectTestCase):
             work=work,
             runner=ToolRunner(),
             budget=ResourceBudget(2, 512),
-            emit=lambda _message: None,
             installed_inputs=installed_inputs,
         )
 

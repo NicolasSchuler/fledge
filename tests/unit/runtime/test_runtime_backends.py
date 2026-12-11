@@ -41,7 +41,7 @@ from latexprep.runtime.sandbox import (
     UnavailableSandbox,
 )
 from latexprep.runtime.tool_launch import create_tool_environment
-from latexprep.runtime.toolchain import ToolContext, distribution_roots
+from latexprep.runtime.toolchain import Toolchain, ToolContext, distribution_roots
 from tests.fakes import FakeBuildRunner
 from tests.support import live_test
 
@@ -57,6 +57,55 @@ class TeXLiveRuntimeTests(unittest.TestCase):
     A full or basic distribution directory (``2026``, ``2026basic``) grants its whole tree and
     sets the ``TEXMF*`` variables; any other directory name grants only the executable.
     """
+
+    def test_an_unused_texcount_does_not_redirect_a_build_to_another_tex_live(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory).resolve()
+            current = base / "texlive/2026"
+            older = base / "texlive/2025basic"
+            script = current / "texmf-dist/scripts/latexmk/latexmk.pl"
+            script.parent.mkdir(parents=True)
+            script.write_bytes(b"installed script fixture")
+            (current / "bin").mkdir()
+            (current / "bin/latexmk").symlink_to(script)
+            tools = {name: str(current / "bin" / name) for name in ("latexmk", "pdflatex")}
+            with patch("latexprep.runtime.toolchain.shutil.which", side_effect=tools.get):
+                original = Toolchain.discover(SeatbeltSandbox())
+                tools["texcount"] = str(older / "bin/texcount")
+                mixed = Toolchain.discover(SeatbeltSandbox())
+            for name in ("latexmk", "pdflatex", "texcount"):
+                with self.subTest(tool=name):
+                    context = mixed.context(mixed.resolve(name))
+                    environment = create_tool_environment(
+                        base, context, source_date_epoch="0"
+                    ).variables
+                    selected = older if name == "texcount" else current
+                    self.assertEqual(environment["TEXMFCNF"], str(selected / "texmf-dist/web2c"))
+                    self.assertEqual(environment["TEXMFSYSVAR"], str(selected / "texmf-var"))
+                    self.assertIn(str(selected / "texmf-dist"), environment["TEXMF"])
+                    if name != "texcount":
+                        self.assertEqual(
+                            context.search_paths,
+                            original.context(original.resolve(name)).search_paths,
+                        )
+                        self.assertLess(
+                            context.search_paths.index(str(current / "bin")),
+                            context.search_paths.index("/usr/bin"),
+                        )
+
+    def test_packaged_tools_do_not_inherit_the_tree_of_an_unrelated_tool(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory).resolve()
+            tools = {
+                "latexmk": str(base / "usr/bin/latexmk"),
+                "texcount": str(base / "texlive/2025/bin/texcount"),
+            }
+            with patch("latexprep.runtime.toolchain.shutil.which", side_effect=tools.get):
+                mixed = Toolchain.discover(SeatbeltSandbox())
+            context = mixed.context(mixed.resolve("latexmk"))
+            environment = create_tool_environment(base, context, source_date_epoch="0").variables
+            self.assertNotIn("TEXMFCNF", environment)
+            self.assertNotIn("TEXMF", environment)
 
     def test_full_and_basic_distributions_have_scoped_resources_and_tex_lookup(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -142,6 +191,35 @@ class TeXLiveRuntimeTests(unittest.TestCase):
                         workspace, context, source_date_epoch="0"
                     ).variables
                     self.assertNotIn("TEXMFCNF", environment)
+
+    def test_nested_texlive_ancestor_and_symlinked_bin_directory_priority(self) -> None:
+        from latexprep.runtime.toolchain import Toolchain, texlive_root
+
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory).resolve()
+            nested = base / "texlive" / "installs" / "texlive" / "2026"
+            bin_dir = nested / "bin" / "x86_64-linux"
+            scripts_dir = nested / "texmf-dist" / "scripts" / "latexmk"
+            local_bin = base / "local-bin"
+            for folder in (bin_dir, scripts_dir, local_bin):
+                folder.mkdir(parents=True)
+            real_pdflatex = bin_dir / "pdflatex"
+            real_latexmk = scripts_dir / "latexmk.pl"
+            real_pdflatex.write_bytes(b"#!/bin/sh\n")
+            real_latexmk.write_bytes(b"#!/usr/bin/env perl\n")
+            link_pdflatex = local_bin / "pdflatex"
+            link_pdflatex.symlink_to(real_pdflatex)
+            self.assertEqual(texlive_root(real_pdflatex), nested)
+            toolchain = Toolchain(
+                frozenset({real_latexmk, link_pdflatex}),
+                frozenset(),
+                {"latexmk": real_latexmk, "pdflatex": link_pdflatex},
+            )
+            context = toolchain.context(real_latexmk)
+            self.assertLess(
+                context.search_paths.index(str(local_bin)),
+                context.search_paths.index("/usr/bin"),
+            )
 
 
 class ProcessTableTests(unittest.TestCase):
@@ -383,7 +461,7 @@ class LinuxSandboxTests(unittest.IsolatedAsyncioTestCase):
         execute = AsyncMock()
         with (
             patch("latexprep.runtime.sandbox.shutil.which", return_value=None),
-            patch.object(runner, "_resolve_tool", return_value=Path("/usr/bin/perl")),
+            patch.object(runner, "resolve_tool", return_value=Path("/usr/bin/perl")),
             patch.object(runner.toolchain, "context", return_value=self.context),
             patch.object(runner, "_execute", execute),
             self.assertRaisesRegex(SandboxRefusedError, "No unrestricted fallback"),

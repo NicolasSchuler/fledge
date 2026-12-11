@@ -163,6 +163,10 @@ TextEdit and Grammarly for Mac, or `.md` for Superhuman Docs) and mirrors your
 edits back into the `.tex` files while protecting citations, references, math,
 macros, labels and comments.
 
+The export omits literal and comment environments and multiline literals, even
+when prose touches them on the same line. Recognized inline verbatim text and
+braced URLs stay visible as protected text. Leave them intact when editing.
+
 ```sh
 fledge twin export paper
 fledge twin status paper
@@ -189,9 +193,8 @@ it is not shipped.
 - **Sync and status options:** `fledge twin sync` is read-only by default; pass
   `--diff` to view unified diffs, `--patch-out FILE` to save a `.patch` file,
   `--output DIRECTORY` to write a patched copy outside the input folder, or
-  `--apply` to update the `.tex` files atomically (saving pre-apply backups under
-  `.fledge-twin/backups/` and refreshing the active manifest for repeated save
-  loops). Read a specific `.txt`, `.md` or Grammarly Web `.docx` file with
+  `--apply` to update the `.tex` files in place. Read a specific `.txt`, `.md`
+  or Grammarly Web `.docx` file with
   `--twin FILE`, apply clean blocks while leaving conflicts untouched with
   `--skip-conflicts`, choose how full-block rewrites treat inline `%` comments with
   `--comment-policy conflict` or `--comment-policy hoist`, and gate edits on a
@@ -200,6 +203,30 @@ it is not shipped.
   `--output-format terminal`, `--output-format compact` and `--output-format json`
   (or `--json`). All three subcommands accept `--config`, `--isolated`, `--quiet`
   and `--debug`.
+
+### Save and recover edits
+
+Use separate paths for the twin, manifest, patch and output directory. Keep the
+patch outside the output directory. Even with `--force`, Fledge protects the
+input ZIP and manuscript sources. Inside a project, choose a new path or reuse
+a paired twin and manifest, a recognized twin or manifest filename, or a
+`.patch` or `.diff` file for a patch. **Keep patch files private.** They include
+the original text needed to apply the diff. The displayed `--diff` and JSON
+report redact credentials.
+
+Both `--apply` and `--output` work from a private import, so the project's
+size and link restrictions apply to both. With `--verify-build`, the copy
+comes from the same tree that passed the check. If a separate edited file
+would overwrite pending changes in your active twin, reconcile the edits
+first or use `--output`. After skipping conflicts from a separate twin,
+export again before returning to the default sync.
+
+Before applying edits, Fledge saves the originals of the files it will
+update, including any refreshed twin and manifest, under
+`.fledge-twin/backups/`. It stages all writes, swaps each existing file
+atomically and tries to roll back earlier writes if a later one fails.
+Replacing existing files requires a filesystem that supports atomic exchange.
+If recovery fails, the error lists the files to inspect and the backup path.
 
 ```{toctree}
 :hidden:

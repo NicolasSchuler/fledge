@@ -24,7 +24,7 @@ from rich.console import Console
 
 from latexprep.core.report import Report
 from latexprep.core.settings import Settings
-from latexprep.workflow.job_context import JobRequest
+from latexprep.workflow.job_context import JobCommand, JobRequest
 from latexprep.workflow.job_runner import run_job
 
 SOURCE_DATE_EPOCH = 1_700_000_000
@@ -140,7 +140,7 @@ def _evidence(report: Report, root: Path) -> dict[str, Any]:
     serialized = report.to_dict()
     # Timing/queue statistics and runtime settings are retained in run records,
     # not compared as findings. Tool versions and check stage labels stay here.
-    return _normalized(
+    evidence = _normalized(
         {
             "outcome": serialized["outcome"],
             "findings": serialized["findings"],
@@ -157,6 +157,10 @@ def _evidence(report: Report, root: Path) -> dict[str, Any]:
         },
         root,
     )
+    execution = evidence["tools"].get("execution")
+    if isinstance(execution, dict):
+        execution.pop("duration_seconds", None)
+    return evidence
 
 
 def _settings(configuration: str, remaining: float) -> Settings:
@@ -194,7 +198,9 @@ async def _run_once(
     failure = None
     try:
         async with asyncio.timeout(remaining):
-            await run_job(JobRequest("prepare", corpus.path, settings, output), report=report)
+            await run_job(
+                JobRequest(JobCommand.PREPARE, corpus.path, settings, output), report=report
+            )
     except (Exception, asyncio.CancelledError) as error:  # noqa: BLE001 - recorded in the result
         failure = f"{type(error).__name__}: {error}"
     elapsed = time.monotonic() - started
@@ -228,6 +234,7 @@ async def _run_once(
     else:
         failure = failure or f"Preparation outcome was {report.outcome}"
     execution = report.execution
+    build = report.tools.get("execution")
     resources = cast(dict[str, Any], execution.get("resources", {}))
     operations = resources.get("operations", [])
     return {
@@ -236,6 +243,9 @@ async def _run_once(
         "phase": phase,
         "repetition": repetition,
         "elapsed_seconds": elapsed,
+        "build_duration_seconds": build.get("duration_seconds")
+        if isinstance(build, dict)
+        else None,
         "outcome": report.outcome,
         "failure": failure,
         "equivalence": checks,

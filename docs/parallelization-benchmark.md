@@ -35,8 +35,10 @@ set does not fit the remaining time with a 25 percent pilot-based margin.
 The driver compares outcomes, every normalized finding and change, stage status,
 tool metadata, prepared source bytes, and exact ZIP bytes against the first
 successful pilot for that corpus. Normalization replaces disposable workspace
-paths and excludes stage timing/queue fields from equality; evidence, stage
-labels, statuses, severities, and tool versions remain in the comparison. Any
+paths and excludes stage timing, queue waits and `tools.execution.duration_seconds`
+from equality. Each run records that last value as `build_duration_seconds`.
+The comparison retains tool versions, execution limits, stage labels,
+statuses, severities and findings. Any
 preparation error or equivalence difference stops subsequent measurements.
 
 ## Measurements

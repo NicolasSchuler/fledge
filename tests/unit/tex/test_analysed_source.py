@@ -38,11 +38,13 @@ from latexprep.core.options.submission_options import SubmissionOptions
 from latexprep.core.resource_budget import ResourceBudget
 from latexprep.core.settings import Settings
 from latexprep.runtime.runner import ToolRunner
+from latexprep.tex import source_loading
 from latexprep.tex.analysed_source import AnalysedSource, AnalysedSourceCache, reuse_or_analyse
 from latexprep.tex.expanded_document import expand_document
 from latexprep.tex.literal_metadata import read_literal_metadata
 from latexprep.tex.source_analysis import analyze_sources
 from latexprep.tex.source_graph import SourceGraph
+from latexprep.tex.source_loading import SourceScans
 from latexprep.tex.source_resolution import InstalledInputs
 from latexprep.workflow.job_context import JobCommand, JobRequest, pdf_check_settings
 from latexprep.workflow.job_runner import run_job
@@ -108,12 +110,13 @@ class _CountingGraphBuilds:
         *,
         scope: Literal["project", "selected"] = "project",
         installed: InstalledInputs | None = None,
+        scans: SourceScans | None = None,
     ) -> SourceGraph:
         """Record the call, wait ``delay`` seconds and return the real build."""
         with self._lock:
             self.calls.append((root, main, scope))
         time.sleep(self._delay)
-        return self._real(root, main, scope=scope, installed=installed)
+        return self._real(root, main, scope=scope, installed=installed, scans=scans)
 
     def __enter__(self) -> _CountingGraphBuilds:
         self._patch.start()
@@ -434,13 +437,32 @@ class JobSharingTests(unittest.IsolatedAsyncioTestCase):
             }
             return fake_build_result(work, main, dependencies=inputs, submission_inputs=inputs)
 
-        backends = controlled_backends(build=build, inspect_pdf=passed, compare_pdfs=passed)
+        backends = controlled_backends(build=build)
         with patch("latexprep.workflow.pdf_pipeline.inspect_pdf_inventory", new=passed):
             return await run_job(request, backends=backends)
 
     def comparable(self, report):
         """Return the findings of ``report`` in a form that compares independent of order."""
         return sorted(repr(finding) for finding in report.findings)
+
+    async def test_inspect_shares_file_scans_with_discovery_and_installation_lookup(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory).resolve()
+            source = write_project(base / "paper", PAPER)
+            for main in (None, "main.tex"):
+                with (
+                    self.subTest(main=main),
+                    patch.object(
+                        source_loading, "scan_commands", wraps=source_loading.scan_commands
+                    ) as scan,
+                ):
+                    await self.run_job_with(
+                        JobCommand.INSPECT, Settings(main=main), source, base / "out"
+                    )
+                    self.assertCountEqual(
+                        [call.args[0] for call in scan.call_args_list],
+                        [text for name, text in PAPER.items() if name.endswith(".tex")],
+                    )
 
     async def test_inspect_builds_one_graph_and_matches_unshared_analysis(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

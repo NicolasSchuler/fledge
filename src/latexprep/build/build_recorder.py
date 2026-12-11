@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
+from ..core.cancellation import cancellation_point
 from ..core.errors import PreparationError
 from ..core.findings import Finding
 from ..tex.package_headers import LoadedPackage, read_loaded_package
@@ -108,6 +109,7 @@ def _interpret(
     too_many_packages = False
     invalid_path = False
     for recorded in trace.inputs:
+        cancellation_point()
         try:
             path = recorded.absolute.resolve()
         except (OSError, RuntimeError, ValueError):

@@ -775,7 +775,8 @@ RULES = (
         name="pdf.attachments_policy",
         title="Embedded PDF attachments",
         description=(
-            "Reject embedded files reported by pdfdetach when forbid_attachments is enabled."
+            "Reject embedded files reported by pdfdetach when forbid_attachments is enabled. "
+            "The optional MathML exemption requires qpdf evidence of a formula association."
         ),
         tests=(
             "tests.unit.checks.pdf.test_pdf.PdfConstraintTests.test_attachments_policy_counts_embedded_files",

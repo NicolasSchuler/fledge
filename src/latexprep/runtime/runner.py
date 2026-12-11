@@ -29,9 +29,11 @@ from ..core.cancellation import complete_despite_cancellation
 from ..core.errors import PreparationError, SandboxRefusedError
 from ..core.file_safety import DirectoryIdentity, FileIdentity, regular_file_identity
 from ..core.limits import MIB
+from . import jvm_launcher
 from .command_runner import (
     CommandFailure,
     CommandResult,
+    LaunchCapabilities,
     RunOptions,
     RuntimeLimits,
     ToolVersion,
@@ -400,6 +402,14 @@ class ToolRunner:
         """Stable toolchain roots; command results carry their exact declared roots."""
         return self.toolchain.resource_roots
 
+    @property
+    def launch_capabilities(self) -> LaunchCapabilities:
+        """The services a command adapter or a decorator can use before launch."""
+        return LaunchCapabilities(
+            sealed_executables=None if self.sandbox.allows_workspace_exec else self,
+            resolve_verapdf_jvm=jvm_launcher.resolve_verapdf_jvm,
+        )
+
     def toolchain_directory(self, root: Path) -> Path:
         """Return the runtime-owned directory for prepared toolchain assets.
 
@@ -481,7 +491,7 @@ class ToolRunner:
         """Return a snapshot of the observed resource use and any job-wide failure."""
         return replace(self.monitor.statistics)
 
-    def _resolve_tool(self, name: str) -> Path:
+    def resolve_tool(self, name: str) -> Path:
         """Resolve a tool name to its declared executable."""
         return self.toolchain.resolve(name)
 
@@ -537,7 +547,7 @@ class ToolRunner:
             PreparationError: The command is invalid, or the tool gave no usable version.
         """
         _require_arguments(argv, "A version command")
-        executable = self._resolve_tool(argv[0])
+        executable = self.resolve_tool(argv[0])
         key = (str(executable), *argv[1:])
         if key in self._versions:
             return self._versions[key]
@@ -732,7 +742,7 @@ class ToolRunner:
         if self.monitor.failure:
             raise PreparationError(self.monitor.failure)
         inputs = self._frozen.validate(readonly_inputs)
-        executable = self._resolve_tool(argv[0])
+        executable = self.resolve_tool(argv[0])
         if executable.resolve().is_relative_to(workspace):
             raise SandboxRefusedError("Executing a project-supplied program is not permitted")
         command = [str(executable), *argv[1:]]

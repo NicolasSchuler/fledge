@@ -6,6 +6,7 @@ Report bookkeeping lives in ``job_report`` and choosing the main file in
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
@@ -20,6 +21,7 @@ from ..build.tex_installation import (
 from ..build.tex_installation import (
     ask_installation,
 )
+from ..checks.online.http_session import OnlineRequestBudget
 from ..checks.pdf.comparison import compare_pdfs
 from ..checks.pdf.inventory import PdfInspectionOptions, inspect_pdf_inventory
 from ..checks.pdf.job_sessions import PdfJobSessions
@@ -35,11 +37,12 @@ from ..core.setting_choices import EngineSetting
 from ..core.settings import Settings
 from ..runtime.command_runner import CommandRunner
 from ..runtime.runner import ToolRunner
-from ..tex.analysed_source import AnalysedSourceCache
+from ..tex.analysed_source import AnalysedSource, AnalysedSourceCache
 from ..tex.source_resolution import InstalledInputs
 from ..workspace.import_budget import ImportLimits
 from ..workspace.project import ImportedProject, import_project
 from .pdf_pipeline import PdfCheckSettings
+from .progress import JobProgress
 
 P = ParamSpec("P")
 R = TypeVar("R")
@@ -186,6 +189,23 @@ class InstallationLookup(Protocol):
         ...
 
 
+def _supports_sessions(callback: Callable[..., object]) -> bool:
+    """Determine once whether an older PDF backend accepts shared job sessions."""
+    try:
+        parameters = inspect.signature(callback).parameters
+    except (TypeError, ValueError):
+        return False
+    return any(
+        param.kind == inspect.Parameter.VAR_KEYWORD
+        or (
+            param.name == "sessions"
+            and param.kind
+            in {inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY}
+        )
+        for param in parameters.values()
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class DocumentBackends:
     """The tool-driven operations a document's tasks call; the defaults run the real tools.
@@ -198,8 +218,13 @@ class DocumentBackends:
 
     Attributes:
         build: Builds a document; defaults to :func:`build_project`.
-        inspect_pdf: Inspects a built PDF; defaults to :func:`inspect_pdf_inventory`.
-        compare_pdfs: Compares two PDFs; defaults to :func:`compare_pdfs`.
+        inspect_pdf: Inspects a built PDF. Final inspection must report a passed
+            ``pdf.pages`` finding. Defaults to :func:`inspect_pdf_inventory`.
+        compare_pdfs: Compares two PDFs. Return one complete finding per dimension
+            (``compare.page_count``, ``compare.text``, ``compare.rendering``), marking a
+            measured difference as a failed error. Defaults to :func:`compare_pdfs`.
+        inspector_sessions: Whether the inspector accepts the shared session registry.
+        comparator_sessions: Whether the comparator accepts the shared session registry.
         ask_installation: Queries the TeX installation for bare inputs and packages;
             defaults to :func:`ask_installation`.
     """
@@ -208,6 +233,12 @@ class DocumentBackends:
     inspect_pdf: PdfInspector = inspect_pdf_inventory
     compare_pdfs: PdfComparator = compare_pdfs
     ask_installation: InstallationLookup = ask_installation
+    inspector_sessions: bool = field(init=False, repr=False)
+    comparator_sessions: bool = field(init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "inspector_sessions", _supports_sessions(self.inspect_pdf))
+        object.__setattr__(self, "comparator_sessions", _supports_sessions(self.compare_pdfs))
 
 
 @dataclass(frozen=True, slots=True)
@@ -227,6 +258,7 @@ class JobContext:
             checks of the same sources share one graph.
         backends: The operations that drive real tools.
         pdf_sessions: The job's shared PDF session and digest registry, or ``None``.
+        online_requests: The request counter shared by all documents of this job.
         installed_inputs: What the TeX installation said about bare input names and
             bundled classes, or ``None`` when it was not asked.
     """
@@ -236,11 +268,16 @@ class JobContext:
     work: Path
     runner: ToolRunner
     budget: ResourceBudget
-    emit: Callable[[str], None]
+    emit: JobProgress = field(default_factory=JobProgress)
     sources: AnalysedSourceCache = field(default_factory=AnalysedSourceCache)
     backends: DocumentBackends = field(default_factory=DocumentBackends)
     pdf_sessions: PdfJobSessions | None = None
     installed_inputs: InstalledInputs | None = None
+    online_requests: OnlineRequestBudget = field(default_factory=OnlineRequestBudget)
+
+    def analysis(self, root: Path, main: str | None) -> AnalysedSource:
+        """Share a source analysis keyed by the tree, main file and installed inputs."""
+        return self.sources.get(root, main, installed=self.installed_inputs)
 
     async def thread_operation(
         self, name: str, function: Callable[P, R], /, *args: P.args, **kwargs: P.kwargs

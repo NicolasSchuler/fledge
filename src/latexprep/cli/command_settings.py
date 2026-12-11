@@ -1,9 +1,8 @@
 """The options of a job command and how they are layered into ``Settings``.
 
 Owns ``CommandOptions``, the values a job command was given, and
-``load_command_settings``, which layers the preset, the selected settings file and those
-values into the settings of one job, with the safety check of a settings file that was
-discovered and not named. The command line and the language server both resolve their
+``resolve_command_settings``, which adds command-line check selection to the validated
+project settings. The command line and the language server both resolve their
 settings here, so a project is checked under the same settings in either.
 
 Does not own: the Click options that fill ``CommandOptions`` (``cli_options``), reading
@@ -23,14 +22,20 @@ from ..core.rules.rules import RULES
 from ..core.settings import SETTING_NAMES, Settings
 from ..workflow import (
     JobCommand,
-    check_autodiscovered_config_safety,
+    ResolvedSettings,
     command_runs_rule,
-    load_settings,
+    load_project_settings,
 )
-from ..workspace.config_discovery import resolve_config_path
+from ..workspace.config_discovery import ConfigDiscoveryError, select_config
 from .report_formats import OutputFormat, resolve_output_format
 
-__all__ = ["CommandOptions", "load_command_settings", "settings_suggestion", "suggest_selectors"]
+__all__ = [
+    "CommandOptions",
+    "load_command_settings",
+    "resolve_command_settings",
+    "settings_suggestion",
+    "suggest_selectors",
+]
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -244,9 +249,7 @@ def suggest_selectors(command: JobCommand) -> tuple[str, ...]:
 
 
 def load_command_settings(options: CommandOptions, report: Report) -> Settings:
-    """Layer the preset, the selected settings file and the command-line options.
-
-    ``--select``, ``--ignore`` and ``--online``/``--offline`` are applied last.
+    """Return only the settings for callers that do not need the selected path.
 
     Args:
         options: The options of the command.
@@ -258,23 +261,54 @@ def load_command_settings(options: CommandOptions, report: Report) -> Settings:
     Raises:
         RequestError: A setting or a check selector is invalid.
     """
-    overrides = options.setting_overrides()
-    config_path = resolve_config_path(options.source, options.config, isolated=options.isolated)
+    return resolve_command_settings(options, report).settings
+
+
+def resolve_command_settings(options: CommandOptions, report: Report) -> ResolvedSettings:
+    """Apply command-line selectors to the authorized settings and retain their origin.
+
+    Record the source even when the file is invalid. The job gets the original path
+    directly, independent of how the report presents it.
+
+    Args:
+        options: The options of the command.
+        report: The report that records where the settings came from.
+
+    Returns:
+        The settings of the job and their source.
+
+    Raises:
+        RequestError: A setting or a check selector is invalid.
+    """
     preset_arg = options.preset or None
-    record_settings_source(
-        report.execution,
-        config_path=str(config_path) if config_path is not None else None,
-        preset=_preset_label(preset_arg),
-    )
+
+    def record_source(path: Path | None) -> None:
+        """Record the chosen or unreadable file and preset for diagnostics."""
+        record_settings_source(
+            report.execution,
+            config_path=str(path) if path is not None else None,
+            preset=_preset_label(preset_arg),
+        )
+
     try:
-        settings = load_settings(config_path, overrides, preset=preset_arg)
+        selection = select_config(options.source, options.config, isolated=options.isolated)
+    except ConfigDiscoveryError as error:
+        record_source(error.path)
+        raise
+    record_source(selection.path)
+    overrides = options.setting_overrides()
+    try:
+        resolved = load_project_settings(
+            selection, overrides, preset=preset_arg, online=options.online
+        )
     except RequestError:
         raise
     except PreparationError as error:
         names = error.settings if isinstance(error, SettingsError) else ()
         raise RequestError(
-            str(error), settings_suggestion(names, overrides, config_path, preset_arg)
+            str(error), settings_suggestion(names, overrides, selection.path, preset_arg)
         ) from error
+    settings = resolved.settings
     if options.select_checks or options.ignore_checks:
         try:
             checks = settings.checks.with_command_line(options.select_checks, options.ignore_checks)
@@ -288,17 +322,4 @@ def load_command_settings(options: CommandOptions, report: Report) -> Settings:
     if options.suggest and (extra := suggest_selectors(options.command)):
         merged = tuple(dict.fromkeys((*settings.checks.select, *extra)))
         settings = replace(settings, checks=replace(settings.checks, select=merged))
-    if options.online is not None:
-        settings = replace(
-            settings, online_checks=replace(settings.online_checks, online=options.online)
-        )
-    if options.config is None and config_path is not None:
-        try:
-            check_autodiscovered_config_safety(
-                config_path, effective_online=settings.online_checks.online
-            )
-        except RequestError:
-            raise
-        except PreparationError as error:
-            raise RequestError(str(error), f"Check or fix {config_path}.") from error
-    return settings
+    return replace(resolved, settings=settings)

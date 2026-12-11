@@ -47,6 +47,8 @@ DELIMITED_OWNER = "<delimited>"
 # A control word, with ``@`` as a letter as in package code, or a control symbol
 # on the same line.
 CONTROL_SEQUENCE = re.compile(r"\\([A-Za-z@]+|[^\r\n])")
+_REGION_START = re.compile(r"[\\%]")
+_COMMAND_OR_STRUCTURE = re.compile(r"[\\{}\n]")
 # The file name after a bare ``\input name``, which has no braces.
 _BARE_INPUT_NAME = re.compile(r"[^\s\\{}\[\]]+")
 # Environments whose body is read verbatim up to the matching \end.
@@ -62,11 +64,6 @@ VERBATIM_ENVIRONMENTS = frozenset(
         "comment",
     }
 )
-# The ``\end`` that closes each verbatim environment, spaces allowed as TeX allows them.
-_VERBATIM_END = {
-    name: re.compile(r"\\end\s*\{\s*" + re.escape(name) + r"\s*\}")
-    for name in VERBATIM_ENVIRONMENTS
-}
 # Commands whose argument is read verbatim, either braced or between a repeated delimiter.
 _VERBATIM_COMMANDS = frozenset({"verb", "lstinline", "mintinline", "url", "nolinkurl", "path"})
 # Characters that cannot delimit the argument of ``\url`` and kin: where one of them follows,
@@ -270,6 +267,10 @@ class Region(NamedTuple):
     end: int
     kind: RegionKind
 
+    def is_environment(self, text: str) -> bool:
+        """Return whether this region contains a complete or unclosed literal environment."""
+        return self.kind == "literal" and text.startswith(r"\begin", self.start)
+
 
 class RegionScan(NamedTuple):
     """The comment and literal regions of a text, and the literal regions that never close.
@@ -415,12 +416,13 @@ class _LiteralEnd(NamedTuple):
     closed: bool
 
 
-def _verbatim_environment(text: str, pos: int) -> _LiteralEnd | None:
+def _verbatim_environment(text: str, pos: int, verbatims: frozenset[str]) -> _LiteralEnd | None:
     r"""Find the end of a verbatim environment whose ``\begin`` command ends at ``pos``.
 
     Args:
         text: The text to scan.
         pos: The offset just after the ``\begin`` control sequence.
+        verbatims: The built-in and caller-supplied literal environments.
 
     Returns:
         Where the environment ends (after its ``\end``) and whether it was closed; an
@@ -428,9 +430,9 @@ def _verbatim_environment(text: str, pos: int) -> _LiteralEnd | None:
         a verbatim environment.
     """
     environment = read_group(text, skip_trivia(text, pos))
-    closing_pattern = _VERBATIM_END.get(environment.value.strip()) if environment else None
-    if environment is None or closing_pattern is None:
+    if environment is None or (name := environment.value.strip()) not in verbatims:
         return None
+    closing_pattern = re.compile(r"\\end\s*\{\s*" + re.escape(name) + r"\s*\}")
     closing = closing_pattern.search(text, environment.end + 1)
     return _LiteralEnd(closing.end(), True) if closing else _LiteralEnd(len(text), False)
 
@@ -489,20 +491,21 @@ def _verbatim_command(text: str, name: str, pos: int) -> _LiteralEnd | None:
     return _LiteralEnd(close + 1, True) if close >= 0 else _LiteralEnd(line_end, False)
 
 
-def _literal_after(text: str, name: str, pos: int) -> _LiteralEnd | None:
+def _literal_after(text: str, name: str, pos: int, verbatims: frozenset[str]) -> _LiteralEnd | None:
     """Find the literal region that the control sequence ``name``, ending at ``pos``, opens.
 
     Args:
         text: The text to scan.
         name: The control-sequence name without the backslash.
         pos: The offset just after the control sequence.
+        verbatims: The literal environment names for this scan.
 
     Returns:
         Where the region ends and whether it was closed, or ``None`` when ``name`` opens no
         literal region here.
     """
     if name == "begin":
-        return _verbatim_environment(text, pos)
+        return _verbatim_environment(text, pos, verbatims)
     if name in _VERBATIM_COMMANDS and (name != "path" or _is_url_path_form(text, pos)):
         return _verbatim_command(text, name, pos)
     return None
@@ -523,8 +526,24 @@ def end_of_line(text: str, pos: int) -> int:
     return len(text) if end < 0 else end
 
 
-def source_regions(text: str) -> RegionScan:
-    """Return comment and literal regions and unclosed literal offsets, without TeX expansion."""
+def _skip_prose(text: str, pos: int, pattern: re.Pattern[str]) -> int:
+    """Advance to the next structural character or cancellation boundary."""
+    end = pos - pos % CANCELLATION_STRIDE_CHARS + CANCELLATION_STRIDE_CHARS
+    match = pattern.search(text, pos + 1, end)
+    return match.start() if match else end
+
+
+def source_regions(text: str, *, extra_verbatims: Sequence[str] = ()) -> RegionScan:
+    """Scan comments and literal regions without expanding TeX.
+
+    Args:
+        text: The source to scan.
+        extra_verbatims: Additional literal environments known to this caller only.
+
+    Returns:
+        The ordered regions and offsets of any unclosed literals.
+    """
+    verbatims = VERBATIM_ENVIRONMENTS.union(extra_verbatims)
     regions: list[Region] = []
     unclosed: list[int] = []
     pos = 0
@@ -538,9 +557,9 @@ def source_regions(text: str) -> RegionScan:
             continue
         token = CONTROL_SEQUENCE.match(text, pos) if text[pos] == "\\" else None
         if token is None:
-            pos += 1
+            pos = _skip_prose(text, pos, _REGION_START)
             continue
-        literal = _literal_after(text, token.group(1), token.end())
+        literal = _literal_after(text, token.group(1), token.end(), verbatims)
         if literal is None:
             pos = token.end()
             continue
@@ -738,6 +757,9 @@ def scan_commands(masked: str, comments: Sequence[int] = ()) -> list[Command]:
             if len(result) > MAX_COMMANDS:
                 raise ParseLimitExceeded("command_count", pos)
             pos = name_end
+            continue
+        else:
+            pos = _skip_prose(masked, pos, _COMMAND_OR_STRUCTURE)
             continue
         pos += 1
     return result

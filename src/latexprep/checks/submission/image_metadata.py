@@ -1,13 +1,14 @@
 r"""Bounded scan of figure metadata for identity terms and home-folder paths.
 
-The scanned files are the PNG, JPEG and PDF figures that the selected document includes with
+The scanned files are the supported figures that the selected document includes with
 ``\includegraphics`` or ``\includepdf``, as the literal source graph resolves them; images
 the document does not include never ship and are left alone. When that set is uncertain,
 because no single main file was selected, a source could not be read or the document's
-sources use a construct the scan cannot follow, every PNG and JPEG file of the project is
+sources use a construct the scan cannot follow, every supported image file of the project is
 scanned instead, with the PDFs the graph does resolve. Bounded readers decode the metadata
 without reading pixels or rendering a page:
-``image_metadata_decoders`` reads PNG text, EXIF, XMP, IPTC and comments, and
+``image_metadata_decoders`` reads PNG text, EXIF, XMP, IPTC and comments,
+``extra_image_metadata`` reads SVG, EPS, TIFF and WebP metadata, and
 ``pdf_metadata_reader`` reads a PDF's information dictionary, XMP and application data.
 Two checks search the decoded text:
 
@@ -37,28 +38,28 @@ from typing import Final, NamedTuple
 
 from ...core.cancellation import cancellation_point
 from ...core.errors import PreparationError
-from ...core.extra_image_metadata import eps_metadata, svg_metadata, tiff_metadata, webp_metadata
 from ...core.file_safety import read_regular_file
 from ...core.file_scan import inventory_files
 from ...core.finding_text import check_status, plural
 from ...core.finding_weight import Weight
 from ...core.findings import EvidenceKind, Finding
-from ...core.image_metadata_decoders import (
-    ImageScanLimits,
-    MetadataText,
-    jpeg_metadata,
-    png_metadata,
-)
 from ...core.limits import MIB
 from ...core.options.metadata_privacy import (
     MetadataPrivacyOptions,
     home_folder_path_kind,
     normalize_for_matching,
 )
-from ...core.pdf_metadata_reader import PdfMetadataLimits, read_pdf_metadata
 from ...core.redaction import redact_secrets
 from ...tex.analysed_source import AnalysedSource, reuse_or_analyse
 from ...tex.expanded_document import reachable_sources
+from .extra_image_metadata import eps_metadata, svg_metadata, tiff_metadata, webp_metadata
+from .image_metadata_decoders import (
+    ImageScanLimits,
+    MetadataText,
+    jpeg_metadata,
+    png_metadata,
+)
+from .pdf_metadata_reader import PdfMetadataLimits, read_pdf_metadata
 
 _SCANNED_IMAGE_SUFFIXES: Final = frozenset(
     {".png", ".jpg", ".jpeg", ".svg", ".eps", ".tif", ".tiff", ".webp"}
@@ -78,12 +79,13 @@ _HOME_PATH_WEIGHT: Final = Weight("warning", "info", EvidenceKind.HEURISTIC)
 _TERMS_RULE: Final = "privacy.image_metadata"
 _HOME_PATH_RULE: Final = "privacy.figure_home_folder_paths"
 _SCOPE: Final = (
-    "The PNG, JPEG and PDF figures the selected document includes, or every PNG and JPEG "
-    "file of the project when that set is uncertain: PNG tEXt/zTXt/iTXt/EXIF, pre-scan "
-    "JPEG EXIF/XMP/extended XMP/IPTC IIM application records/comments, and a PDF's "
-    "information dictionary, XMP and application data (PieceInfo); literal text with "
-    "character-reference decoding; skipped vendor blocks are listed as limitations; no "
-    "OCR, pixel content, later JPEG scans, other image formats or guarantee of anonymity."
+    "Included figures and, when inclusion is uncertain, every supported image in the project. "
+    "Scans PNG tEXt/zTXt/iTXt/EXIF, pre-scan JPEG EXIF/XMP/extended XMP/IPTC IIM records and "
+    "comments, SVG text metadata, EPS headers, TIFF text/XMP/GPS, WebP EXIF/XMP and a PDF's "
+    "information dictionary, XMP and application data (PieceInfo). Matches use literal text "
+    "with character-reference decoding. Skipped vendor blocks are listed as limitations. "
+    "The scan uses no OCR and excludes pixels, later JPEG scans and other image formats. "
+    "It cannot guarantee anonymity."
 )
 
 
@@ -94,7 +96,7 @@ class _Selection(NamedTuple):
         files: Each file's project path and location.
         issues: The problems that left the selection incomplete.
         uncertainty: Why the document's own figures could not be determined, so that every
-            PNG and JPEG file of the project was taken instead; ``None`` when the selection
+            supported image file of the project was taken instead; ``None`` when the selection
             is exactly the document's figures.
     """
 
@@ -133,18 +135,21 @@ def _is_pdf(name: str) -> bool:
     return PurePosixPath(name).suffix.lower() == ".pdf"
 
 
-def _describe_files(names: Sequence[str], image_noun: str = "PNG/JPEG image") -> str:
+def _describe_files(names: Sequence[str], image_noun: str | None = None) -> str:
     """Count files as images and PDF figures, such as ``2 PNG/JPEG images and 1 PDF figure``.
 
     Args:
         names: The project paths of the files.
-        image_noun: How a PNG or JPEG file is named.
+        image_noun: Optional name for a non-PDF image.
 
     Returns:
         The counted description; images alone are counted even when there are none.
     """
     pdfs = sum(1 for name in names if _is_pdf(name))
     images = len(names) - pdfs
+    if image_noun is None:
+        suffixes = {PurePosixPath(name).suffix.lower() for name in names}
+        image_noun = "PNG/JPEG image" if suffixes <= {".png", ".jpeg", ".jpg", ".pdf"} else "image"
     parts = [plural(images, image_noun)] if images or not pdfs else []
     if pdfs:
         parts.append(plural(pdfs, "PDF figure"))
@@ -161,10 +166,8 @@ class _ProjectScan:
         find_home_paths: Whether to look for home-folder paths.
         matches: The file, channel and 1-based term index of each identity-term match kept.
         home_paths: The file, channel and kind of each home-folder path kept.
-        match_output_limited: Whether identity-term matches beyond ``limits.max_matches``
-            were dropped.
-        home_path_output_limited: Whether home-folder paths beyond ``limits.max_matches``
-            were dropped.
+        match_count: Number of identity-term matches before applying the output limit.
+        home_path_count: Number of home-folder matches before applying the output limit.
         issues: The problems that leave the scan incomplete.
         limitations: The skipped vendor blocks of each file.
         scanned: The project paths of the files scanned.
@@ -178,8 +181,8 @@ class _ProjectScan:
     find_home_paths: bool = False
     matches: list[dict[str, object]] = field(default_factory=list)
     home_paths: list[dict[str, object]] = field(default_factory=list)
-    match_output_limited: bool = False
-    home_path_output_limited: bool = False
+    match_count: int = 0
+    home_path_count: int = 0
     issues: list[dict[str, str]] = field(default_factory=list)
     limitations: list[dict[str, str]] = field(default_factory=list)
     scanned: list[str] = field(default_factory=list)
@@ -286,10 +289,9 @@ class _ProjectScan:
         for index, term in enumerate(self.terms, 1):
             if term not in normalized:
                 continue
+            self.match_count += 1
             if len(self.matches) < self.limits.max_matches:
                 self.matches.append({"path": name, "channel": channel, "term_index": index})
-            else:
-                self.match_output_limited = True
         kind = home_folder_path_kind(decoded) if self.find_home_paths else None
         if kind is None and self.find_home_paths:
             if channel.endswith("EXIF GPS"):
@@ -298,10 +300,9 @@ class _ProjectScan:
                 kind = "exif_thumbnail"
         if kind is None:
             return
+        self.home_path_count += 1
         if len(self.home_paths) < self.limits.max_matches:
             self.home_paths.append({"path": name, "channel": channel, "kind": kind})
-        else:
-            self.home_path_output_limited = True
 
 
 def _document_figures(source: AnalysedSource) -> tuple[list[str], str | None]:
@@ -316,7 +317,7 @@ def _document_figures(source: AnalysedSource) -> tuple[list[str], str | None]:
         source: The analysis of the project and its main file.
 
     Returns:
-        The project paths of the PNG, JPEG and PDF figures, sorted, and why the set is
+        The project paths of supported figures, sorted, and why the set is
         uncertain, or ``None`` when it is certain.
     """
     graph = source.graph
@@ -340,7 +341,7 @@ def _document_figures(source: AnalysedSource) -> tuple[list[str], str | None]:
 
 
 def _select_files(root: Path, limits: ImageScanLimits, source: AnalysedSource) -> _Selection:
-    """Select the document's figures, or every PNG and JPEG file when they are uncertain.
+    """Select the document's figures, or every supported image file when they are uncertain.
 
     Returns:
         The files to scan, at most ``limits.max_images``, with the issues and the reason
@@ -371,7 +372,7 @@ def _coverage(scan: _ProjectScan, uncertainty: str | None) -> str:
 
     Args:
         scan: The finished scan.
-        uncertainty: Why every PNG and JPEG file of the project was scanned, or ``None``
+        uncertainty: Why every supported image file of the project was scanned, or ``None``
             when the scan read exactly the document's figures.
 
     Returns:
@@ -379,10 +380,10 @@ def _coverage(scan: _ProjectScan, uncertainty: str | None) -> str:
     """
     if uncertainty is None:
         if not scan.scanned:
-            return "the figures of the document (it includes no PNG, JPEG or PDF figure)"
+            return "the figures of the document (it includes no supported figure)"
         return f"the metadata of {_describe_files(scan.scanned)} that the document includes"
     if not scan.scanned:
-        return "any PNG or JPEG image (none was found)"
+        return "any supported image (none was found)"
     return f"the metadata of {_describe_files(scan.scanned)}"
 
 
@@ -394,7 +395,7 @@ def _not_scanned(uncertainty: str | None) -> str:
             f"{_UNSCANNED_FIGURE_FORMATS}, and image pixels were not scanned."
         )
     return (
-        f"Every PNG and JPEG file of the project was scanned because {uncertainty}. "
+        f"Every supported image file of the project was scanned because {uncertainty}. "
         f"PDF files the document does not include, {_UNSCANNED_FIGURE_FORMATS}, and image "
         "pixels were not scanned."
     )
@@ -418,6 +419,11 @@ def _terms_message(scan: _ProjectScan, status: str, selection: _Selection) -> st
                 "Configured identity terms were found in the metadata of "
                 f"{_describe_files(found, 'image')}."
             )
+            if scan.match_count > len(scan.matches):
+                message = (
+                    f"Found {scan.match_count} identity-term matches in figure metadata. "
+                    f"The report lists {len(scan.matches)}."
+                )
             if scan.issues:
                 message += (
                     f" Other files could not be fully checked: {_first_problem(scan.issues)}."
@@ -447,7 +453,6 @@ def _details(scan: _ProjectScan, selection: _Selection) -> dict[str, object]:
     return {
         "issues": scan.issues[:limit],
         "limitations": scan.limitations[:limit],
-        "incomplete": bool(scan.issues),
         "figures": "project" if selection.uncertainty else "included",
         "figure_uncertainty": selection.uncertainty,
         "images_selected": len(selected) - len(selected_pdfs),
@@ -460,12 +465,15 @@ def _details(scan: _ProjectScan, selection: _Selection) -> dict[str, object]:
 
 def _terms_finding(scan: _ProjectScan, selection: _Selection) -> Finding:
     """Return the ``PRV103`` finding: identity terms are a configured policy, so an error."""
-    status = check_status(failed=bool(scan.matches), incomplete=bool(scan.issues))
+    limited = scan.match_count > len(scan.matches)
+    incomplete = limited or bool(scan.issues)
+    status = check_status(failed=scan.match_count > 0, incomplete=incomplete)
     return Finding(
         _TERMS_RULE,
         _terms_message(scan, status, selection),
         severity="info" if status == "passed" else "error",
         status=status,
+        incomplete=incomplete,
         suggestion=(
             "Re-save or re-export each listed image with standard metadata, or remove it "
             "from the project, then run the check again."
@@ -474,7 +482,9 @@ def _terms_finding(scan: _ProjectScan, selection: _Selection) -> Finding:
         ),
         details={
             "matches": scan.matches,
-            "match_output_limited": scan.match_output_limited,
+            "match_count": scan.match_count,
+            "match_output_limited": limited,
+            "incomplete": incomplete,
             **_details(scan, selection),
         },
     )
@@ -492,10 +502,19 @@ def _listed_paths(home_paths: Sequence[Mapping[str, object]]) -> str:
 
 def _home_path_finding(scan: _ProjectScan, selection: _Selection) -> Finding:
     """Return the ``PRV104`` finding: a home-folder path in figure metadata is advisory."""
-    status = check_status(failed=bool(scan.home_paths), incomplete=bool(scan.issues))
+    limited = scan.home_path_count > len(scan.home_paths)
+    incomplete = limited or bool(scan.issues)
+    status = check_status(failed=scan.home_path_count > 0, incomplete=incomplete)
     suggestion = None
     if status == "failed":
         message = f"Figure metadata names home folders: {_listed_paths(scan.home_paths)}."
+        if limited:
+            message = (
+                f"Found {scan.home_path_count} home-folder references in figure metadata. "
+                f"The report lists {len(scan.home_paths)}."
+            )
+        if scan.issues:
+            message += f" Some files could not be fully checked: {_first_problem(scan.issues)}."
         suggestion = (
             "Re-export each listed figure without personal metadata, or clear the named "
             "field, then run the check again. For PDF figures, "
@@ -515,11 +534,14 @@ def _home_path_finding(scan: _ProjectScan, selection: _Selection) -> Finding:
         message,
         severity=_HOME_PATH_WEIGHT.severity(status),
         status=status,
+        incomplete=incomplete,
         evidence_kind=_HOME_PATH_WEIGHT.evidence_kind,
         suggestion=suggestion,
         details={
             "matches": scan.home_paths,
-            "match_output_limited": scan.home_path_output_limited,
+            "match_count": scan.home_path_count,
+            "match_output_limited": limited,
+            "incomplete": incomplete,
             **_details(scan, selection),
         },
     )
@@ -536,7 +558,7 @@ def check_image_metadata(
 ) -> list[Finding]:
     """Search the metadata of the document's figures without decoding pixels or echoing values.
 
-    The figures are those the selected document includes, or every PNG and JPEG file of the
+    The figures are those the selected document includes, or every supported image file of the
     project when that set is uncertain. A file that cannot be read makes a result
     inconclusive unless a match was found in another file, which fails it; the scan
     continues with the next file until a project-wide limit ends it.

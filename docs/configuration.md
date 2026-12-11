@@ -186,6 +186,16 @@ engine = "lualatex" # auto (the default), pdflatex, xelatex or lualatex
 never chooses the engine, because Fledge never runs it; `BLD107` says what it would
 have changed.
 
+## Allow associated MathML files
+
+With `forbid_attachments = true`, setting `allow_accessibility_associated_files`
+to `true` lets `PDF109` exempt a uniquely named `.xml`, `.mml` or `.mathml`
+attachment. Fledge uses qpdf to check that a formula links to that embedded
+file as a supplement or alternative and that the file declares the MathML media
+type. Missing or ambiguous evidence leaves the check incomplete. This check
+only verifies the association. It does not read the MathML content or establish
+PDF/UA conformance.
+
 ## Select online evidence deliberately
 
 Fledge works offline by default. Switching on an online check and allowing network
@@ -203,7 +213,8 @@ online_metadata = true
   Crossref; they never upload your files.
 - `online_languagetool` (`NET010`) sends the body text to LanguageTool. Only a file
   passed with `--config` can switch it on.
-- `online_max_requests` (default 40) limits the requests.
+- `online_max_requests` (default 40) limits requests across all documents in
+  one job. Each document reports its own lookups.
 - `online_contact_email` goes only to Crossref, and reports hide it.
 - A failed or skipped lookup never counts as verified, and nothing is corrected
   automatically.

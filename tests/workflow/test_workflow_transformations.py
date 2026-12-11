@@ -96,6 +96,7 @@ class WorkflowTransformationTests(unittest.IsolatedAsyncioTestCase):
                     seen=observed,
                     finding_status: Status = status,
                     doi=replacement,
+                    **_kwargs,
                 ):
                     self.assertEqual(main, "main.tex")
                     self.assertEqual(options.online_max_requests, 1)
@@ -120,7 +121,7 @@ class WorkflowTransformationTests(unittest.IsolatedAsyncioTestCase):
                 )
                 backends = controlled_backends()
                 with patch(
-                    "latexprep.workflow.document_tasks.check_online_references", side_effect=online
+                    "latexprep.workflow.source_tasks.check_online_references", side_effect=online
                 ):
                     result = await run_job(
                         JobRequest(JobCommand.PREPARE, self.source, settings, output),
@@ -161,7 +162,7 @@ class WorkflowTransformationTests(unittest.IsolatedAsyncioTestCase):
             online_checks=OnlineOptions(online=True, online_doi_resolution=True),
         )
         backends = controlled_backends()
-        with patch("latexprep.workflow.document_tasks.check_online_references", side_effect=online):
+        with patch("latexprep.workflow.source_tasks.check_online_references", side_effect=online):
             result = await run_job(
                 JobRequest(
                     JobCommand.PREPARE, self.source, settings, self.base / "out", dry_run=True

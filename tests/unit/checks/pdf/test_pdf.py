@@ -26,7 +26,7 @@ from latexprep.checks.pdf.geometry import (
 from latexprep.checks.pdf.inventory import PdfInspectionOptions, inspect_pdf_inventory
 from latexprep.checks.pdf.job_sessions import PageDigests, PageRaster
 from latexprep.checks.pdf.tool_output import is_type3, page_count, parse_page_sizes
-from latexprep.core.errors import PreparationError
+from latexprep.core.errors import PreparationError, ToolUnavailableError
 from latexprep.core.findings import Finding
 from latexprep.core.options.workflow_options import ComparisonOptions
 from latexprep.core.raster_pixels import MAX_RASTER_PIXELS
@@ -39,6 +39,7 @@ from tests.pdf_fakes import (
     CAS_DC_PAGES,
     ConfigurablePdfRunner,
     FakePdfRunner,
+    object_json,
 )
 from tests.support import clean_case, live_test
 
@@ -647,14 +648,36 @@ class PdfConstraintTests(unittest.IsolatedAsyncioTestCase):
             options, runner=ConfigurablePdfRunner(outputs={"pdfdetach": "1 embedded files\n"})
         )
         self.assertEqual(incomplete["pdf.attachments_policy"].status, "inconclusive")
-        # PDF/UA-2 MathML associated XML files can be exempted explicitly.
+
+    async def test_accessibility_exception_needs_an_associated_mathml_filespec(self) -> None:
         mathml_opts = PdfInspectionOptions(
             forbid_attachments=True, allow_accessibility_associated_files=True
         )
+        inventory = "1 embedded files\n1: eq-001-mathml.xml\n"
+        document = json.loads(object_json())
+        objects = document["qpdf"][1]
+        catalog = objects["obj:1 0 R"]["value"]
+        catalog["/Names"] = {"/EmbeddedFiles": {"/Names": ["u:equation", "4 0 R"]}}
+        catalog["/StructTreeRoot"] = "8 0 R"
+        objects["obj:8 0 R"] = {"value": {"/Type": "/StructTreeRoot", "/K": "6 0 R"}}
+        objects["obj:4 0 R"] = {
+            "value": {
+                "/Type": "/Filespec",
+                "/UF": "u:eq-001-mathml.xml",
+                "/AFRelationship": "/Supplement",
+                "/EF": {"/F": "5 0 R"},
+            }
+        }
+        objects["obj:5 0 R"] = {
+            "stream": {"dict": {"/Type": "/EmbeddedFile", "/Subtype": "/application/mathml+xml"}}
+        }
+        objects["obj:6 0 R"] = {
+            "value": {"/Type": "/StructElem", "/S": "/Formula", "/AF": ["4 0 R"], "/P": "8 0 R"}
+        }
         exempt = await self.inspect(
             mathml_opts,
             runner=ConfigurablePdfRunner(
-                outputs={"pdfdetach": "1 embedded files\n1: eq-001-mathml.xml\n"}
+                outputs={"pdfdetach": inventory, "qpdf": json.dumps(document)}
             ),
         )
         self.assertEqual(exempt["pdf.attachments_policy"].status, "passed")
@@ -662,6 +685,116 @@ class PdfConstraintTests(unittest.IsolatedAsyncioTestCase):
             exempt["pdf.attachments_policy"].details["exempt_associated_files"],
             ["eq-001-mathml.xml"],
         )
+        duplicates = await self.inspect(
+            mathml_opts,
+            runner=ConfigurablePdfRunner(
+                outputs={
+                    "pdfdetach": "2 embedded files\n1: eq-001-mathml.xml\n2: eq-001-mathml.xml\n",
+                    "qpdf": json.dumps(document),
+                }
+            ),
+        )
+        self.assertEqual(duplicates["pdf.attachments_policy"].status, "inconclusive")
+        objects["obj:7 0 R"] = objects["obj:4 0 R"]
+        for owner, key, value in (
+            (catalog, "/StructTreeRoot", None),
+            (catalog, "/Names", {"/EmbeddedFiles": {"/Names": ["u:x", "4 0 R", "u:y", "7 0 R"]}}),
+            (catalog, "/Names", {}),
+            (objects["obj:6 0 R"]["value"], "/AF", None),
+            (objects["obj:6 0 R"]["value"], "/AF", []),
+            (objects["obj:6 0 R"]["value"], "/AF", ["7 0 R"]),
+            (objects["obj:6 0 R"]["value"], "/S", "/Figure"),
+            (objects["obj:4 0 R"]["value"], "/AFRelationship", "/Data"),
+            (objects["obj:4 0 R"]["value"], "/UF", "u:other.xml"),
+            (objects["obj:4 0 R"]["value"], "/UF", "b:6571"),
+            (objects["obj:4 0 R"]["value"], "/EF", {}),
+            (objects["obj:4 0 R"]["value"], "/EF", {"/F": "5 0 R", "/UF": "99 0 R"}),
+            (objects["obj:4 0 R"]["value"], "/EF", {"/F": {"/Type": "/EmbeddedFile"}}),
+            (objects["obj:5 0 R"]["stream"]["dict"], "/Subtype", "/application/zip"),
+            (objects, "obj:5 0 R", {"value": objects["obj:5 0 R"]["stream"]["dict"]}),
+        ):
+            with self.subTest(key=key, value=value):
+                original = owner[key]
+                owner[key] = value
+                result = await self.inspect(
+                    mathml_opts,
+                    runner=ConfigurablePdfRunner(
+                        outputs={"pdfdetach": inventory, "qpdf": json.dumps(document)}
+                    ),
+                )
+                owner[key] = original
+                finding = result["pdf.attachments_policy"]
+                self.assertEqual(finding.status, "inconclusive")
+                self.assertTrue(finding.incomplete)
+                self.assertEqual(finding.details["exempt_associated_files"], [])
+
+    async def test_unavailable_qpdf_is_identified_without_losing_the_attachment_list(self) -> None:
+        inventory = "1 embedded files\n1: formula.xml\n"
+        runner = ConfigurablePdfRunner(outputs={"pdfdetach": inventory})
+        original = runner.tool_version
+
+        async def probe(argv, work):
+            if argv[0] == "qpdf":
+                raise ToolUnavailableError("No qpdf", "qpdf")
+            return await original(argv, work)
+
+        with patch.object(runner, "tool_version", side_effect=probe):
+            findings = await self.inspect(
+                PdfInspectionOptions(
+                    forbid_attachments=True, allow_accessibility_associated_files=True
+                ),
+                runner=runner,
+            )
+        policy = findings["pdf.attachments_policy"]
+        self.assertEqual(policy.status, "inconclusive")
+        self.assertEqual(policy.details["missing_tools"], ["qpdf"])
+        self.assertEqual(findings["pdf.attachments"].details["inventory"], inventory)
+
+    async def test_ambiguous_attachment_rows_never_authorize_exemptions(self) -> None:
+        for row in ("1:  ", "2: skipped.xml", "unlabelled.xml"):
+            with self.subTest(row=row):
+                result = await self.inspect(
+                    PdfInspectionOptions(
+                        forbid_attachments=True, allow_accessibility_associated_files=True
+                    ),
+                    runner=ConfigurablePdfRunner(
+                        outputs={"pdfdetach": f"1 embedded files\n{row}\n"}
+                    ),
+                )
+                self.assertEqual(result["pdf.attachments_policy"].status, "inconclusive")
+                self.assertTrue(result["pdf.attachments_policy"].incomplete)
+
+    async def test_filename_alone_never_exempts_an_attachment(self) -> None:
+        options = PdfInspectionOptions(
+            forbid_attachments=True, allow_accessibility_associated_files=True
+        )
+        for inventory in ("0 embedded files\n", "1 embedded files\n1: notes.txt\n"):
+            runner = ConfigurablePdfRunner(outputs={"pdfdetach": inventory})
+            await self.inspect(options, runner=runner)
+            self.assertNotIn("qpdf", {argv[0] for argv, *_ in runner.calls})
+        for name in ("eq-mathml.xml", "equation.mml", "data.mathml", "unverified.xml"):
+            with self.subTest(name=name):
+                findings = await self.inspect(
+                    options,
+                    runner=ConfigurablePdfRunner(
+                        outputs={"pdfdetach": f"1 embedded files\n1: {name}\n"}, missing="qpdf"
+                    ),
+                )
+                policy = findings["pdf.attachments_policy"]
+                self.assertEqual(policy.status, "inconclusive")
+                self.assertTrue(policy.incomplete)
+                self.assertEqual(policy.details["unverified_xml_files"], [name])
+                self.assertEqual(findings["pdf.attachments"].status, "passed")
+        mixed = await self.inspect(
+            options,
+            runner=ConfigurablePdfRunner(
+                outputs={"pdfdetach": "2 embedded files\n1: eq.mml\n2: data.zip\n", "qpdf": "{}"}
+            ),
+        )
+        policy = mixed["pdf.attachments_policy"]
+        self.assertEqual(policy.status, "failed")
+        self.assertTrue(policy.incomplete)
+        self.assertEqual(policy.details["disallowed_count"], 1)
 
     async def test_each_configured_policy_is_inconclusive_when_pdfinfo_is_unavailable(self) -> None:
         options = PdfInspectionOptions(
@@ -831,6 +964,46 @@ class PdfConstraintTests(unittest.IsolatedAsyncioTestCase):
             options, runner=ConfigurablePdfRunner(outputs={"pdfinfo": "Pages: 1\n"})
         )
         self.assertEqual(missing_ver["pdf.version_policy"].status, "inconclusive")
+
+    async def test_pdf_version_checks_one_sided_limits_independently(self) -> None:
+        for options in (
+            PdfInspectionOptions(min_pdf_version="1.7"),
+            PdfInspectionOptions(max_pdf_version="1.5"),
+        ):
+            with self.subTest(options=options):
+                result = await self.inspect(
+                    options,
+                    runner=ConfigurablePdfRunner(
+                        outputs={"pdfinfo": "Pages: 1\nPDF version: 1.6\n"}
+                    ),
+                )
+                self.assertEqual(result["pdf.version_policy"].status, "failed")
+
+    async def test_unavailable_raster_metrics_are_counted_beyond_the_sample(self) -> None:
+        header = (
+            "page num type width height color comp bpc enc interp object ID "
+            "x-ppi y-ppi size ratio\n---\n"
+        )
+        rows = "".join(
+            f"1 {i} image 600 600 rgb 3 - jpeg no {i + 10} 0 0 300 - 12%\n" for i in range(12)
+        )
+        result = await self.inspect(
+            PdfInspectionOptions(
+                max_image_aspect_distortion=1.1,
+                max_image_bpc=8,
+                max_image_bytes=1024,
+                max_image_dpi=600,
+            ),
+            runner=ConfigurablePdfRunner(outputs={"pdfimages": header + rows}),
+        )
+        for rule in ("pdf.image_encoding_policy", "pdf.image_aspect_distortion"):
+            self.assertEqual(result[rule].status, "inconclusive")
+            self.assertTrue(result[rule].incomplete)
+        policy = result["pdf.image_encoding_policy"]
+        self.assertEqual(policy.details["unmeasured_count"], 12)
+        reported = _detail_list(policy, "unmeasured")
+        self.assertLess(len(reported), 12)
+        self.assertEqual(reported[0]["missing_metrics"], ["bpc", "size", "dpi"])
 
     async def test_image_aspect_distortion_encoding_and_mask_exclusion(self) -> None:
         header = (

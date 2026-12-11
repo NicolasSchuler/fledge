@@ -32,12 +32,13 @@ from ...core.languagetool_schema import (
     parse_languagetool_json,
 )
 from ...core.limits import MAX_FINDINGS_PER_RULE
-from ...core.options.online_options import FetchOutcome, NetworkFailure, OnlineOptions
+from ...core.options.online_options import OnlineOptions
 from ...core.options.prose_check_options import ProseCheckOptions
 from ...tex.expanded_document import ExpandedDocument
 from ...tex.prose_projection import extract_prose_projection
 from .findings import fetch_details, fetch_summary, outcome_suggestion
 from .http_session import Fetch, OnlineClient
+from .outcomes import FetchOutcome, NetworkFailure
 from .public_url import parse_languagetool_url, redact_url
 
 RULE_NAME = "online.languagetool"

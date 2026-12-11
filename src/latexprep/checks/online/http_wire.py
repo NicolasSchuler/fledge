@@ -16,7 +16,7 @@ import re
 from dataclasses import dataclass
 
 from ...core.limits import IO_CHUNK_BYTES, KIB
-from ...core.options.online_options import FetchOutcome, NetworkFailure
+from .outcomes import FetchOutcome, NetworkFailure
 from .public_url import Target
 
 # Longest status line, bytes of status line and headers together, and number of headers.

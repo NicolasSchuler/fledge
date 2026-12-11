@@ -9,6 +9,7 @@ for real section/figure/table/citation numbers when present and falls back to do
 from __future__ import annotations
 
 import re
+from bisect import bisect_right
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -70,8 +71,7 @@ _OPAQUE_ENVIRONMENTS = DRAWING_ENVIRONMENTS | frozenset(
     "IEEEeqnarray IEEEeqnarray* empheq mathpar prooftree "
     "tabular tabular* tabularx tabulary tabu longtable longtabu supertabular "
     "xtabular array tblr longtblr talltblr thebibliography algorithmicx "
-    "verbatim verbatim* lstlisting minted comment IEEEkeywords keywords "
-    "filecontents filecontents*".split()
+    "IEEEkeywords keywords filecontents filecontents*".split()
 )
 
 _ZERO_ARG_BARRIER_COMMANDS = frozenset(
@@ -483,17 +483,46 @@ def _subtract_exclusions(
     return pieces
 
 
+def _literal_block_spans(source: ParsedSource, start: int, end: int) -> list[tuple[int, int]]:
+    r"""Find literal environments and multiline literals intersecting a raw source slice.
+
+    The lexer blanks both the body and its delimiters, so the expanded command
+    stream has no ``\begin`` or ``\end`` to search. Inline literals remain atomic slots.
+
+    Args:
+        source: The file that owns the offsets.
+        start: The slice's first character.
+        end: The exclusive end of the slice.
+
+    Returns:
+        The ordered source ranges that cannot be included in editable blocks.
+    """
+    spans = []
+    first = bisect_right(source.regions, start, key=lambda region: region.end)
+    for index in range(first, len(source.regions)):
+        region = source.regions[index]
+        if region.start >= end:
+            break
+        if region.is_environment(source.text) or (
+            region.kind == "literal" and source.text.find("\n", region.start, region.end) >= 0
+        ):
+            spans.append((region.start, region.end))
+    return spans
+
+
 def _emit_segment_paragraphs(state: _WalkState, seg: SourceSegment, sub_s: int, sub_e: int) -> None:
     """Emit trimmed paragraphs from one segment slice ``[sub_s, sub_e)``."""
     source = state.expanded.graph.sources[seg.path]
     src_s = seg.source_start + (sub_s - seg.start)
     src_e = seg.source_start + (sub_e - seg.start)
-    for para_s, para_e in _split_tex_paragraphs(
-        source.text[src_s:src_e], source.masked[src_s:src_e], src_s
-    ):
-        trimmed = _trim_paragraph_span(source, para_s, para_e)
-        if trimmed is not None:
-            _append_prose_block(state, source, seg.path, trimmed[0], trimmed[1])
+    literals = _literal_block_spans(source, src_s, src_e)
+    for start, end in _subtract_exclusions(src_s, src_e, literals):
+        for para_s, para_e in _split_tex_paragraphs(
+            source.text[start:end], source.masked[start:end], start
+        ):
+            trimmed = _trim_paragraph_span(source, para_s, para_e)
+            if trimmed is not None:
+                _append_prose_block(state, source, seg.path, trimmed[0], trimmed[1])
 
 
 def _emit_prose_gap(

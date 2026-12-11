@@ -1,20 +1,23 @@
-"""Path validation, symlink refusal, active-pointer confinement and atomic file writes.
+"""Path validation, symlink refusal, active-pointer confinement and destination checks.
 
 Private helper for ``workflow.twin``: normalizes input sources, validates export and
 patch destinations against input aliases and symlinks, reads project-confined sidecar
-pointers, resolves paired manifest/twin selections, and publishes atomic files safely.
+pointers, resolves paired manifest/twin selections, and checks that outputs remain disjoint.
 """
 
 from __future__ import annotations
 
 import json
-import os
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from ..core.errors import PreparationError, RequestError
-from ..core.file_safety import read_regular_file, write_sibling_temporary
+from ..core.file_safety import (
+    FileIdentity,
+    read_regular_file,
+    regular_file_identity,
+)
 from ..core.path_safety import is_relative_posix_path
 from ..core.twin_model import (
     MAX_TWIN_MANIFEST_BYTES,
@@ -34,6 +37,23 @@ class ResolvedTwinTarget:
     manifest_path: Path
     manifest: TwinManifest
     manifest_is_implicit: bool
+    manifest_identity: FileIdentity
+
+    def recorded_twin(self, root: Path) -> Path | None:
+        """Return the in-project twin paired with the manifest, even on an external edit."""
+        name = self.manifest.twin_path
+        if is_relative_posix_path(name, normalized=True, characters="no_controls"):
+            return root / name
+        return None
+
+    def is_active_pair(self, root: Path) -> bool:
+        """Only the project's active pointer can authorize refreshing a different twin."""
+        twin, manifest, main = _read_active_pointer(root)
+        return (
+            twin == self.recorded_twin(root)
+            and manifest == self.manifest_path.resolve()
+            and main == self.manifest.main_file
+        )
 
 
 def normalize_source_input(source: Path, main: str | None) -> tuple[Path, str | None, bool]:
@@ -77,43 +97,6 @@ def ensure_link_free_dir(root: Path, rel_parts: Sequence[str], *, private: bool 
         elif not current.is_dir():
             raise PreparationError(f"Expected a directory at {current}, found a file.")
     return current
-
-
-def atomic_write_bytes(
-    destination: Path,
-    data: bytes,
-    *,
-    private: bool = False,
-    mode: int | None = None,
-    no_clobber: bool = False,
-) -> None:
-    """Atomically stage and publish ``data`` at ``destination`` without following symlinks."""
-    if destination.is_symlink():
-        raise PreparationError(f"Refused to write through symbolic link: {destination}")
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    tmp = write_sibling_temporary(destination, data, private=private)
-    try:
-        if mode is not None:
-            tmp.chmod(mode)
-        if no_clobber:
-            os.link(tmp, destination, follow_symlinks=False)
-            tmp.unlink(missing_ok=True)
-        else:
-            tmp.replace(destination)
-    except BaseException:
-        tmp.unlink(missing_ok=True)
-        raise
-
-
-def atomic_write_text(
-    destination: Path,
-    text: str,
-    *,
-    private: bool = False,
-    no_clobber: bool = False,
-) -> None:
-    """Atomically stage and publish UTF-8 ``text`` at ``destination``."""
-    atomic_write_bytes(destination, text.encode("utf-8"), private=private, no_clobber=no_clobber)
 
 
 def sidecar_manifest_name(twin_label: str) -> str:
@@ -161,6 +144,73 @@ def default_twin_paths(
     return twin_dest, manifest_dest, twin_label, pointer, in_project_both
 
 
+def _overlap(first: Path, second: Path) -> bool:
+    """Detect nested paths, identical names and aliases of existing files."""
+    return (
+        first.is_relative_to(second)
+        or second.is_relative_to(first)
+        or (first.exists() and second.exists() and first.samefile(second))
+    )
+
+
+def _protected_input(
+    dest: Path, source: Path, files: Mapping[str, object], *, is_dir: bool
+) -> bool:
+    """Keep the original archive or the project's source files outside the write set."""
+    if not is_dir:
+        return _overlap(dest, source)
+    if source.is_relative_to(dest):
+        return True
+    if not dest.exists():
+        return False
+    return any(_overlap(dest, source / rel) for rel in files)
+
+
+def _check_project_export(root: Path, twin: Path, manifest: Path) -> None:
+    """Keep an explicit force operation from replacing unrelated project files."""
+    active_twin, active_manifest, _ = _read_active_pointer(root)
+    if manifest.is_file():
+        try:
+            previous = manifest_from_json(
+                read_regular_file(manifest, MAX_TWIN_MANIFEST_BYTES).decode()
+            )
+        except (OSError, UnicodeError, PreparationError):
+            pass
+        else:
+            if (root / previous.twin_path).resolve() == twin:
+                return
+    for dest, active, suffixes in (
+        (twin, active_twin, (".twin.txt", ".twin.md")),
+        (manifest, active_manifest, (".manifest.json", ".fledge-twin.json")),
+    ):
+        if (
+            dest.is_relative_to(root)
+            and dest.exists()
+            and dest != active
+            and not dest.name.endswith(suffixes)
+        ):
+            raise RequestError(
+                f"Export would replace an unrelated project file: {dest}",
+                "Choose a new file, a paired twin output or a path outside the project.",
+            )
+
+
+def _check_writable_file_path(dest: Path, label: str) -> None:
+    """Require ``dest`` to name a file path below an existing directory."""
+    existing = next((parent for parent in dest.parents if parent.exists()), None)
+    if existing is None or not existing.is_dir():
+        raise RequestError(
+            f"Expected a directory at {existing}; {label} needs a file path below a directory: "
+            f"{dest}",
+            f"Choose a file path below a directory for {label}.",
+        )
+    if dest.is_dir():
+        raise RequestError(
+            f"{label} needs a file path, not a directory: {dest}",
+            f"Choose a file path below a directory for {label}.",
+        )
+
+
 def validate_export_destinations(
     resolved_src: Path,
     source_files: Mapping[str, object],
@@ -170,28 +220,32 @@ def validate_export_destinations(
     *,
     is_dir: bool,
     force: bool,
+    aux: Path | None = None,
 ) -> None:
     """Reject input-file collisions, destination aliasing and unauthorized overwrites."""
     refuse_symlink_target(twin_dest, "--output")
     refuse_symlink_target(manifest_dest, "--manifest")
-    if twin_dest == manifest_dest:
+    if _overlap(twin_dest, manifest_dest):
         raise RequestError(
             "Twin output path and manifest path must be distinct.",
             "Choose separate paths for --output and --manifest.",
         )
-    if pointer is not None and (twin_dest == pointer or manifest_dest == pointer):
+    if pointer is not None and (_overlap(twin_dest, pointer) or _overlap(manifest_dest, pointer)):
         raise RequestError(
             "Output path collides with Fledge's active twin pointer.",
             "Choose a different --output or --manifest path.",
         )
-    if is_dir:
-        protected = {(resolved_src / rel).resolve() for rel in source_files}
-        for label, dest in (("--output", twin_dest), ("--manifest", manifest_dest)):
-            if dest in protected or dest == resolved_src:
-                raise RequestError(
-                    f"{label} points at a manuscript source file: {dest}",
-                    f"Choose a destination outside the source files for {label}.",
-                )
+    for label, dest in (("--output", twin_dest), ("--manifest", manifest_dest)):
+        _check_writable_file_path(dest, label)
+        if _protected_input(dest, resolved_src, source_files, is_dir=is_dir) or (
+            aux is not None and _overlap(dest, aux.resolve())
+        ):
+            raise RequestError(
+                f"{label} points at a manuscript source file: {dest}",
+                f"Choose a destination outside the source files for {label}.",
+            )
+    if is_dir and force:
+        _check_project_export(resolved_src, twin_dest, manifest_dest)
     if twin_dest.exists() and not force:
         raise RequestError(
             f"Twin file already exists: {twin_dest}",
@@ -303,7 +357,7 @@ def _select_manifest_path(
     """Select the manifest path and whether it came from an implicit project pointer."""
     if manifest_override is not None:
         refuse_symlink_target(manifest_override, "--manifest")
-        return manifest_override, False
+        return manifest_override.parent.resolve() / manifest_override.name, False
     if twin_override is not None:
         found = _manifest_for_twin_override(
             resolved_src, twin_override, requested_main, active_manifest, is_dir=is_dir
@@ -361,6 +415,7 @@ def resolve_existing_manifest_and_twin(
         )
     read_root = resolved_src if manifest_is_implicit else None
     try:
+        manifest_identity = regular_file_identity(manifest_path)
         raw_json = read_regular_file(manifest_path, MAX_TWIN_MANIFEST_BYTES, root=read_root).decode(
             "utf-8"
         )
@@ -376,7 +431,7 @@ def resolve_existing_manifest_and_twin(
 
     if twin_override is not None:
         refuse_symlink_target(twin_override, "--twin")
-        twin_path = twin_override
+        twin_path = twin_override.parent.resolve() / twin_override.name
     elif (
         is_relative_posix_path(manifest.twin_path, normalized=True, characters="no_controls")
         and is_dir
@@ -399,25 +454,59 @@ def resolve_existing_manifest_and_twin(
         manifest_path=manifest_path,
         manifest=manifest,
         manifest_is_implicit=manifest_is_implicit,
+        manifest_identity=manifest_identity,
     )
 
 
-def validate_patch_out(
-    patch_out: Path,
+def _protected_twin_paths(
+    resolved_src: Path,
+    target: ResolvedTwinTarget,
+    *,
+    is_dir: bool,
+) -> set[Path]:
+    """Include both the selected pair and any independent active pair."""
+    protected = {target.twin_path.resolve(), target.manifest_path.resolve()}
+    if aux := target.manifest.options.aux_used:
+        if Path(aux).is_absolute():
+            protected.add(Path(aux).resolve())
+        elif is_dir and is_relative_posix_path(aux, normalized=True, characters="no_controls"):
+            protected.add((resolved_src / aux).resolve())
+    if is_dir:
+        protected.add(resolved_src / TWIN_SIDECAR_DIR / TWIN_ACTIVE_POINTER)
+        protected.update(path for path in _read_active_pointer(resolved_src)[:2] if path)
+        if recorded := target.recorded_twin(resolved_src):
+            protected.add(recorded.resolve())
+    return protected
+
+
+def validate_sync_destinations(
+    patch_out: Path | None,
+    output: Path | None,
     resolved_src: Path,
     target: ResolvedTwinTarget,
     *,
     is_dir: bool,
     force: bool,
-) -> Path:
-    """Validate ``--patch-out`` destination against symlinks, input aliases and clobbering."""
+) -> Path | None:
+    """Keep the patch, published copy and all inputs disjoint, even with ``--force``."""
+    protected = _protected_twin_paths(resolved_src, target, is_dir=is_dir)
+    if output is not None and any(_overlap(output, path) for path in protected):
+        raise RequestError(
+            "--output contains a twin input.",
+            "Choose a directory separate from the input twin and manifest.",
+        )
+    if patch_out is None:
+        return None
     refuse_symlink_target(patch_out, "--patch-out")
     dest = patch_out.parent.resolve() / patch_out.name
-    protected = {target.twin_path.resolve(), target.manifest_path.resolve()}
-    if is_dir:
-        protected.add(resolved_src)
-        protected.update((resolved_src / rel).resolve() for rel in target.manifest.source_files)
-    if dest in protected:
+    if output is not None and _overlap(dest, output):
+        raise RequestError(
+            "--patch-out overlaps --output.",
+            "Choose a patch file outside the output directory.",
+        )
+    if any(_overlap(dest, path) for path in protected) or _protected_input(
+        dest, resolved_src, target.manifest.source_files, is_dir=is_dir
+    ):
         raise RequestError(
             f"--patch-out points at an input or twin file: {dest}",
             "Choose a separate path for --patch-out.",
@@ -427,4 +516,15 @@ def validate_patch_out(
             f"Patch output file already exists: {dest}",
             "Pass --force to overwrite it, or choose a new path with --patch-out.",
         )
+    if (
+        is_dir
+        and dest.is_relative_to(resolved_src)
+        and dest.exists()
+        and dest.suffix.lower() not in {".patch", ".diff"}
+    ):
+        raise RequestError(
+            f"--patch-out would replace a project file: {dest}",
+            "Choose a new file or a separate .patch or .diff file.",
+        )
+    _check_writable_file_path(dest, "--patch-out")
     return dest

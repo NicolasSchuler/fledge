@@ -24,17 +24,14 @@ from ..workspace.import_budget import ImportLimits
 from ..workspace.project import ImportedProject, import_project
 from ..workspace.project_archive import create_archive
 from .document_builds import ARCHIVE, build_stage
-from .document_tasks import (
-    FinalExtraction,
-    TaskName,
-    final_verification_tasks,
-    prepared_submission_options,
-)
+from .document_tasks import FinalExtraction, TaskName
 from .job_context import JobContext
 from .job_report import is_blocked, record_findings
+from .pdf_tasks import final_pdf_tasks
 from .publication import VerifiedPackage
-from .scheduler import Scheduler, TaskPayload, TaskResult
-from .task_reporting import PackageLayout, TaskReporter
+from .scheduler import Scheduler, TaskResult
+from .source_tasks import final_source_tasks, prepared_submission_options
+from .task_reporting import DocumentPayload, PackageLayout, TaskReporter
 
 _PREPARED_SUBMISSION_STAGE = "prepared submission checks"
 _ARCHIVE_POLICY_STAGE = "archive"
@@ -83,7 +80,7 @@ class PackageVerification:
     context: JobContext
     reporter: TaskReporter
     scheduler: Scheduler
-    results: Mapping[str, TaskResult[TaskPayload]]
+    results: Mapping[str, TaskResult[DocumentPayload]]
     reference: Path | None
 
     def _blocked(self) -> bool:
@@ -237,7 +234,9 @@ class PackageVerification:
                 frozenset(final.recorder_project_inputs) if final.recorder_complete else None
             ),
         )
-        await self.scheduler.execute(final_verification_tasks(context, extraction))
+        await self.scheduler.execute(
+            [*final_source_tasks(context, extraction), *final_pdf_tasks(context, extraction)]
+        )
         # The extraction's source analysis is not needed again; free its graph.
         context.sources.clear()
         inspection = self.results.get(TaskName.FINAL_PDF_INSPECTION)

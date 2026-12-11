@@ -27,6 +27,7 @@ from tests.support import (
     RecordedBuild,
     controlled_backends,
     directory_contents,
+    passed_comparison,
 )
 
 
@@ -108,8 +109,7 @@ class PreparationInventoryTests(AsyncProjectTestCase):
             trace: Whether each build traces ``main.tex`` and ``sections/body.tex`` as its project
                 inputs; without a trace a build reports none.
             previews: The PDF preview store, or ``None``.
-            compare: The side effect of the PDF comparison, or ``None`` for a comparison without
-                findings.
+            compare: The side effect of the PDF comparison, or ``None`` for a complete match.
 
         Returns:
             The report of the job.
@@ -117,7 +117,8 @@ class PreparationInventoryTests(AsyncProjectTestCase):
         selected = {"main.tex", "sections/body.tex"} if trace else None
         build = RecordedBuild({"main.tex": (selected,) * 4})
         backends = controlled_backends(
-            build=build.__call__, compare_pdfs=AsyncMock(side_effect=compare, return_value=[])
+            build=build.__call__,
+            compare_pdfs=AsyncMock(side_effect=compare, return_value=passed_comparison()),
         )
         report = await run_job(
             JobRequest(

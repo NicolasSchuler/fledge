@@ -26,9 +26,9 @@ from enum import StrEnum
 from itertools import pairwise
 from typing import Final, NamedTuple
 
-from .cancellation import cancellation_point
-from .errors import PreparationError
-from .limits import CANCELLATION_STRIDE_CHARS, MIB
+from ...core.cancellation import cancellation_point
+from ...core.errors import PreparationError
+from ...core.limits import CANCELLATION_STRIDE_CHARS, MIB
 
 
 @dataclass(frozen=True, slots=True)

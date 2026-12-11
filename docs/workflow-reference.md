@@ -183,7 +183,13 @@ strict boundary to native tool configuration files:
     `svg_export_pdf_version` (`"1.4"` / `"1.5"`), `svg_export_text_to_path`,
     `svg_export_area` (`"page"` / `"drawing"`), `svg_export_dpi` (72–1200, default 300;
     SVG XML pre-scan rejects DTD/ENTITY/XInclude, external URIs, and unbundled relative
-    artwork references).
+    artwork references). For format changes, Fledge checks which figure each
+    literal reference resolves to before and after the proposed rewrite.
+    Incomplete analysis, ambiguous paths or a new file that would hide a
+    different figure leave the original in place with an inconclusive finding.
+    SVG conversion supports active literal references relative to the main
+    document. A converter must produce a recognizable file of the requested
+    type. This format check does not verify how the figure looks.
 - **Validated allowlist and clean re-serialization** (`.chktexrc`, `tex-fmt.toml`,
   `typos.toml`, `.vale.ini`, `proselint.json`): Fledge parses the project file within
   size and symlink bounds, refuses unsafe keys or modes, layers `fledge.toml` settings

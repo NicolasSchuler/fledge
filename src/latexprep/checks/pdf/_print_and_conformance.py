@@ -27,9 +27,7 @@ from ...runtime.jvm_launcher import (
     JVM_MIN_MEMORY_MB,
     JVM_OPEN_FILES,
     build_verapdf_jvm_argv,
-    resolve_verapdf_jvm,
 )
-from ...runtime.runner import ToolRunner
 from .geometry import finite_number
 from .qpdf_graph import QpdfObjectGraph
 from .tool_output import TracedDocument
@@ -260,7 +258,8 @@ async def measure_verapdf_conformance(
     jvm_tmp.mkdir(parents=True, exist_ok=True)
     (jvm_home / "verapdf" / "config").mkdir(parents=True, exist_ok=True)
     try:
-        spec = resolve_verapdf_jvm() if isinstance(session.runner, ToolRunner) else None
+        resolve_jvm = session.runner.launch_capabilities.resolve_verapdf_jvm
+        spec = resolve_jvm() if resolve_jvm is not None else None
     except ToolUnavailableError as error:
         return [unavailable_finding(PdfRule.VERAPDF_CONFORMANCE, error)]
     if spec is not None:

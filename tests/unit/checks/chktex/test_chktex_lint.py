@@ -28,9 +28,10 @@ from latexprep.runtime.runner import ToolRunner
 from latexprep.runtime.sandbox import BubblewrapSandbox, SeatbeltSandbox
 from latexprep.runtime.tool_launch import create_tool_environment
 from latexprep.runtime.toolchain import Toolchain, install_hint
-from latexprep.workflow.document_tasks import TaskName, source_analysis_tasks
+from latexprep.workflow.document_tasks import TaskName
 from latexprep.workflow.job_context import JobCommand, JobContext, JobRequest
 from latexprep.workflow.scheduler import TaskResult, TaskStatus
+from latexprep.workflow.source_tasks import source_analysis_tasks
 from latexprep.workflow.task_reporting import TaskReporter
 from tests.fakes import FakeCommandRunner, Reply, ToolCall
 from tests.support import AsyncProjectTestCase, ProjectTestCase
@@ -370,7 +371,6 @@ class ChktexSchedulingTests(AsyncProjectTestCase):
             work,
             cast(ToolRunner, FakeCommandRunner({"chktex": ties_before_citations})),
             ResourceBudget(2, 2048),
-            lambda _message: None,
         )
 
     def task_names(self, context: JobContext, main: str | None = "main.tex") -> list[str]:

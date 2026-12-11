@@ -20,6 +20,7 @@ from enum import Enum, auto
 from pathlib import Path
 from typing import NamedTuple
 
+from ..core.cancellation import cancellation_point
 from ..core.errors import PreparationError
 from ..core.file_safety import FileTooLargeError, open_regular_file, read_regular_file
 from ..core.path_safety import is_link_free_regular_file
@@ -376,16 +377,14 @@ def _parse_recorder_row(
 
 
 def read_recorder_trace(path: Path, root: Path, cwd: Path, max_bytes: int) -> RecorderTrace:
-    """Read the recorder once; only an absent, foreign or oversized file is refused.
+    """Read the recorder once, retaining INPUT rows even in a malformed trace.
 
-    Every INPUT row is kept even when the trace is malformed, so build checks
-    still see what was read; the first defect withholds submission evidence.
+    Build checks use these inputs. The first defect withholds submission evidence.
 
     Args:
         path: The recorder file.
         root: The directory from which no link may lead to ``path``.
-        cwd: The build directory: relative paths are read from it, and the recorded
-            working directory must match it.
+        cwd: Base for relative paths, which the recorded working directory must match.
         max_bytes: The most bytes the recorder may hold.
 
     Returns:
@@ -410,6 +409,7 @@ def read_recorder_trace(path: Path, root: Path, cwd: Path, max_bytes: int) -> Re
     inputs: list[RecordedPath] = []
     outputs: set[Path] = set()
     for number, row in enumerate(rows, 1):
+        cancellation_point()
         parsed = _parse_recorder_row(row, number, cwd, defects)
         if parsed is None:
             continue
@@ -533,6 +533,7 @@ def _parse_latexmk_database(rows: list[str]) -> list[_LatexmkRule]:
     rules: list[_LatexmkRule] = []
     section = _DatabaseSection.START
     for number, raw in enumerate(rows[1:], 2):
+        cancellation_point()
         row = raw.strip()
         if header := _HEADER.fullmatch(row):
             if section not in {_DatabaseSection.START, _DatabaseSection.REWRITTEN}:
@@ -682,6 +683,7 @@ def _merge_rule_evidence(
         kept = preserved.get(rule.name)
         observed.generated.update(path for path in destinations if path != kept)
         for filename, producer in rule.inputs:
+            cancellation_point()
             path = _absolute_path(filename, cwd)
             observed.inputs.add(path)
             if producer and producer not in never_ran and path != preserved.get(producer):
@@ -787,9 +789,8 @@ def _classify_output_path(
 def _classify_inputs(request: DependencyRequest, observed: _ObservedPaths) -> _ClassifiedInputs:
     """Sort every input into an original project file, a generated file or a toolchain file.
 
-    The build's own tool state counts as toolchain: the font cache luaotfload writes
-    under ``TEXMFVAR`` and reads back is neither an original input nor a generated
-    file to ship.
+    Tool state such as the luaotfload font cache under ``TEXMFVAR`` counts as toolchain
+    input and stays out of the submission.
 
     Args:
         request: The finished build.
@@ -809,6 +810,7 @@ def _classify_inputs(request: DependencyRequest, observed: _ObservedPaths) -> _C
     owned = set(request.owned_inputs)
     result = _ClassifiedInputs()
     for path in sorted(observed.inputs):
+        cancellation_point()
         if path.is_relative_to(layout.project):
             _classify_project_path(layout, path, observed, result)
         elif path.is_relative_to(layout.output):

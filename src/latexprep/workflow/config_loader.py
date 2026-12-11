@@ -10,8 +10,8 @@ from __future__ import annotations
 
 import re
 import tomllib
-from collections.abc import Mapping, Sequence
-from dataclasses import replace
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -38,7 +38,7 @@ from ..core.settings import (
     TOP_LEVEL_FIELDS,
     Settings,
 )
-from ..workspace.config_discovery import read_settings_file
+from ..workspace.config_discovery import ConfigSelection, read_settings_file
 from ..workspace.presets import preset_values
 from .check_policy import unselected_policy_updates
 
@@ -433,6 +433,55 @@ def load_settings(
     return _settings_from_values(values, overrides, path=path, preset=preset)
 
 
+@dataclass(frozen=True, slots=True)
+class ResolvedSettings:
+    """Validated settings and the file used to derive them.
+
+    Attributes:
+        settings: The settings authorized for the job.
+        config_path: The chosen file, or ``None`` if no file applies.
+    """
+
+    settings: Settings
+    config_path: Path | None
+
+
+def load_project_settings(
+    selection: ConfigSelection,
+    overrides: Mapping[str, object],
+    *,
+    preset: str | Sequence[str] | None = None,
+    online: bool | None = None,
+) -> ResolvedSettings:
+    """Validate and authorize a single snapshot of the selected project settings.
+
+    Only the project's own choices require the discovery guard. The effective online
+    flag also matters because a user can enable a service configured by the project.
+
+    Args:
+        selection: The settings file and how it was selected.
+        overrides: Top-level values supplied by the caller.
+        preset: Optional preset names to apply before the file.
+        online: The caller's online or offline choice, if any.
+
+    Returns:
+        The authorized settings and their source.
+
+    Raises:
+        PreparationError: The settings cannot be read or validated.
+        RequestError: The file requires explicit trust.
+    """
+    raw = selection.read()
+    settings = _settings_from_values(raw, overrides, path=selection.path, preset=preset)
+    if online is not None:
+        settings = replace(settings, online_checks=replace(settings.online_checks, online=online))
+    if selection.autodiscovered and selection.path is not None:
+        _check_autodiscovered_values(
+            selection.path, raw, effective_online=settings.online_checks.online
+        )
+    return ResolvedSettings(settings, selection.path)
+
+
 def _outside_config_root(raw_path: object, config_root: Path) -> bool:
     """Return whether a raw configured path resolves outside ``config_root``."""
     if not isinstance(raw_path, str):
@@ -440,36 +489,66 @@ def _outside_config_root(raw_path: object, config_root: Path) -> bool:
     return not (config_root / Path(raw_path).expanduser()).resolve().is_relative_to(config_root)
 
 
-def _check_autodiscovered_paths(
+def _refuse_outside_root(
     config_path: Path,
-    pdf_table: Mapping[str, object],
-    prose_table: Mapping[str, object],
+    config_root: Path,
+    setting: str,
+    paths: Iterable[object],
 ) -> None:
+    """Reject any configured host path in ``paths`` that escapes ``config_root``."""
+    if any(_outside_config_root(item, config_root) for item in paths):
+        raise RequestError(
+            f"Auto-discovered settings file {config_path.name!r} cannot point "
+            f"{setting} outside the project directory.",
+            f"Pass --config {config_path} explicitly to trust external paths, or "
+            f"keep {setting} inside the project folder.",
+        )
+
+
+def _check_autodiscovered_paths(config_path: Path, raw: Mapping[str, object]) -> None:
     """Refuse host filesystem path escapes in an auto-discovered project settings file."""
     config_root = config_path.parent.resolve()
-    if _outside_config_root(pdf_table.get("ink_coverage_icc_profile"), config_root):
-        raise RequestError(
-            f"Auto-discovered settings file {config_path.name!r} cannot point "
-            "pdf_checks.ink_coverage_icc_profile outside the project directory.",
-            f"Pass --config {config_path} explicitly to trust external profile paths, or "
-            "keep pdf_checks.ink_coverage_icc_profile inside the project folder.",
-        )
-    if _outside_config_root(prose_table.get("vale_styles_path"), config_root):
-        raise RequestError(
-            f"Auto-discovered settings file {config_path.name!r} cannot point "
-            "prose_checks.vale_styles_path outside the project directory.",
-            f"Pass --config {config_path} explicitly to trust external style paths, or "
-            "keep prose_checks.vale_styles_path inside the project folder.",
-        )
+    pdf_raw = raw.get("pdf_checks")
+    pdf_table: Mapping[str, object] = pdf_raw if isinstance(pdf_raw, dict) else {}
+    prose_raw = raw.get("prose_checks")
+    prose_table: Mapping[str, object] = prose_raw if isinstance(prose_raw, dict) else {}
+    workflow_raw = raw.get("workflow")
+    workflow_table: Mapping[str, object] = workflow_raw if isinstance(workflow_raw, dict) else {}
+    sub_raw = raw.get("submission_checks")
+    sub_table: Mapping[str, object] = sub_raw if isinstance(sub_raw, dict) else {}
+
+    _refuse_outside_root(
+        config_path,
+        config_root,
+        "pdf_checks.ink_coverage_icc_profile",
+        (pdf_table.get("ink_coverage_icc_profile"),),
+    )
+    _refuse_outside_root(
+        config_path,
+        config_root,
+        "prose_checks.vale_styles_path",
+        (prose_table.get("vale_styles_path"),),
+    )
     hunspell_paths = prose_table.get("hunspell_dictionary_paths")
-    if isinstance(hunspell_paths, list) and any(
-        _outside_config_root(item, config_root) for item in hunspell_paths
-    ):
-        raise RequestError(
-            f"Auto-discovered settings file {config_path.name!r} cannot point "
-            "prose_checks.hunspell_dictionary_paths outside the project directory.",
-            f"Pass --config {config_path} explicitly to trust external dictionary paths, or "
-            "keep prose_checks.hunspell_dictionary_paths inside the project folder.",
+    if isinstance(hunspell_paths, (list, tuple)):
+        _refuse_outside_root(
+            config_path, config_root, "prose_checks.hunspell_dictionary_paths", hunspell_paths
+        )
+    documents = workflow_table.get("documents")
+    if isinstance(documents, (list, tuple)):
+        _refuse_outside_root(
+            config_path,
+            config_root,
+            "workflow.documents.reference_pdf",
+            (doc.get("reference_pdf") for doc in documents if isinstance(doc, dict)),
+        )
+    templates = sub_table.get("template_references")
+    if isinstance(templates, (list, tuple)):
+        _refuse_outside_root(
+            config_path,
+            config_root,
+            "submission_checks.template_references",
+            (pair[1] for pair in templates if isinstance(pair, (list, tuple)) and len(pair) == 2),
         )
 
 
@@ -480,9 +559,8 @@ def check_autodiscovered_config_safety(
 ) -> None:
     """Refuse privilege- or boundary-expanding settings in an auto-discovered config file.
 
-    Inspects the raw TOML table of ``config_path`` directly so CLI overrides and explicit
-    ``--preset`` layers are never falsely attributed to an auto-discovered project config,
-    and valid ``fledge.toml`` + CLI override combinations never fail standalone parsing.
+    This standalone check reads the current file. Use :func:`load_project_settings` to
+    validate and authorize the settings used for a job together.
 
     Args:
         config_path: Auto-discovered project settings file (not passed via ``--config``).
@@ -492,13 +570,28 @@ def check_autodiscovered_config_safety(
         RequestError: The auto-discovered file requests prose upload, custom LanguageTool
             endpoints, executable veraPDF XML profiles, or out-of-project host paths.
     """
-    raw = read_settings_file(config_path)
+    _check_autodiscovered_values(
+        config_path, read_settings_file(config_path), effective_online=effective_online
+    )
+
+
+def _check_autodiscovered_values(
+    config_path: Path, raw: Mapping[str, object], *, effective_online: bool
+) -> None:
+    """Check only the project's own values before permitting a job to use them.
+
+    Args:
+        config_path: The discovered file.
+        raw: The table used to build the settings, before presets and overrides.
+        effective_online: Whether online checks are active for this command.
+
+    Raises:
+        RequestError: The project requests privileges requiring explicit trust.
+    """
     online_raw = raw.get("online_checks")
     online_table: Mapping[str, object] = online_raw if isinstance(online_raw, dict) else {}
     pdf_raw = raw.get("pdf_checks")
     pdf_table: Mapping[str, object] = pdf_raw if isinstance(pdf_raw, dict) else {}
-    prose_raw = raw.get("prose_checks")
-    prose_table: Mapping[str, object] = prose_raw if isinstance(prose_raw, dict) else {}
 
     raw_online_lt = bool(online_table.get("online_languagetool"))
     raw_online = bool(online_table.get("online"))
@@ -520,7 +613,7 @@ def check_autodiscovered_config_safety(
             f"Pass --config {config_path} explicitly to trust a custom veraPDF profile, or "
             "use a built-in pdf_checks.verapdf_profile flavour.",
         )
-    _check_autodiscovered_paths(config_path, pdf_table, prose_table)
+    _check_autodiscovered_paths(config_path, raw)
 
 
 def parse_settings_text(text: str, path: Path) -> Settings:

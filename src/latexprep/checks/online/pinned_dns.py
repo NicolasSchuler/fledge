@@ -17,8 +17,8 @@ import sys
 from collections.abc import Awaitable, Callable
 
 from ...core.cancellation import complete_despite_cancellation
-from ...core.options.online_options import FetchOutcome, NetworkFailure
 from ...runtime.process_control import kill_unfinished, start_process
+from .outcomes import FetchOutcome, NetworkFailure
 from .public_url import require_public_ip
 
 Resolver = Callable[[str, int], Awaitable[tuple[str, ...]]]

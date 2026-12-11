@@ -15,7 +15,7 @@ from unittest.mock import AsyncMock, patch
 from latexprep import __version__
 from latexprep.checks.online.http_session import ConnectFailure, OnlineClient
 from latexprep.checks.online.http_wire import Response
-from latexprep.core.options.online_options import NetworkFailure
+from latexprep.checks.online.outcomes import NetworkFailure
 from latexprep.core.resource_budget import ResourceBudget
 from tests.online_support import (
     PUBLIC_ADDRESS,

@@ -197,6 +197,11 @@ wrote.
 counts results that reached no decision: it can also mark a confirmed failure.
 Such a failure can be neither accepted nor suppressed.
 
+For example, the rendered text-size check (`PDF202`) counts all violations and
+records affected pages and unmeasured pages separately. The displayed examples
+can be a shorter list. An archive also needs complete results for page count,
+text and rendering comparisons. A missing comparison blocks preparation.
+
 ### What stays stable
 
 `schema_version` increases only when a field is removed, renamed or changes
@@ -230,6 +235,11 @@ each check has these fields:
 | `documentation_url` | Its entry in the [check catalogue](checks.md) |
 
 ## Redaction
+
+The twin commands also redact their terminal, compact and JSON reports. When
+using the Python API, call `redacted_copy()` before displaying a twin report or
+`to_dict()` for its JSON data. The original report fields and a patch written
+with `--patch-out` can contain raw source text.
 
 Every format redacts known credential patterns and credential-bearing URLs,
 including in settings, tool lists and diffs. A plain URL user name

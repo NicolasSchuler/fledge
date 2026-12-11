@@ -8,13 +8,13 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 from latexprep.checks.online.http_session import OnlineClient
+from latexprep.checks.online.outcomes import FetchOutcome, NetworkFailure
 from latexprep.checks.online.pinned_dns import (
     DNS_SCRIPT,
     DNS_UNRESOLVED_EXIT,
     JobResolver,
     resolve_public,
 )
-from latexprep.core.options.online_options import FetchOutcome, NetworkFailure
 from tests.online_support import FakeTransport, options
 
 

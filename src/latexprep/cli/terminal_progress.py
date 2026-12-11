@@ -1,29 +1,18 @@
-"""Progress on stderr: one live line on a terminal, phase-level lines when redirected.
+"""Show running stages on a terminal and major job events on redirected stderr.
 
-A job reports its progress as short messages. A scheduled stage starts ("Starting
-baseline build"), ends ("baseline build: succeeded (4.1s)") or is cancelled ("Cancelled
-source checks"); every other message begins a phase ("Rebuilding the paper from the ZIP").
-A rebuild ends like a stage, in the words of its phase ("Rebuilding the paper from the
-ZIP: succeeded (3.9s)"). Stages of one document of several carry its name first
-("paper: Starting ...").
-
-On a terminal, one transient line shows the stage that has been running longest with
-its own elapsed time, and how many more are running, so a long build stays visible while
-quick checks start and end beside it; between stages it shows the current phase. When
-stderr is not a terminal, or is a dumb one, only phase-level lines are printed: phases,
-the start and end of each build, and every stage that did not end cleanly. A finished
-stage reads ``done`` rather than ``succeeded``, and keeps any count of problems that its
-message carries ("done, 1 error").
+The live line shows the longest running stage with its own elapsed time, the
+number of other stages running, and the current phase between stages. Redirected
+output shows phases, builds, cancellations and failures. Both use the document
+and stage identity from the workflow independently of the visible wording.
 """
 
 from __future__ import annotations
 
-import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from types import TracebackType
-from typing import Literal, NamedTuple
+from typing import NamedTuple
 
 from rich.console import Console
 from rich.progress import Progress, ProgressColumn, SpinnerColumn, Task, TimeElapsedColumn
@@ -31,71 +20,7 @@ from rich.table import Column
 from rich.text import Text
 
 from ..core.text_safety import sanitize_terminal_text
-
-# The name of one document of several, which prefixes the messages of its stages.
-_DOCUMENT = r"(?:[A-Za-z0-9][A-Za-z0-9_-]{0,63}: )?"
-_STARTED = re.compile(rf"(?P<document>{_DOCUMENT})Starting (?P<stage>.+)")
-_CANCELLED = re.compile(rf"(?P<document>{_DOCUMENT})Cancelled (?P<stage>.+)")
-_FINISHED = re.compile(
-    r"(?P<stage>.+): (?P<status>succeeded|failed|done)(?P<counts>(?:, [^()]+)?)"
-    r" \((?P<seconds>\d+(?:\.\d+)?)s\)"
-)
-# The stages that build a PDF: the scheduled build ends in "build" ("baseline build") and
-# a rebuild is named by its phase ("Rebuilding the paper from the ZIP"). They are the long
-# steps a log should show even when only phases are printed.
-_BUILD_STAGE = re.compile(rf"{_DOCUMENT}(?:Rebuilding .+|.+ build)")
-_STATUS_WORDS = {"succeeded": "done", "done": "done", "failed": "failed"}
-
-
-class ProgressEvent(NamedTuple):
-    """One progress message, read.
-
-    Attributes:
-        kind: ``started``, ``finished`` or ``cancelled`` for a stage, ``phase`` otherwise.
-        stage: The stage, prefixed with its document's name when it has one, or the whole
-            message of a phase.
-        text: The line to show: the message, with a finished stage's status as ``done``
-            or ``failed``.
-        clean: Whether a finished stage succeeded without a count of problems; always
-            ``True`` for the other kinds.
-    """
-
-    kind: Literal["started", "finished", "cancelled", "phase"]
-    stage: str
-    text: str
-    clean: bool = True
-
-    @property
-    def phase_level(self) -> bool:
-        """Whether the event belongs in a log that shows phases only."""
-        if self.kind in {"phase", "cancelled"} or not self.clean:
-            return True
-        return _BUILD_STAGE.fullmatch(self.stage) is not None
-
-
-def read_progress_message(message: str) -> ProgressEvent:
-    """Read one progress message as a stage that starts, finishes or is cancelled, or a phase.
-
-    Args:
-        message: The message, already safe for the terminal.
-
-    Returns:
-        The event.
-    """
-    if started := _STARTED.fullmatch(message):
-        return ProgressEvent("started", started["document"] + started["stage"], message)
-    if cancelled := _CANCELLED.fullmatch(message):
-        return ProgressEvent("cancelled", cancelled["document"] + cancelled["stage"], message)
-    if finished := _FINISHED.fullmatch(message):
-        status = _STATUS_WORDS[finished["status"]]
-        counts = finished["counts"]
-        return ProgressEvent(
-            "finished",
-            finished["stage"],
-            f"{finished['stage']}: {status}{counts} ({finished['seconds']}s)",
-            clean=status == "done" and not counts,
-        )
-    return ProgressEvent("phase", message, message)
+from ..workflow import JobProgress, ProgressEvent
 
 
 def _elapsed(seconds: float) -> str:
@@ -131,13 +56,13 @@ class _Activity:
     which every recorded event replaces as a whole.
 
     Attributes:
-        running: When each running stage started, in the order they started.
+        running: The label and start time of each stage, in the order they started.
         phase: The current phase and when it began, until a stage starts or ends.
         last: The line of the stage that finished last.
         shown: What the live line shows.
     """
 
-    running: dict[str, float] = field(default_factory=dict)
+    running: dict[tuple[str, str], tuple[str, float]] = field(default_factory=dict)
     phase: tuple[str, float] | None = None
     last: str | None = None
     shown: _Shown = _STARTING
@@ -149,17 +74,19 @@ class _Activity:
             event: The event.
             now: The progress clock when the event arrived.
         """
+        key = (event.document, event.stage)
         if event.kind == "phase":
-            self.phase = (event.text, now)
+            self.phase = (sanitize_terminal_text(event.message()), now)
         elif event.kind == "started":
-            self.running[event.stage] = now
+            label = sanitize_terminal_text(event.scoped(event.label or event.stage))
+            self.running[key] = label, now
             self.phase = None
         else:
-            self.running.pop(event.stage, None)
+            self.running.pop(key, None)
             self.phase = None
-            self.last = event.text
+            self.last = sanitize_terminal_text(event.message(success_word="done"))
         if self.running:
-            stage, since = next(iter(self.running.items()))
+            stage, since = next(iter(self.running.values()))
             self.shown = _Shown(stage, since, len(self.running) - 1)
         elif self.phase is not None:
             self.shown = _Shown(*self.phase)
@@ -194,7 +121,7 @@ class _ActivityColumn(ProgressColumn):
 
 
 class TerminalProgress:
-    """A context manager yielding the core's optional string progress callback.
+    """A context manager yielding the job's optional progress receiver.
 
     Rich handles terminal and color detection; output streams are never captured or
     redirected by this helper. On a terminal that is not dumb, progress is one transient
@@ -218,7 +145,7 @@ class TerminalProgress:
         self._activity = _Activity()
         self._progress: Progress | None = None
 
-    def __enter__(self) -> Callable[[str], None] | None:
+    def __enter__(self) -> JobProgress | None:
         if self.quiet:
             return None
         if self.console.is_terminal and not self.console.is_dumb_terminal:
@@ -233,7 +160,7 @@ class TerminalProgress:
             )
             self._progress.add_task("Starting", total=None)
             self._progress.start()
-        return self.update
+        return JobProgress(self.update)
 
     def describe(self) -> Text:
         """Return the live line: the shown stage with its running time and the number of others."""
@@ -245,20 +172,16 @@ class TerminalProgress:
             text += f" +{shown.more} more"
         return Text(text, style="cyan")
 
-    def update(self, message: str) -> None:
-        """Take in one progress message, with terminal control characters made safe.
-
-        Args:
-            message: The progress message.
-        """
+    def update(self, event: ProgressEvent) -> None:
+        """Display an event with terminal control characters made safe."""
         if self.quiet:
             return
-        event = read_progress_message(sanitize_terminal_text(message))
         if self._progress is not None:
             self._activity.record(event, self._clock())
             self._progress.refresh()
-        elif event.phase_level:
-            self.console.print(Text(event.text), overflow="fold")
+        elif event.kind in {"phase", "cancelled"} or event.build or event.status == "failed":
+            text = sanitize_terminal_text(event.message(success_word="done"))
+            self.console.print(Text(text), overflow="fold")
 
     def __exit__(
         self,

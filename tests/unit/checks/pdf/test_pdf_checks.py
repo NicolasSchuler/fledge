@@ -240,6 +240,60 @@ class PdfDetailTests(unittest.IsolatedAsyncioTestCase):
             replace(options, text_size_regions=(replace(region, right_pt=80),)), "inconclusive"
         )
 
+    async def test_malformed_trace_never_resolves_rounding_in_favor_of_a_pass(self) -> None:
+        options = PdfCheckOptions(min_text_size_pt=10)
+        for trace in (
+            "<document/>",
+            '<document><page number="1"><fill_text transform="1 0">'
+            '<span trm="12 0 0 12"/></fill_text></page></document>',
+            '<document><page number="1"><fill_text><span trm="nan 0 0 12"/>'
+            '<span trm="12 0 0 12"/></fill_text></page></document>',
+        ):
+            with self.subTest(trace=trace):
+                result = await self.assert_status(
+                    options, "inconclusive", xml=text_xml(size=10), trace=trace
+                )
+                self.assertTrue(result.incomplete)
+                self.assertEqual(result.details["violation_count"], 0)
+
+    async def test_invalid_page_and_font_evidence_remains_unavailable(self) -> None:
+        options = PdfCheckOptions(min_text_size_pt=10)
+        for xml in (
+            text_xml().replace('number="1"', 'number="unknown"'),
+            text_xml().replace('width="612"', 'width="0"'),
+            text_xml(extra='<fontspec id="0" size="8"/>'),
+        ):
+            with self.subTest(xml=xml):
+                result = await self.assert_status(options, "inconclusive", xml=xml)
+                self.assertTrue(result.incomplete)
+
+    async def test_unmeasured_regions_keep_their_coverage_gap(self) -> None:
+        absent = PdfRegion("Caption", 2, 20, 20, 200, 200)
+        unrelated = PdfRegion("Footer", 1, 200, 670, 400, 700, 10)
+        for options, xml in (
+            (PdfCheckOptions(text_size_regions=(unrelated,)), text_xml()),
+            (PdfCheckOptions(printable_regions=(absent,)), text_xml()),
+            (
+                PdfCheckOptions(printable_regions=(replace(absent, page=1, right_pt=700),)),
+                text_xml(),
+            ),
+            (PdfCheckOptions(printable_regions=(replace(absent, page=1),)), text_xml(text="")),
+        ):
+            with self.subTest(options=options):
+                finding = await self.assert_status(options, "inconclusive", xml=xml)
+                self.assertTrue(finding.incomplete)
+                self.assertEqual(finding.details["violation_count"], 0)
+
+    async def test_bottom_heading_followed_by_body_text_is_not_stranded(self) -> None:
+        options = PdfCheckOptions(check_stranded_headings=True)
+        heading = (
+            '<fontspec id="1" size="16"/>'
+            '<text top="680" left="72" width="100" height="16" font="1">Results</text>'
+        )
+        body = '<text top="700" left="72" width="150" height="12" font="0">Details</text>'
+        await self.assert_status(options, "passed", xml=text_xml(extra=heading + body))
+        await self.assert_status(options, "inconclusive", xml=text_xml(text=""))
+
     async def test_printable_bounds_accept_full_width_regions_and_flag_outside_text(self) -> None:
         options = PdfCheckOptions(printable_margins_pt=(72, 72, 72, 72))
         await self.assert_status(options, "passed")
@@ -1014,6 +1068,122 @@ class PdfDetailTests(unittest.IsolatedAsyncioTestCase):
         graph = QpdfObjectGraph(bad_objects, 1)
         self.assertEqual(graph.font_figure_sources(), {"7 0 R": "./figs/plot.pdf"})
 
+    async def test_link_destinations_report_the_specific_broken_target(self) -> None:
+        options = PdfCheckOptions(check_link_destinations=True)
+        cases: list[tuple[dict[str, object], str | None]] = [
+            ({"/Dest": ["3 0 R", "/Fit"]}, None),
+            ({"/Dest": []}, "empty GoTo"),
+            ({"/Dest": "u:absent"}, "missing named destination"),
+            ({"/Dest": ["3 0 R"]}, "malformed GoTo"),
+            ({"/A": {"/S": "/GoTo", "/D": ["9 0 R", "/Fit"]}}, "invalid or missing page"),
+            ({"/A": {"/S": "/GoTo"}}, "lacks /D"),
+            ({}, "neither /Dest nor /A"),
+        ]
+        for uri, problem in (
+            ("https://example.org", None),
+            ("https://www.overleaf.com/project/draft", "Overleaf project"),
+            ("file:///draft.pdf", "local file"),
+            ("https://localhost/paper", "local host"),
+            ("www.example.org", "scheme-less"),
+            ("https://[invalid", "malformed"),
+            (" ", "empty link"),
+        ):
+            cases.append(({"/A": {"/S": "/URI", "/URI": "u:" + uri}}, problem))
+        for target, reason in cases:
+            with self.subTest(target=target):
+                objects = object_json(annotations={"/Subtype": "/Link", **target})
+                result = await self.assert_status(
+                    options, "failed" if reason else "passed", objects=objects
+                )
+                self.assertEqual(result.details["link_count"], 1)
+                if reason:
+                    (issue,) = _detail_list(result, "violations")
+                    self.assertEqual(issue["page"], 1)
+                    self.assertIn(reason, issue["reason"])
+
+    async def test_named_destination_must_resolve_to_a_page_in_the_document(self) -> None:
+        options = PdfCheckOptions(check_link_destinations=True)
+        link = {"/Subtype": "/Link", "/A": {"/S": "/GoTo", "/D": "u:chapter"}}
+        pdf = json.loads(object_json(annotations=link))
+        catalog = pdf["qpdf"][1]["obj:1 0 R"]["value"]
+        for page, status in (("3 0 R", "passed"), ("99 0 R", "failed")):
+            with self.subTest(page=page):
+                catalog["/Names"] = {"/Dests": {"/Names": ["u:chapter", {"/D": [page, "/Fit"]}]}}
+                result = await self.assert_status(options, status, objects=json.dumps(pdf))
+                self.assertEqual(result.details["named_destination_count"], 1)
+
+    async def test_link_style_wins_over_border_and_absent_border_is_visible(self) -> None:
+        for fields, status in (
+            ({}, "failed"),
+            ({"/BS": {"/W": 0}, "/Border": [0, 0, 2]}, "passed"),
+            ({"/BS": {"/W": 2}, "/Border": [0, 0, 0]}, "failed"),
+        ):
+            with self.subTest(fields=fields):
+                await self.assert_status(
+                    PdfCheckOptions(forbid_link_borders=True),
+                    status,
+                    objects=object_json(annotations={"/Subtype": "/Link", **fields}),
+                )
+
+    async def test_required_bookmarks_and_reachable_transparency(self) -> None:
+        missing = await self.assert_status(PdfCheckOptions(require_bookmarks=True), "failed")
+        self.assertFalse(missing.details["has_bookmarks"])
+        policy = PdfCheckOptions(forbid_transparency=True)
+        graphics = {
+            "/Type": "/ExtGState",
+            "/CA": 0.5,
+            "/SMask": {},
+            "/BM": ["/Normal", "/Multiply"],
+        }
+        await self.assert_status(policy, "passed", objects=object_json(orphan=graphics))
+        pdf = json.loads(object_json())
+        page = pdf["qpdf"][1]["obj:3 0 R"]["value"]
+        page["/Resources"] = {"/ExtGState": {"/GS1": graphics}}
+        hit = await self.assert_status(policy, "failed", objects=json.dumps(pdf))
+        self.assertCountEqual(
+            _detail_list(hit, "violations")[0]["features"], ["/CA 0.5", "/SMask", "/BM non-Normal"]
+        )
+        graphics.update({"/CA": 1, "/SMask": "/None", "/BM": "/Normal"})
+        await self.assert_status(policy, "passed", objects=json.dumps(pdf))
+
+    async def test_rendered_margin_boundary_keeps_the_one_pixel_tolerance(self) -> None:
+        options = PdfCheckOptions(rendered_printable_margins_pt=(36, 36, 36, 36), raster_dpi=36)
+        # A 36 pt margin at 36 dpi covers 18 pixels, of which the outer 17 are checked.
+        for distance, status in ((17, "passed"), (16, "failed")):
+            with self.subTest(distance=distance):
+                pixels = bytearray(b"\xff" * (306 * 396))
+                for x, y in ((distance, distance), (305 - distance, 395 - distance)):
+                    pixels[y * 306 + x] = 0
+                result = await self.assert_status(
+                    options, status, raster=b"P5\n306 396\n255\n" + pixels
+                )
+                if status == "failed":
+                    self.assertEqual(
+                        _detail_list(result, "violations")[0]["bleed_edges"],
+                        ["left", "top", "right", "bottom"],
+                    )
+
+    async def test_rendered_margins_report_missing_or_inconsistent_measurements(self) -> None:
+        options = PdfCheckOptions(rendered_printable_margins_pt=(36, 36, 36, 36), raster_dpi=36)
+        for boxes in ("", geometry(size=(100000, 100000))):
+            with self.subTest(boxes=boxes):
+                result = await self.assert_status(options, "inconclusive", geometry=boxes)
+                self.assertEqual(result.code, "PDF225")
+        boxes = geometry() + geometry(size=(400, 400)).replace("Page 1", "Page 2")
+        for blank, status in ((True, "inconclusive"), (False, "failed")):
+            with self.subTest(blank=blank):
+                result = await self.assert_status(
+                    options,
+                    status,
+                    info="Pages: 2\n",
+                    geometry=boxes,
+                    raster=gray_raster(blank=blank),
+                )
+                self.assertTrue(result.incomplete)
+                self.assertEqual(result.details["measured_pages"], 1)
+                self.assertEqual(result.details["uncertain_pages"], [2])
+                self.assertEqual(result.details["violation_count"], int(not blank))
+
     async def test_rendered_margin_bleed_and_invisible_text(self) -> None:
         # Clean margin render (white everywhere) passes PDF225; black pixel in margin fails PDF225.
         w, h = 306, 396  # 612x792 pt at 36 dpi
@@ -1155,6 +1325,40 @@ class PdfDetailTests(unittest.IsolatedAsyncioTestCase):
         for kwargs in cases:
             with self.subTest(kwargs=kwargs), self.assertRaises(PreparationError):
                 PdfCheckOptions(**kwargs)
+
+    async def test_shared_trace_failure_and_malformed_trm_or_scaled_size(self) -> None:
+        from unittest.mock import patch
+
+        from latexprep.checks.pdf.text_geometry_checks import exact_trace_font_sizes
+        from latexprep.core.errors import ToolUnavailableError
+
+        # 1. Missing mutool shared by min_text_size_pt + min_stroke_width_pt must not FileExists.
+        opts = PdfCheckOptions(min_text_size_pt=8.0, min_stroke_width_pt=0.25)
+        runner = DetailRunner(xml=text_xml(size=8.0))
+        original_probe = runner.tool_version
+
+        async def missing_mutool(argv: list[str], work: Path):
+            if argv[0] == "mutool":
+                raise ToolUnavailableError("No mutool", "mutool")
+            return await original_probe(argv, work)
+
+        with patch.object(runner, "tool_version", side_effect=missing_mutool):
+            findings = {f.code: f for f in await self.check(opts, runner)}
+        self.assertEqual(findings["PDF213"].status, "inconclusive")
+        self.assertEqual(findings["PDF213"].details.get("missing_tools"), ["mutool"])
+        self.assertNotIn("File exists", findings["PDF213"].message)
+
+        # 2. Malformed trm returns None (not size); size without trm scales by CTM transform.
+        bad_trm = (
+            '<document><page number="1"><fill_text><span trm="12 0 0" size="12"/>'
+            "</fill_text></page></document>"
+        )
+        self.assertEqual(exact_trace_font_sizes(bad_trm, 1), {1: (None,)})
+        scaled = (
+            '<document><page number="1"><fill_text transform="0.5 0 0 0.5 0 0">'
+            '<span size="12"/></fill_text></page></document>'
+        )
+        self.assertEqual(exact_trace_font_sizes(scaled, 1), {1: (6.0,)})
 
 
 if __name__ == "__main__":

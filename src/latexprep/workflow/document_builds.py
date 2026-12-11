@@ -1,4 +1,4 @@
-"""The builds of one document beyond the scheduled baseline: staged rebuilds and repeats.
+"""The scheduled baseline build, staged rebuilds and repeats of one document.
 
 Each build runs under a build lease and is recorded in the report like the baseline
 build, with its own time and its wait for the lease. This module does not decide which
@@ -7,20 +7,72 @@ builds a preparation needs; ``DocumentRun`` and ``PackageVerification`` call it.
 
 from __future__ import annotations
 
+import asyncio
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import NamedTuple
 
 from ..build.build_result import BuildResult
 from ..checks.build.build_checks import check_local_package_shadows
 from ..checks.pdf.geometry import COMPARISON_DPI
+from ..checks.submission.generated_file_checks import never_created_findings
 from ..core.cancellation import bounded_map
 from ..core.findings import Finding, has_blockers
-from .document_tasks import build_document, compare_documents
+from ..core.resource_budget import ResourceClass
+from .document_backends import build_document, compare_documents
+from .document_tasks import TaskName
 from .job_context import JobContext
 from .job_report import record_findings
+from .progress import ProgressEvent
+from .scheduler import Task
 from .task_reporting import TaskReporter
+
+
+async def _baseline_build(context: JobContext, source: Path, main: str) -> BuildResult:
+    """Build the unchanged sources, adding the lists the build looked for but never got.
+
+    Args:
+        context: The job.
+        source: The source tree to build.
+        main: The main file to build.
+
+    Returns:
+        The build result, with a ``source.generated_lists`` warning for every index,
+        glossary or nomenclature file that no tool wrote although the document has entries
+        for it, including a glossary written for xindy, which the build does not run.
+    """
+    result = await build_document(context, source, main, "baseline")
+    dependencies = result.tools.submission_dependencies
+    if dependencies is not None:
+        extra = never_created_findings(
+            dependencies.never_created, main, xindy=dependencies.xindy_lists
+        )
+        if extra:
+            return replace(result, findings=[*result.findings, *extra])
+    return result
+
+
+def baseline_build_task(context: JobContext, source: Path, main: str) -> Task[BuildResult]:
+    """Build the task that builds ``main`` from ``source`` in the ``baseline`` directory.
+
+    The task holds a build lease and succeeds only when the build succeeded with a PDF.
+
+    Args:
+        context: The job.
+        source: The source tree to build.
+        main: The main file to build.
+
+    Returns:
+        The scheduled baseline build task.
+    """
+    return Task(
+        TaskName.BASELINE_BUILD,
+        lambda: _baseline_build(context, source, main),
+        memory_mb=context.settings.build_memory_mb,
+        kind=ResourceClass.BUILD,
+        is_success=lambda value: value.success and value.pdf is not None,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,6 +136,7 @@ async def _leased_build(
     directory: str,
     *,
     kept_generated: frozenset[str] = frozenset(),
+    event: ProgressEvent | None = None,
 ) -> _TimedBuild:
     """Build under a build lease; report the build's own time and the wait for the lease.
 
@@ -95,6 +148,7 @@ async def _leased_build(
         directory: The name of the new workspace directory of the build.
         kept_generated: The suffixes of the shipped generated files whose tools the build
             must not run.
+        event: Optional progress event emitted once the lease is held.
 
     Returns:
         The build result with both times.
@@ -103,7 +157,27 @@ async def _leased_build(
         lease_name, memory_mb=context.settings.build_memory_mb, kind="build"
     ) as lease:
         started = time.monotonic()
-        result = await build_document(context, tree, main, directory, kept_generated=kept_generated)
+        if event is not None:
+            context.emit(event)
+        try:
+            result = await build_document(
+                context, tree, main, directory, kept_generated=kept_generated
+            )
+        except asyncio.CancelledError:
+            if event is not None:
+                context.emit(replace(event, kind="cancelled"))
+            raise
+        except Exception:
+            if event is not None:
+                context.emit(
+                    replace(
+                        event,
+                        kind="finished",
+                        status="failed",
+                        elapsed_seconds=time.monotonic() - started,
+                    )
+                )
+            raise
         elapsed = time.monotonic() - started
     return _TimedBuild(result, elapsed, lease.queue_seconds)
 
@@ -136,26 +210,32 @@ async def build_stage(
         The build result.
     """
     settings, report = context.settings, reporter.report
-    context.emit(stage.progress)
+    name = f"{stage.label} build"
+    event = ProgressEvent("started", name, label=stage.progress, build=True)
     timed = await _leased_build(
-        context,
-        f"{stage.label} build",
-        tree,
-        main,
-        stage.directory,
-        kept_generated=kept_generated,
+        context, name, tree, main, stage.directory, kept_generated=kept_generated, event=event
     )
     result = timed.result
-    # Every build records its time, like the scheduled baseline build.
-    built = reporter.record_build(
-        result,
-        stage.label,
-        elapsed_seconds=timed.elapsed_seconds,
-        queue_seconds=timed.queue_seconds,
-        source_root=tree,
-    )
+    try:
+        built = reporter.record_build(
+            result,
+            stage.label,
+            elapsed_seconds=timed.elapsed_seconds,
+            queue_seconds=timed.queue_seconds,
+            source_root=tree,
+        )
+    except Exception:
+        context.emit(
+            replace(event, kind="finished", status="failed", elapsed_seconds=timed.elapsed_seconds)
+        )
+        raise
     context.emit(
-        f"{stage.progress}: {'succeeded' if built else 'failed'} ({timed.elapsed_seconds:.1f}s)"
+        replace(
+            event,
+            kind="finished",
+            status="succeeded" if built else "failed",
+            elapsed_seconds=timed.elapsed_seconds,
+        )
     )
     if result.success and result.submission_inputs is None:
         dependencies = result.tools.submission_dependencies

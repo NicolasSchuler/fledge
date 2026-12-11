@@ -262,7 +262,17 @@ class WorkflowCheckTests(AsyncProjectTestCase):
         stages = []
 
         async def configured(
-            _pdf, root, _main, work, _runner, _settings, _budget, *, analysed, sessions=None
+            _pdf,
+            root,
+            _main,
+            work,
+            _runner,
+            _settings,
+            _budget,
+            *,
+            analysed,
+            sessions=None,
+            recorder_inputs=None,
         ):
             self.assertTrue(analysed.covers(root, _main))
             stages.append((root, work.name))
@@ -277,9 +287,7 @@ class WorkflowCheckTests(AsyncProjectTestCase):
             ]
 
         backends = controlled_backends(build=build_with_loaded_class)
-        with patch(
-            "latexprep.workflow.document_tasks.run_project_pdf_checks", side_effect=configured
-        ):
+        with patch("latexprep.workflow.pdf_tasks.run_project_pdf_checks", side_effect=configured):
             report = await run_job(
                 JobRequest(JobCommand.PREPARE, self.source, Settings(), self.root / "out"),
                 backends=backends,
@@ -502,9 +510,7 @@ class UnreachedOnlineChecksTests(AsyncProjectTestCase):
         self.source = self.root / "input"
         single_file_project(self.source)
         self.online = AsyncMock(return_value=[])
-        patcher = patch(
-            "latexprep.workflow.document_tasks.check_online_references", new=self.online
-        )
+        patcher = patch("latexprep.workflow.source_tasks.check_online_references", new=self.online)
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -514,7 +520,7 @@ class UnreachedOnlineChecksTests(AsyncProjectTestCase):
         command: JobCommand = JobCommand.PREPARE,
         *,
         failing: str | None = None,
-        compare_pdfs: object = (),
+        compare_pdfs: object = None,
         dry_run: bool = False,
     ) -> RedactedReport:
         """Run ``command`` on the project with controlled builds and comparisons.

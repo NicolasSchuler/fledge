@@ -13,9 +13,10 @@ from __future__ import annotations
 from typing import TypedDict
 
 from ...core.findings import EvidenceKind, Finding, Severity, Status
-from ...core.options.online_options import FetchOutcome, option_maximum
+from ...core.options.online_options import option_maximum
 from .http_session import Fetch, OnlineClient
 from .inputs import BibReferenceInput
+from .outcomes import FetchOutcome
 from .public_url import redact_url
 
 _MAX_QUOTED_CHARS = 80
@@ -205,16 +206,23 @@ def outcome_suggestion(result: Fetch) -> str | None:
     return _NEXT_STEPS.get(result.outcome)
 
 
-# --- Crossref lookups and quoted values -----------------------------------------------
+# --- Provider lookups and quoted values -----------------------------------------------
 
 
-def lookup_unavailable(rule: str, reference: BibReferenceInput, fetched: Fetch) -> Finding:
-    """Report a Crossref lookup that gave no usable reply, with a suggestion.
+def lookup_unavailable(
+    rule: str,
+    reference: BibReferenceInput,
+    fetched: Fetch,
+    *,
+    provider: str = "Crossref",
+) -> Finding:
+    """Report a provider lookup that gave no usable reply, with a suggestion.
 
     Args:
         rule: The rule of the finding.
         reference: The entry that was looked up.
         fetched: The failed fetch.
+        provider: The provider that could not supply a usable reply.
 
     Returns:
         An inconclusive warning; no metadata conclusion is drawn.
@@ -224,13 +232,16 @@ def lookup_unavailable(rule: str, reference: BibReferenceInput, fetched: Fetch) 
         suggestion = (
             "Check the DOI. Crossref does not hold DOIs registered by other agencies, such as "
             "DataCite (used by Zenodo and arXiv)."
+            if provider == "Crossref"
+            else f"Check the identifier and whether {provider} covers this work."
         )
     return reference_finding(
         rule,
         reference,
-        f"{fetch_summary('Crossref lookup', fetched)}; no metadata conclusion is available.",
+        f"{fetch_summary(provider + ' lookup', fetched)}; no metadata conclusion is available.",
+        incomplete=True,
         suggestion=suggestion,
-        provider="Crossref",
+        provider=provider,
         **fetch_details(fetched),
     )
 
@@ -274,6 +285,7 @@ def offline_findings(enabled: list[str]) -> list[Finding]:
 def sharing_finding(
     enabled: list[str],
     *,
+    providers: str = "Crossref",
     languagetool_url: str | None = None,
     annotated_languagetool: bool = True,
 ) -> Finding:
@@ -283,7 +295,7 @@ def sharing_finding(
         return Finding(
             "online.sharing",
             "Explicit online checks share DOI identifiers, URL destinations and bibliography "
-            "titles with DOI/Crossref services and selected public destination hosts. "
+            f"titles with DOI services, {providers} and selected public destination hosts. "
             "No bibliography or manuscript file is uploaded.",
             severity="info",
             status="passed",
@@ -309,8 +321,8 @@ def sharing_finding(
     if has_other:
         message = (
             "Explicit online checks share DOI identifiers, URL destinations and bibliography "
-            "titles with DOI/Crossref services and selected public destination hosts, and send "
-            f"{mode_desc} to {endpoint}."
+            f"titles with DOI services, {providers} and selected public destination hosts, "
+            f"and send {mode_desc} to {endpoint}."
         )
     else:
         message = f"Explicit online LanguageTool check sends {mode_desc} to {endpoint}."
@@ -368,12 +380,14 @@ def coverage_findings(
     return extra
 
 
-def request_summary(client: OnlineClient, *, include_languagetool: bool = False) -> Finding:
-    """Report how many requests were made, against the budget."""
+def request_summary(
+    client: OnlineClient, *, providers: str = "Crossref", include_languagetool: bool = False
+) -> Finding:
+    """Report the document's own requests against the whole job's budget."""
     provider = (
-        "Crossref/DOI, explicitly selected public URLs and LanguageTool"
+        f"{providers}/DOI, explicitly selected public URLs and LanguageTool"
         if include_languagetool
-        else "Crossref/DOI and explicitly selected public URLs"
+        else f"{providers}/DOI and explicitly selected public URLs"
     )
     return Finding(
         "online.requests",
@@ -382,7 +396,9 @@ def request_summary(client: OnlineClient, *, include_languagetool: bool = False)
         status="passed",
         details={
             "requests": client.requests,
+            "job_requests": client.job_requests,
             "maximum": client.options.online_max_requests,
+            "maximum_scope": "job",
             "provider": provider,
         },
     )

@@ -47,6 +47,7 @@ from .source_findings import GraphFindings, listed_names
 from .source_loading import (
     LoadBudget,
     ParsedSource,
+    SourceScans,
     document_roots,
     file_command_end,
     load_source,
@@ -250,7 +251,9 @@ class SourceGraph:
         shipped_bibliographies: The shipped ``.bbl`` the build reads in place of each
             bibliography database the project lacks, keyed by the file, command offset and
             name of the reference.
-        visited: The files the walk read.
+        reached: Source files the walk tried to read, including failed loads and linked
+            candidates. Opaque resources and known installation copies are skipped.
+        visited: The reached files that the walk successfully parsed and entered.
         active_ranges: Half-open character ranges the walk reached in each file, sorted and
             merged across visits. Only a validated subfile body can start inside a file.
         buffered_endinputs: File and line of reached stops with tokens left on the same line.
@@ -275,6 +278,7 @@ class SourceGraph:
         self.search_arguments: dict[ArgumentLocation, str] = {}
         self.system_references: list[SystemReference] = []
         self.shipped_bibliographies: dict[tuple[str, int, str], str] = {}
+        self.reached: set[str] = set()
         self.visited: set[str] = set()
         self.active_ranges: dict[str, list[tuple[int, int]]] = {}
         self.buffered_endinputs: set[tuple[str, int]] = set()
@@ -301,6 +305,7 @@ class SourceGraph:
         *,
         scope: GraphScope = "project",
         installed: InstalledInputs | None = None,
+        scans: SourceScans | None = None,
     ) -> Self:
         """Read the project's sources and follow literal references from the main file.
 
@@ -315,6 +320,7 @@ class SourceGraph:
                 only the roots among those.
             installed: What the TeX installation said about bare input names and bundled
                 classes, or ``None`` when it was not asked.
+            scans: Optional preflight scans for a project-wide load.
 
         Returns:
             The graph after the walk; a main file that cannot be selected is a finding.
@@ -326,7 +332,7 @@ class SourceGraph:
             raise PreparationError("Selected source analysis requires an explicit main file.")
         graph = cls(root, installed=installed)
         if scope == "project":
-            graph._load_project_sources()
+            graph._load_project_sources(scans)
             # An unspecified main file is chosen among all project roots.
             graph.roots = graph._document_roots()
         graph.main = graph._select_main(main)
@@ -371,7 +377,7 @@ class SourceGraph:
             if name != self.main and (include_subfiles or name not in self.subfile_targets)
         ]
 
-    def _load_project_sources(self) -> None:
+    def _load_project_sources(self, scans: SourceScans | None) -> None:
         """Load and check every project file that is parsed as source, in project order.
 
         Each file is preceded by a cancellation point.
@@ -379,7 +385,7 @@ class SourceGraph:
         for name, path in self.files.items():
             cancellation_point()
             if is_parsed_source(name, path):
-                self._load(name)
+                self._load(name, scans=scans)
 
     def _document_roots(self) -> list[str]:
         """Return the loaded sources that are document roots and have a root file suffix."""
@@ -391,7 +397,7 @@ class SourceGraph:
             }
         )
 
-    def _load(self, name: str) -> ParsedSource | None:
+    def _load(self, name: str, *, scans: SourceScans | None = None) -> ParsedSource | None:
         """Return the parsed source of ``name``, loading and checking it on first use.
 
         A file that could not be loaded is not tried again and returns ``None``.
@@ -401,7 +407,7 @@ class SourceGraph:
         if name in self._attempted:
             return None
         self._attempted.add(name)
-        source = load_source(name, self.files[name], self._budget, self._reporter)
+        source = load_source(name, self.files[name], self._budget, self._reporter, scans=scans)
         if source is None:
             return None
         self.sources[name] = source
@@ -467,6 +473,11 @@ class SourceGraph:
         )
         return None
 
+    def _record_link(self, name: str) -> None:
+        """Retain a linked candidate's refusal even though lookup skips its target."""
+        self.reached.add(name)
+        self._load(name)
+
     def _tree(self) -> ProjectTree:
         """Return the project files and compilation directory as a lookup tree.
 
@@ -474,9 +485,9 @@ class SourceGraph:
         the build reads is the main file's name with ``.bbl``, beside it.
         """
         if self.main is None:
-            return ProjectTree(self.files, self.cwd, self._load)
+            return ProjectTree(self.files, self.cwd, self._record_link)
         bbl = posixpath.join(self.cwd, PurePosixPath(self.main).stem + ".bbl")
-        return ProjectTree(self.files, self.cwd, self._load, bbl)
+        return ProjectTree(self.files, self.cwd, self._record_link, bbl)
 
     def _in_deferred_package_code(self, visit: _Visit, command: Command) -> bool:
         """Return whether a command of a class or package file may never run.
@@ -675,6 +686,7 @@ class SourceGraph:
             The graphics search path in force at the end of the file.
         """
         name = frame.path
+        self.reached.add(name)
         if name in stack:
             self._reporter.uncertain(
                 "source.input_cycle",

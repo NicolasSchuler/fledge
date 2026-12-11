@@ -19,7 +19,7 @@ from tests.support import format_with
 class FormattingTests(unittest.IsolatedAsyncioTestCase):
     """What formatting proposes for a project and when a formatter failure blocks it."""
 
-    async def proposal(self, source_text, output_text, **options):
+    async def proposal(self, source_text, output_text, *, project_config=None, **options):
         """Format a one-file project with a fake formatter that prints ``output_text`` twice.
 
         Asserts that ``main.tex`` is unchanged afterwards.
@@ -27,6 +27,7 @@ class FormattingTests(unittest.IsolatedAsyncioTestCase):
         Args:
             source_text: The text of ``main.tex``.
             output_text: The output of both formatter passes.
+            project_config: Optional project formatting configuration text.
             **options: The fields of the :class:`FormattingOptions` to use.
 
         Returns:
@@ -37,6 +38,8 @@ class FormattingTests(unittest.IsolatedAsyncioTestCase):
             source = base / "source"
             source.mkdir()
             (source / "main.tex").write_text(source_text)
+            if project_config is not None:
+                (source / "tex-fmt.toml").write_text(project_config)
             output = CommandResult(0, output_text, "", resolved_command=[])
             with patch("latexprep.build.formatting.shutil.which", return_value="/fake/tex-fmt"):
                 result = await format_with(
@@ -72,6 +75,49 @@ class FormattingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             next(f for f in unclosed.findings if f.code == "FMT101").status, "inconclusive"
         )
+
+    async def test_configured_verbatims_use_the_merged_style_for_verification(self):
+        """Protect built-in, project and explicitly configured literal environments together."""
+        for name in ("verbatim", "ProjectCode", "LocalCode*"):
+            with self.subTest(name=name):
+                source = f"Before.\n\\begin{{{name}}}\n  exact\n\\end{{{name}}}\nAfter.\n"
+                result = await self.proposal(
+                    source,
+                    source.replace("  exact", "exact"),
+                    use_project_config=True,
+                    project_config='verbatims = ["ProjectCode"]',
+                    verbatims=("LocalCode*",),
+                )
+                self.assertTrue(has_blockers(result.findings))
+                self.assertEqual(
+                    next(f for f in result.findings if f.code == "FMT101").status, "failed"
+                )
+                self.assertEqual(result.contents, {})
+
+    async def test_configured_verbatims_protect_blank_lines_and_require_closure(self):
+        """Keep blank lines inside configured literals and reject an unclosed one."""
+        literal = "\\begin{Example}\n% tex-fmt: off\na\n\n\nb\n\\end{Example}\n"
+        source = f"Before.\n\n\n{literal}After.\n"
+        result = await self.proposal(source, source, blank_lines="collapse", verbatims=("Example",))
+        self.assertEqual(result.contents, {"main.tex": f"Before.\n\n{literal}After.\n".encode()})
+        unclosed = await self.proposal("\\begin{Example}\nopen", "unused", verbatims=("Example",))
+        self.assertEqual(
+            next(f for f in unclosed.findings if f.code == "FMT101").status, "inconclusive"
+        )
+        self.assertEqual(unclosed.contents, {})
+
+    async def test_ignored_project_style_does_not_change_protection(self):
+        """Keep custom literal names local to the job that opted into the project style."""
+        source = "\\begin{Example}\n  content\n\\end{Example}\n"
+        proposed = source.replace("  content", "content")
+        result = await self.proposal(
+            source,
+            proposed,
+            use_project_config=False,
+            project_config='verbatims = ["Example"]',
+        )
+        self.assertEqual(result.contents, {"main.tex": proposed.encode()})
+        self.assertFalse(any(f.code == "FMT101" for f in result.findings))
 
     async def test_project_exclusions(self):
         with tempfile.TemporaryDirectory() as directory:

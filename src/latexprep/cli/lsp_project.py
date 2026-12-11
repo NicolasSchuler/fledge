@@ -19,17 +19,23 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from ..core.errors import PreparationError, RequestError
-from ..core.execution_records import read_execution_records
 from ..core.file_safety import read_regular_file
 from ..core.limits import MAX_SOURCE_BYTES
 from ..core.path_safety import ROOT_SUFFIXES, contained_relative_name
 from ..core.report import UNFINISHED_SCOPE, RedactedReport, Report, redact_report
 from ..core.settings import Settings
 from ..tex.tex_lexer import ParseLimitExceeded, scan_source_commands
-from ..workflow import DocumentBackends, InstallationCache, JobCommand, JobRequest, run_job
-from ..workspace.config_discovery import resolve_config_path
+from ..workflow import (
+    DocumentBackends,
+    InstallationCache,
+    JobCommand,
+    JobRequest,
+    ResolvedSettings,
+    run_job,
+)
+from ..workspace.config_discovery import ConfigDiscoveryError, resolve_config_path
 from .command_options import record_job_failure
-from .command_settings import CommandOptions, load_command_settings
+from .command_settings import CommandOptions, resolve_command_settings
 
 # The options an editor may set; each exists on the command line only as a flag.
 _PRESETS = "presets"
@@ -41,21 +47,20 @@ _OPTIONS_HINT = (
 _FAILURE_HINT = "Correct the project or its settings file, then save the file again."
 
 
-def _failure_hint(report: Report, root: Path) -> str:
+def _failure_hint(resolved: ResolvedSettings | None, root: Path) -> str:
     """Return the next step after a check that could not run.
 
     Without a settings file the checked folder is the one open in the editor, which
     may hold far more than the paper; the hint then says how to choose the folder.
 
     Args:
-        report: The report of the check, which records the settings file it used.
+        resolved: The settings and their source, or ``None`` if resolution failed.
         root: The project folder that was checked.
 
     Returns:
         The next step to suggest.
     """
-    records = read_execution_records(report.execution)
-    if records.settings_source_recorded and records.config_path is None:
+    if resolved is not None and resolved.config_path is None:
         return (
             f"No settings file applies, so the whole folder '{root.name}' was checked. "
             "If the paper is only a part of it, put a fledge.toml beside the paper "
@@ -177,11 +182,14 @@ def _settings_folder(document: Path) -> Path | None:
         document: The file, as the editor spells its path.
 
     Returns:
-        The folder, or ``None`` when no settings file applies or the search failed; a run
-        on the project then reports why.
+        The folder containing the selected or unreadable settings file, or ``None``
+        when no such file could be located.
     """
     try:
         found = resolve_config_path(document)
+    except ConfigDiscoveryError as error:
+        # A run from an ancestor would skip the file that stopped the search.
+        found = error.path
     except (PreparationError, OSError):
         return None
     if found is None:
@@ -283,7 +291,7 @@ def _prepare_settings(
     chosen: ServerOptions,
     remembered: str | None,
     report: Report,
-) -> tuple[Settings, str | None, dict[str, str]]:
+) -> tuple[ResolvedSettings, str | None, dict[str, str]]:
     """Load project settings and choose a guessed main file on a worker thread."""
     command = CommandOptions(
         command=JobCommand.INSPECT,
@@ -292,12 +300,12 @@ def _prepare_settings(
         suggest=chosen.suggest,
         online=False,
     )
-    settings = load_command_settings(command, report)
-    main = guessed_main(settings, root, document, remembered)
+    resolved = resolve_command_settings(command, report)
+    main = guessed_main(resolved.settings, root, document, remembered)
     if main is not None:
-        settings = replace(settings, main=main)
-    documents = {item.name: item.source_directory for item in settings.workflow.documents}
-    return settings, main, documents
+        resolved = replace(resolved, settings=replace(resolved.settings, main=main))
+    documents = {item.name: item.source_directory for item in resolved.settings.workflow.documents}
+    return resolved, main, documents
 
 
 async def check_project(
@@ -329,11 +337,12 @@ async def check_project(
     report = Report(JobCommand.INSPECT.value, scope=UNFINISHED_SCOPE)
     main: str | None = None
     documents: dict[str, str] = {}
+    resolved: ResolvedSettings | None = None
     job_started = False
     public: RedactedReport | None = None
     try:
         chosen = parse_server_options(options)
-        settings, main, documents = await asyncio.to_thread(
+        resolved, main, documents = await asyncio.to_thread(
             _prepare_settings, root, document, chosen, remembered, report
         )
         backends = (
@@ -342,16 +351,15 @@ async def check_project(
             else None
         )
         job_started = True
-        config_path = read_execution_records(report.execution).config_path
         request = JobRequest(
             JobCommand.INSPECT,
             root,
-            settings,
-            settings_file=Path(config_path) if config_path is not None else None,
+            resolved.settings,
+            settings_file=resolved.config_path,
         )
         public = await run_job(request, None, report, backends=backends)
     except Exception as error:  # noqa: BLE001 - recorded as a job failure with its cause
-        record_job_failure(report, error, _failure_hint(report, root), job_started=job_started)
+        record_job_failure(report, error, _failure_hint(resolved, root), job_started=job_started)
     if public is None:
         public = await asyncio.to_thread(redact_report, report)
     return ProjectCheck(public, main, documents)

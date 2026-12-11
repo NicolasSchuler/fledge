@@ -10,13 +10,166 @@ from latexprep.checks.online.checks import check_online_references
 from latexprep.checks.online.http_session import ExchangeRequest
 from latexprep.checks.online.http_wire import Response
 from latexprep.cli.bib_edits_export import render_bib_edits_toml
+from latexprep.core.findings import Finding
 from latexprep.core.options.online_options import OnlineOptions
-from tests.online_support import FakeTransport, public_resolver
+from tests.online_support import (
+    FakeTransport,
+    crossref_reply,
+    crossref_work,
+    options,
+    public_resolver,
+)
 from tests.support import ProjectTestCase
 
 
 class OnlineProviderTests(ProjectTestCase):
     """Test DataCite, OpenAlex, DBLP providers, NET009 grounding and TOML edit export."""
+
+    def run_providers(
+        self, selected: OnlineOptions, transport: FakeTransport, *, include_doi: bool = False
+    ) -> dict[str, Finding]:
+        """Check one reference against fake responses and index its findings by rule.
+
+        Args:
+            selected: The providers and rules to exercise.
+            transport: The simulated HTTP responses.
+            include_doi: Whether the reference declares a DOI.
+
+        Returns:
+            The findings for the entry and the run summaries.
+        """
+        doi = ",doi={10.1234/example}" if include_doi else ""
+        self.write(
+            "refs.bib",
+            "@article{key,title={A reference title},author={Smith, Ada},year={2024}" + doi + "}",
+        )
+        findings = asyncio.run(
+            check_online_references(
+                self.root, options=selected, resolver=public_resolver, transport=transport
+            )
+        )
+        return {finding.rule: finding for finding in findings}
+
+    def test_metadata_messages_and_failed_lookups_use_the_actual_provider(self) -> None:
+        selected = options(online_metadata=True, online_providers=("datacite",))
+        record = {"doi": "10.1234/example", "titles": [{"title": "A different title"}]}
+        body = json.dumps({"data": {"attributes": record}}).encode()
+        for reply in (Response(200, body=body), Response(404), Response(503)):
+            with self.subTest(status=reply.status):
+                result = self.run_providers(selected, FakeTransport(reply), include_doi=True)
+                item = result["online.metadata"]
+                self.assertEqual(item.details["provider"], "DataCite")
+                self.assertIn("DataCite", item.message)
+                self.assertNotIn("Crossref", item.message)
+                self.assertNotIn("Crossref", item.suggestion or "")
+                self.assertIn("DataCite", result["online.sharing"].message)
+                self.assertIn("DataCite", str(result["online.requests"].details["provider"]))
+
+    def test_candidate_source_is_the_provider_that_returned_the_match(self) -> None:
+        selected = options(online_missing_doi=True, online_providers=("crossref", "openalex"))
+        item = {"doi": "10.1234/example", "title": "A reference title"}
+        transport = FakeTransport(
+            [
+                crossref_reply({"items": []}),
+                Response(200, body=json.dumps({"results": [item]}).encode()),
+            ]
+        )
+        result = self.run_providers(selected, transport)["online.missing_doi"]
+        self.assertIn("OpenAlex", result.message)
+        self.assertEqual(result.details["provider"], "OpenAlex")
+        self.assertIn("api.openalex.org", str(result.details["source_url"]))
+
+    def test_multiple_candidates_name_their_own_providers_and_lookup_urls(self) -> None:
+        selected = options(online_missing_doi=True, online_providers=("crossref", "openalex"))
+        match = {"doi": "10.1234/second", "title": "A reference title"}
+        transport = FakeTransport(
+            [
+                crossref_reply({"items": [crossref_work()]}),
+                Response(200, body=json.dumps({"results": [match]}).encode()),
+            ]
+        )
+        result = self.run_providers(selected, transport)["online.missing_doi"]
+        self.assertEqual(result.status, "inconclusive")
+        self.assertIn("Crossref", result.message)
+        self.assertIn("OpenAlex", result.message)
+        candidates = result.details["candidates"]
+        assert isinstance(candidates, list)
+        self.assertIn("api.crossref.org", candidates[0]["source_url"])
+        self.assertIn("api.openalex.org", candidates[1]["source_url"])
+
+    def test_title_only_match_cannot_establish_authors_or_propose_an_edit(self) -> None:
+        selected = options(online_missing_doi=True, online_grounding=True)
+        transport = FakeTransport(crossref_reply({"items": [crossref_work(author=[])]}))
+        result = self.run_providers(selected, transport)
+        grounding = result["online.citation_grounding"]
+        self.assertEqual(grounding.status, "inconclusive")
+        self.assertTrue(grounding.incomplete)
+        self.assertEqual(tomllib.loads(render_bib_edits_toml(list(result.values()))), {})
+
+    def test_partial_search_keeps_the_missing_provider_and_never_exports_a_doi(self) -> None:
+        selected = options(
+            online_missing_doi=True,
+            online_grounding=True,
+            online_published_versions=True,
+            online_providers=("crossref", "openalex"),
+            online_max_requests=1,
+        )
+        for items in ([], [crossref_work()]):
+            with self.subTest(match=bool(items)):
+                transport = FakeTransport(crossref_reply({"items": items}))
+                result = self.run_providers(selected, transport)
+                self.assertEqual(len(transport.requests), 1)
+                for rule in ("online.missing_doi", "online.citation_grounding"):
+                    finding = result[rule]
+                    self.assertEqual(finding.status, "inconclusive")
+                    self.assertTrue(finding.incomplete)
+                    self.assertEqual(finding.details["outcome"], "request_limit")
+                    self.assertEqual(
+                        finding.details["provider_outcomes"],
+                        {"Crossref": "available", "OpenAlex": "request_limit"},
+                    )
+                self.assertEqual(tomllib.loads(render_bib_edits_toml(list(result.values()))), {})
+
+    def test_failed_or_malformed_search_is_distinct_from_an_empty_response(self) -> None:
+        for provider, label in (("openalex", "OpenAlex"), ("dblp", "DBLP")):
+            selected = options(online_missing_doi=True, online_providers=(provider,))
+            for response in (Response(503), Response(200, body=b"{}")):
+                with self.subTest(provider=provider, status=response.status):
+                    result = self.run_providers(selected, FakeTransport(response))
+                    finding = result["online.missing_doi"]
+                    self.assertEqual(finding.status, "inconclusive")
+                    self.assertEqual(finding.details["provider"], label)
+                    self.assertIn(label, finding.message)
+
+    def test_openalex_notices_never_fall_back_to_an_unselected_provider(self) -> None:
+        selected = options(online_notices=True, online_providers=("openalex",))
+        for reply, status in (
+            (Response(503), "inconclusive"),
+            (Response(200, body=b'{"doi":"10.1234/example"}'), "inconclusive"),
+            (Response(200, body=b'{"doi":"10.1234/example","is_retracted":false}'), "passed"),
+            (Response(200, body=b'{"doi":"10.1234/example","is_retracted":true}'), "failed"),
+        ):
+            with self.subTest(reply=reply.body):
+                transport = FakeTransport(reply)
+                result = self.run_providers(selected, transport, include_doi=True)
+                item = result["online.notices"]
+                self.assertEqual([r.target.host for r in transport.requests], ["api.openalex.org"])
+                self.assertEqual(item.status, status)
+                self.assertEqual(item.details["provider"], "OpenAlex")
+
+    def test_failed_openalex_lookup_is_visible_alongside_empty_crossref_notices(self) -> None:
+        selected = options(online_notices=True, online_providers=("crossref", "openalex"))
+        transport = FakeTransport(
+            lambda request: (
+                Response(503)
+                if request.target.host == "api.openalex.org"
+                else crossref_reply({"items": [], "total-results": 0})
+            )
+        )
+        item = self.run_providers(selected, transport, include_doi=True)["online.notices"]
+        self.assertTrue(item.incomplete)
+        self.assertEqual(item.status, "inconclusive")
+        self.assertIn("OpenAlex", item.message)
 
     def test_multi_provider_lookup_grounding_and_bib_edits_export(self) -> None:
         self.write(
@@ -85,7 +238,11 @@ class OnlineProviderTests(ProjectTestCase):
             host = request.target.host.lower()
             path = request.target.url
             if host == "api.crossref.org":
+                if "query.bibliographic" in path:
+                    return crossref_reply({"items": []})
                 return Response(404, body=b"{}")
+            if host == "api.openalex.org" and "search=" in path:
+                return Response(200, body=b'{"results":[]}')
             if host == "api.datacite.org" and "zenodo" in path:
                 return Response(200, body=datacite_body)
             if host == "api.openalex.org" and "retracted.1" in path:
@@ -158,8 +315,6 @@ class OnlineProviderTests(ProjectTestCase):
     def test_bib_edits_export_sanitizes_toml_rejects_ambiguous_and_preserves_venue_field(
         self,
     ) -> None:
-        from latexprep.core.findings import Finding
-
         findings = [
             Finding(
                 "online.metadata",
@@ -287,3 +442,81 @@ class OnlineProviderTests(ProjectTestCase):
         # Unparseable provider reply becomes inconclusive (never a clean "no match").
         broken = asyncio.run(run_ground(b"[not-an-object]"))
         self.assertEqual(broken.status, "inconclusive")
+
+    def test_competing_doiless_candidate_malformed_work_and_dblp_only_preprint(self) -> None:
+        # 1. A competing close DOI-less OpenAlex match blocks doi_edit_eligible on NET003.
+        competing = json.dumps(
+            {
+                "results": [
+                    {
+                        "id": "https://openalex.org/W1",
+                        "title": "A reference title",
+                        "type": "article",
+                        "publication_year": 2024,
+                        "authorships": [{"author": {"display_name": "Ada Smith"}}],
+                    },
+                    {
+                        "id": "https://openalex.org/W2",
+                        "doi": "https://doi.org/10.1000/part2",
+                        "title": "A reference title II",
+                        "type": "article",
+                        "publication_year": 2024,
+                        "authorships": [{"author": {"display_name": "Ada Smith"}}],
+                    },
+                ]
+            }
+        ).encode("utf-8")
+        opts_oa = options(online_missing_doi=True, online_providers=("openalex",))
+        res_oa = self.run_providers(opts_oa, FakeTransport(Response(200, body=competing)))
+        self.assertEqual(res_oa["online.missing_doi"].status, "inconclusive")
+        self.assertFalse(res_oa["online.missing_doi"].details["doi_edit_eligible"])
+        self.assertEqual(tomllib.loads(render_bib_edits_toml(list(res_oa.values()))), {})
+        self.assertEqual(res_oa["online.requests"].details["job_requests"], 1)
+
+        # 2. Crossref malformed JSON is NOT overwritten by a later OpenAlex 404.
+        opts_multi = options(online_metadata=True, online_providers=("crossref", "openalex"))
+        transport_bad = FakeTransport([Response(200, body=b"{not-json"), Response(404, body=b"{}")])
+        res_bad = self.run_providers(opts_multi, transport_bad, include_doi=True)
+        meta = res_bad["online.metadata"]
+        self.assertEqual(meta.status, "inconclusive")
+        self.assertEqual(meta.details["provider"], "Crossref")
+        self.assertEqual(len(transport_bad.requests), 1)
+
+        # 3. DBLP-only published_version falls through to DBLP title search for non-arXiv DOIs.
+        self.write(
+            "refs.bib",
+            "@unpublished{pre,title={Preprint Study},author={Smith, Ada},year={2024},"
+            "doi={10.1101/2024.01.01.000001}}\n",
+        )
+        dblp_pub = json.dumps(
+            {
+                "result": {
+                    "hits": {
+                        "hit": [
+                            {
+                                "info": {
+                                    "title": "Preprint Study",
+                                    "doi": "10.1000/published",
+                                    "year": "2024",
+                                    "type": "Journal Articles",
+                                    "authors": {"author": [{"text": "Ada Smith"}]},
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        ).encode("utf-8")
+        opts_dblp = options(online_published_versions=True, online_providers=("dblp",))
+        findings = asyncio.run(
+            check_online_references(
+                self.root,
+                options=opts_dblp,
+                resolver=public_resolver,
+                transport=FakeTransport(Response(200, body=dblp_pub)),
+            )
+        )
+        by_rule = {f.rule: f for f in findings}
+        pub = by_rule["online.published_version"]
+        self.assertEqual(pub.details["provider"], "DBLP")
+        self.assertEqual(pub.details["outcome"], "candidate")

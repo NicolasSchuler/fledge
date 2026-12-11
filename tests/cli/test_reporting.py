@@ -738,6 +738,22 @@ class CiAnnotationTitleAndPathTests(unittest.TestCase):
             "(Missing source dependencies) at main.tex:4.",
         )
 
+    def test_document_directory_applies_to_suggestions_and_must_be_safe(self):
+        report = self.report()
+        report.findings = [replace(item, details={"document": "paper"}) for item in report.findings]
+        for directory, expected in ((".", "main.tex"), ("parts/a,b", "parts/a%2Cb/main.tex")):
+            with self.subTest(directory=directory):
+                report.settings["workflow"] = {
+                    "documents": [{"name": "paper", "source_directory": directory}]
+                }
+                annotations = render_ci_annotations(report)
+                self.assertIn(f"file={expected},line=4", annotations)
+                self.assertIn(f"file={expected},line=9", annotations)
+        report.settings["workflow"] = {
+            "documents": [{"name": "paper", "source_directory": "../other"}]
+        }
+        self.assertNotIn("file=", render_ci_annotations(report))
+
     def test_the_prefix_is_the_project_relative_to_the_repository_root(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
@@ -750,6 +766,34 @@ class CiAnnotationTitleAndPathTests(unittest.TestCase):
                 # Paths inside a ZIP and outside the repository cannot be located in it.
                 self.assertEqual(annotation_prefix(root / "paper.zip"), "")
                 self.assertEqual(annotation_prefix(root.parent), "")
+
+    def test_empty_or_unknown_document_names_never_attach_wrong_prefix(self):
+        report = Report(
+            "check",
+            outcome=Outcome.BLOCKED,
+            settings={
+                "workflow": {
+                    "documents": [
+                        {"name": "", "source_directory": "hijack"},
+                        {"name": "paper", "source_directory": "one"},
+                    ]
+                }
+            },
+            findings=[
+                Finding("source.edit_marker", "Project note", path="main.tex", line=2),
+                Finding(
+                    "source.edit_marker",
+                    "Doc note",
+                    path="main.tex",
+                    line=3,
+                    details={"document": "unknown"},
+                ),
+            ],
+        )
+        rendered = render_ci_annotations(report)
+        self.assertIn("file=main.tex,line=2", rendered)
+        self.assertNotIn("hijack/", rendered)
+        self.assertNotIn("file=main.tex,line=3", rendered)
 
 
 class CheckSelectionLineTests(unittest.TestCase):

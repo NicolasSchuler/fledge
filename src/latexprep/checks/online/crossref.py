@@ -20,8 +20,9 @@ from dataclasses import dataclass
 from typing import NamedTuple
 from urllib.parse import quote, urlencode
 
-from ...core.options.online_options import CROSSREF_HOST, FetchOutcome
+from ...core.options.online_options import CROSSREF_HOST
 from ...tex.bibtex_syntax import DOI_PATTERN
+from .outcomes import FetchOutcome
 
 CROSSREF_WORKS_URL = f"https://{CROSSREF_HOST}/works"
 # Candidates asked for in a title search, and update notices asked for per DOI.
@@ -221,7 +222,7 @@ def _message(body: bytes) -> dict[str, object]:
         message = data["message"]
         if data.get("status") != "ok" or not isinstance(message, dict):
             raise ValueError
-    except (ValueError, TypeError, KeyError, UnicodeError, RecursionError) as error:
+    except (ValueError, TypeError, KeyError, RecursionError) as error:
         raise CrossrefReplyError(_MALFORMED) from error
     return message
 

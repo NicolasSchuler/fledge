@@ -1,4 +1,4 @@
-"""Text-size, printable-bounds and overlap measurements from Poppler's text boxes.
+"""Text measurements from Poppler's text boxes with optional MuPDF size refinement.
 
 Coordinates are PDF points from the top-left of an unrotated, uncropped page. Poppler
 text boxes do not describe images, outlines, clipping paths or semantics, so these
@@ -9,6 +9,8 @@ tools and their output formats belong to ``pdf_tools`` and ``pdf_tool_output``.
 
 from __future__ import annotations
 
+import math
+import xml.etree.ElementTree as ET
 from collections.abc import Collection, Iterator
 from dataclasses import dataclass
 from statistics import median
@@ -29,7 +31,6 @@ from .paint_checks import effective_span_font_size
 from .tool_output import PageFrames, page_frames, parse_mupdf_trace, parse_tool_xml
 from .tools import (
     PdfToolSession,
-    ToolMeasurement,
     mupdf_trace_argv,
     page_boxes_argv,
     text_geometry_argv,
@@ -201,44 +202,68 @@ def _minimum_for_box(box: _TextBox, options: PdfCheckOptions) -> _BoxMinimum:
     return _BoxMinimum(minimum, tuple(touched), partly_in_region)
 
 
-def exact_trace_font_sizes(trace_xml: str, pages: int) -> dict[int, tuple[float, ...]]:
-    """Extract exact float font sizes per page from ``mutool trace`` ``trm``/``transform``."""
+def _trace_span_size(node: ET.Element, span: ET.Element) -> float | None:
+    """Keep a missing or invalid span size as an explicit gap in the measurement."""
+    transform = node.get("transform")
+    if transform is not None and len(transform.split()) != 6:
+        return None
+    try:
+        size = effective_span_font_size(node, span)
+    except PreparationError:
+        return None
+    return size if size is not None and math.isfinite(size) and size > 0 else None
+
+
+def exact_trace_font_sizes(trace_xml: str, pages: int) -> dict[int, tuple[float | None, ...]]:
+    """Extract the sizes of all painted text spans, preserving unmeasurable spans and pages."""
     trace = parse_mupdf_trace(trace_xml, pages)
-    sizes_by_page: dict[int, tuple[float, ...]] = {}
+    sizes_by_page: dict[int, tuple[float | None, ...]] = {}
     for page_num, page in trace.pages:
-        sizes: list[float] = []
+        sizes: list[float | None] = []
         for node in page.iter():
             if node.tag in {"fill_text", "stroke_text"}:
-                for span in node.findall("span"):
-                    val = effective_span_font_size(node, span)
-                    if val is not None and val > 0:
-                        sizes.append(val)
+                spans = node.findall("span")
+                if not spans:
+                    sizes.append(None)
+                sizes.extend(_trace_span_size(node, span) for span in spans)
         sizes_by_page[page_num] = tuple(sizes)
     return sizes_by_page
 
 
 def _refine_text_size_with_trace(
-    finding: Finding, layout: _TextLayout, exact_by_page: dict[int, tuple[float, ...]]
+    finding: Finding, minimum: float, exact_by_page: dict[int, tuple[float | None, ...]]
 ) -> Finding:
     """Resolve global ``PDF202`` rounding ambiguity using exact float sizes from MuPDF."""
-    minimum = layout.options.min_text_size_pt
-    if minimum is None or layout.options.text_size_regions or layout.unsupported:
-        return finding
     violations: list[object] = []
+    affected_pages: set[int] = set()
+    unmeasured_pages: list[int] = []
+    total = 0
     measured = 0
     for page_num, sizes in sorted(exact_by_page.items()):
+        if not sizes or None in sizes:
+            unmeasured_pages.append(page_num)
         for size in sizes:
+            if size is None:
+                continue
             measured += 1
             if size < minimum:
-                violations.append({"page": page_num, "exact_size_pt": size, "minimum_pt": minimum})
+                total += 1
+                affected_pages.add(page_num)
+                if len(violations) < MAX_SAMPLES:
+                    violations.append(
+                        {"page": page_num, "exact_size_pt": size, "minimum_pt": minimum}
+                    )
     if measured == 0:
         return finding
     return measurement_finding(
         PdfRule.RENDERED_TEXT_SIZE,
         "Compared exact MuPDF traced text sizes with configured minimum.",
-        violations[:MAX_SAMPLES],
-        incomplete=False,
+        violations,
+        total_violations=total,
+        incomplete=bool(unmeasured_pages),
         details={
+            "affected_pages": sorted(affected_pages),
+            "unmeasured_pages": unmeasured_pages,
             "measured_text_spans": measured,
             "precision_pt": 0.0,
             "scope": "Exact float font sizes from MuPDF trace spans.",
@@ -254,7 +279,8 @@ def _text_size_finding(layout: _TextLayout) -> Finding:
     the result incomplete.
     """
     options = layout.options
-    violations: list[object] = []
+    violations: list[dict[str, object]] = []
+    affected_pages: set[int] = set()
     uncertain = bool(layout.unsupported)
     measured = 0
     regions_seen: set[int] = set()
@@ -271,6 +297,7 @@ def _text_size_finding(layout: _TextLayout) -> Finding:
             measured += 1
             if box.size + FONT_SIZE_ROUNDING_PT < minimum:
                 violations.append({**_text_box_sample(box), "minimum_pt": minimum})
+                affected_pages.add(box.page)
             elif box.size - FONT_SIZE_ROUNDING_PT < minimum:
                 uncertain = True
     uncertain |= len(regions_seen) != len(options.text_size_regions) or measured == 0
@@ -280,6 +307,7 @@ def _text_size_finding(layout: _TextLayout) -> Finding:
         violations,
         incomplete=uncertain,
         details={
+            "affected_pages": sorted(affected_pages),
             "measured_text_boxes": measured,
             "unsupported_pages": sorted(layout.unsupported),
             "precision_pt": FONT_SIZE_ROUNDING_PT,
@@ -457,7 +485,7 @@ def _stranded_headings_finding(layout: _TextLayout) -> Finding:
 
 def _layout_findings(
     pages: list[_TextPage], frames: PageFrames, options: PdfCheckOptions
-) -> list[Finding]:
+) -> tuple[list[Finding], float | None]:
     """Run the configured text-box measurements on the pages whose frame can be aligned.
 
     A page whose text-box size differs from its page-box size by more than
@@ -469,7 +497,8 @@ def _layout_findings(
         options: The PDF check options.
 
     Returns:
-        One finding per configured measurement.
+        One finding per configured measurement and the global threshold when a trace
+        can resolve rounding uncertainty without applying regional or page exclusions.
     """
     unsupported = set(frames.unsupported_pages)
     for page, size in zip(pages, frames.sizes, strict=True):
@@ -488,7 +517,8 @@ def _layout_findings(
         result.append(_overlap_finding(layout, options.overlap_min_area_ratio))
     if options.check_stranded_headings:
         result.append(_stranded_headings_finding(layout))
-    return result
+    minimum = None if unsupported or options.text_size_regions else options.min_text_size_pt
+    return result, minimum
 
 
 _TEXT_GEOMETRY_UNAVAILABLE_SEVERITIES: dict[str, Severity] = {
@@ -518,53 +548,30 @@ async def measure_text_geometry(
         frames = await session.measure(
             "page-boxes", page_boxes_argv(pages), lambda result: page_frames(result.stdout, pages)
         )
-        text_pages_holder: list[list[_TextPage]] = []
-
-        def evaluate(result) -> list[Finding]:
-            parsed = _text_pages(result.stdout, pages)
-            text_pages_holder.append(parsed)
-            return _layout_findings(parsed, frames, options)
-
-        findings = await ToolMeasurement(
+        findings, minimum = await session.measure(
             "text-geometry",
             text_geometry_argv(),
-            tuple(rules),
-            evaluate,
-            severities=_TEXT_GEOMETRY_UNAVAILABLE_SEVERITIES,
-        ).run(session)
-        # Refine integer rounding uncertainty for global min_text_size_pt when mutool is available.
-        if (
-            options.min_text_size_pt is not None
-            and not options.text_size_regions
-            and text_pages_holder
-            and any(
-                item.rule == PdfRule.RENDERED_TEXT_SIZE and item.status == "inconclusive"
-                for item in findings
-            )
-        ):
+            lambda result: _layout_findings(_text_pages(result.stdout, pages), frames, options),
+            in_thread=True,
+        )
+        if minimum is None:
+            return findings
+        for index, item in enumerate(findings):
+            if item.rule != PdfRule.RENDERED_TEXT_SIZE or item.status != "inconclusive":
+                continue
             try:
-                exact = await session.measure(
+                findings[index] = await session.measure(
                     "trace",
                     mupdf_trace_argv(pages),
-                    lambda res: exact_trace_font_sizes(res.stdout, pages),
+                    lambda res, original=item: _refine_text_size_with_trace(
+                        original, minimum, exact_trace_font_sizes(res.stdout, pages)
+                    ),
+                    in_thread=True,
                 )
             except (PreparationError, OSError):
-                exact = None
-            if exact:
-                unsupported = set(frames.unsupported_pages)
-                for page, size in zip(text_pages_holder[0], frames.sizes, strict=True):
-                    if (
-                        abs(page.width - size[0]) > _FRAME_SIZE_TOLERANCE_PT
-                        or abs(page.height - size[1]) > _FRAME_SIZE_TOLERANCE_PT
-                    ):
-                        unsupported.add(page.page)
-                layout = _TextLayout(tuple(text_pages_holder[0]), frozenset(unsupported), options)
-                findings = [
-                    _refine_text_size_with_trace(item, layout, exact)
-                    if item.rule == PdfRule.RENDERED_TEXT_SIZE and item.status == "inconclusive"
-                    else item
-                    for item in findings
-                ]
+                # The optional trace could not resolve the original incomplete measurement.
+                return findings
+            break
         return findings
 
     return await findings_or_unavailable(

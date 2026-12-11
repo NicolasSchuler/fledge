@@ -18,7 +18,6 @@ from latexprep.core.rules.rules import (
     REVIEWABLE_CODES,
     RULES,
     SOURCE_TRANSFORM_RULES,
-    code_for,
     get_rule,
 )
 from latexprep.workflow.check_policy import opt_in_activation
@@ -27,18 +26,10 @@ from latexprep.workflow.coverage_hints import not_checked_areas
 from latexprep.workflow.rule_catalogue import rule_commands
 from latexprep.workspace.presets import preset_names
 from tests import TESTS_ROOT
+from tests.rule_evidence import LINKED_TESTS, CatalogueTestCase, evidence_problems
 from tests.support import recorded_findings
 
 TESTS = TESTS_ROOT
-
-# Checks that no clean case covers yet and whose linked tests never record a passed result of
-# the check. Writing a clean case (see ``tests/workflow/test_clean_cases.py``) or a linked test that
-# records a passed result removes a code from here; the check below fails until it is
-# removed, so the list can only shrink. A new check starts with a clean case instead.
-#
-# RPT103 is the one code left. It labels every diagnostic export as unverified, whatever
-# the report holds, so no input exists on which it stays silent.
-CHECKS_WITHOUT_CLEAN_CASE: frozenset[str] = frozenset({"RPT103"})
 
 
 class RuleRegistryTests(unittest.TestCase):
@@ -228,52 +219,47 @@ def run_recording_findings(
     return seen, problems, bool(result.skipped)
 
 
-class RegisteredTestEvidenceTests(unittest.TestCase):
+class RegisteredTestEvidenceTests(CatalogueTestCase):
     """What the tests linked to a check show: that it fires, and that it can pass."""
 
     def test_each_linked_test_builds_a_finding_of_its_check_and_each_check_has_a_clean_case(self):
+        clean_cases = clean_cases_by_code()
+        self.assertEqual(sorted(set(clean_cases) - set(BY_CODE)), [], "unknown check codes")
+        if self.suite_clean_cases is not None:
+            self.suite_clean_cases.extend(sorted(clean_cases))
+            return
         loader = unittest.TestLoader()
         emitted: dict[str, list[tuple[str, str]]] = {}
         skipped: set[str] = set()
         problems: list[str] = []
-        for identifier in sorted({test for rule in RULES for test in rule.tests}):
+        for identifier in sorted(LINKED_TESTS):
             seen, failures, was_skipped = run_recording_findings(loader, identifier)
             emitted[identifier] = seen
             problems.extend(failures)
             if was_skipped:
                 skipped.add(identifier)
         self.assertEqual(problems, [], "a linked test fails when the catalogue check runs it")
-        clean_cases = clean_cases_by_code()
-        self.assertEqual(sorted(set(clean_cases) - set(BY_CODE)), [], "unknown check codes")
-        without_evidence: set[str] = set()
-        checkable: set[str] = set()
-        for rule in RULES:
-            with self.subTest(code=rule.code):
-                statuses = [
-                    status
-                    for test in rule.tests
-                    for name, status in emitted[test]
-                    if code_for(name) == rule.code
-                ]
-                runnable = [test for test in rule.tests if test not in skipped]
-                if runnable:
-                    checkable.add(rule.code)
-                    self.assertTrue(
-                        statuses,
-                        f"no test linked to {rule.code} ({rule.name}) builds a finding of it; "
-                        f"linked: {', '.join(rule.tests)}",
-                    )
-                if runnable and "passed" not in statuses and rule.code not in clean_cases:
-                    without_evidence.add(rule.code)
-        # A check whose linked tests all skip on this host cannot be judged here.
-        self.assertEqual(
-            sorted(without_evidence),
-            sorted(CHECKS_WITHOUT_CLEAN_CASE & checkable),
-            'Every check needs a clean case: a test marked @clean_case("CODE") that runs '
-            "the check on allowed input (tests/workflow/test_clean_cases.py), or a linked test "
-            "that builds a passed result. Codes only in the left list lack one; codes only in "
-            "the right list have one now and leave CHECKS_WITHOUT_CLEAN_CASE.",
-        )
+        self.assertEqual(evidence_problems(emitted, skipped, clean_cases), [])
+
+
+class EvidenceCollectionTests(unittest.TestCase):
+    """All linked tests must be accounted for, even when run by different workers."""
+
+    def test_missing_skipped_and_empty_results_are_distinct(self):
+        rule = RULES[0]
+        skipped = set(rule.tests)
+        self.assertEqual(evidence_problems({}, skipped, [], [rule]), [])
+        self.assertIn("lacks test results", evidence_problems({}, set(), [], [rule])[0])
+        empty = dict.fromkeys(rule.tests, ())
+        self.assertIn("No linked test", evidence_problems(empty, set(), [rule.code], [rule])[0])
+
+    def test_clean_cases_and_findings_can_come_from_different_workers(self):
+        rule = next(rule for rule in RULES if len(rule.tests) >= 2 and rule.code != "RPT103")
+        observed = {test: [(rule.name, "failed")] for test in rule.tests}
+        self.assertIn("needs a passed result", evidence_problems(observed, set(), [], [rule])[0])
+        self.assertEqual(evidence_problems(observed, set(), [rule.code], [rule]), [])
+        observed[rule.tests[-1]] = [(rule.name, "passed")]
+        self.assertEqual(evidence_problems(observed, set(), [], [rule]), [])
 
 
 if __name__ == "__main__":

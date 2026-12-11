@@ -21,9 +21,8 @@ from weakref import WeakKeyDictionary
 
 from ..core.errors import PreparationError
 from ..core.file_safety import DirectoryIdentity, FileIdentity, regular_file_identity
-from ..runtime.runner import ToolRunner
+from ..runtime.command_runner import CommandRunner, SealedExecutableRegistry
 from ..runtime.sandbox import SealedExecutable
-from ..runtime.toolchain import tool_path
 
 # Mach-O universal ("fat") container headers, always big-endian. The 32-bit form
 # uses fat_arch records and the 64-bit form fat_arch_64 records.
@@ -210,21 +209,25 @@ class BiberPreparation:
         toolchain: The prepared toolchain, or ``None`` before preparation and after a
             failure.
         failure: The message of the failure that ended preparation for good, or ``None``.
+        failure_cause: The underlying exception for ``failure``, preserved across cached
+            replays so callers can still inspect ``__cause__``.
     """
 
     def __init__(self) -> None:
         self.lock = asyncio.Lock()
         self.toolchain: BiberToolchain | None = None
         self.failure: str | None = None
+        self.failure_cause: BaseException | None = None
 
     @property
     def ready(self) -> bool:
         """Whether a sealed toolchain is prepared and may be granted."""
         return self.toolchain is not None and self.toolchain.sealed
 
-    def fail(self, message: str) -> None:
+    def fail(self, message: str, *, cause: BaseException | None = None) -> None:
         """Record the failure that ends preparation for good and drop the toolchain."""
         self.failure = message
+        self.failure_cause = cause
         self.toolchain = None
 
     def scope(self, command: list[str]) -> BiberToolchain | None:
@@ -251,7 +254,7 @@ class BiberPreparation:
         return toolchain
 
 
-_PREPARATIONS: WeakKeyDictionary[ToolRunner, BiberPreparation] = WeakKeyDictionary()
+_PREPARATIONS: WeakKeyDictionary[SealedExecutableRegistry, BiberPreparation] = WeakKeyDictionary()
 
 
 def sealed_biber_executable(toolchain: BiberToolchain) -> SealedExecutable:
@@ -275,7 +278,7 @@ def sealed_biber_executable(toolchain: BiberToolchain) -> SealedExecutable:
     )
 
 
-def biber_needs_preparation(runner: ToolRunner) -> bool:
+def biber_needs_preparation(runner: CommandRunner) -> bool:
     """Return whether running Biber on ``runner`` still requires a sealed copy.
 
     Args:
@@ -285,13 +288,14 @@ def biber_needs_preparation(runner: ToolRunner) -> bool:
         ``True`` when the runner's sandbox forbids execution inside the writable workspace
         and no sealed Biber copy has been prepared for it yet.
     """
-    if runner.sandbox.allows_workspace_exec:
+    registry = runner.launch_capabilities.sealed_executables
+    if registry is None:
         return False
-    preparation = _PREPARATIONS.get(runner)
+    preparation = _PREPARATIONS.get(registry)
     return preparation is None or not preparation.ready
 
 
-async def prepare_biber(runner: ToolRunner, root: Path) -> Path | None:
+async def prepare_biber(runner: CommandRunner, root: Path) -> Path | None:
     """Prepare a sandbox-executable Biber once per runner; ``None`` keeps the plain tool.
 
     Only backends that block execution inside the writable workspace (such as macOS
@@ -308,54 +312,59 @@ async def prepare_biber(runner: ToolRunner, root: Path) -> Path | None:
     Raises:
         PreparationError: The copy could not be prepared, now or in an earlier attempt.
     """
-    if runner.sandbox.allows_workspace_exec:
+    registry = runner.launch_capabilities.sealed_executables
+    if registry is None:
         return None
-    preparation = _PREPARATIONS.setdefault(runner, BiberPreparation())
+    preparation = _PREPARATIONS.setdefault(registry, BiberPreparation())
     async with preparation.lock:
         if preparation.toolchain is not None and preparation.toolchain.sealed:
             return preparation.toolchain.executable
         if preparation.failure is not None:
-            raise PreparationError(preparation.failure)
+            raise PreparationError(preparation.failure) from preparation.failure_cause
         try:
-            return await _warm_and_seal_biber(runner, preparation, root)
+            return await _warm_and_seal_biber(runner, registry, preparation, root)
         except (OSError, PreparationError) as error:
-            preparation.fail(str(error))
+            preparation.fail(str(error), cause=error)
             # An unusable copy must never stay the resolved tool: a later
             # probe would run it with no grants instead of reporting this.
-            runner.forget_sealed_executable("biber")
+            registry.forget_sealed_executable("biber")
             raise PreparationError(str(error)) from error
         except BaseException:
             # Cancellation during warm-up must not leave an unsealed copy registered.
             if preparation.toolchain is not None and not preparation.toolchain.sealed:
                 preparation.toolchain = None
-            runner.forget_sealed_executable("biber")
+            registry.forget_sealed_executable("biber")
             raise
 
 
 async def _warm_and_seal_biber(
-    runner: ToolRunner, preparation: BiberPreparation, root: Path
+    runner: CommandRunner,
+    registry: SealedExecutableRegistry,
+    preparation: BiberPreparation,
+    root: Path,
 ) -> Path:
     """Create, warm up and seal the Biber copy, and register it with ``runner``.
 
     Args:
         runner: The restricted tool runner.
+        registry: The owner of prepared tool grants, shared by wrappers of the runner.
         preparation: The runner's Biber preparation state.
         root: The fallback directory when no job scope is active.
 
     Returns:
         The executable of the copy.
     """
-    source = tool_path("biber")
+    source = registry.resolve_tool("biber")
     # The payload is counted against the job temporary budget: it is created
     # under the monitored job root whenever a job scope is active.
-    base = runner.toolchain_directory(root)
+    base = registry.toolchain_directory(root)
     toolchain = create_biber_toolchain(source, base, max_file_bytes=runner.limits.max_file_bytes)
     preparation.toolchain = toolchain
-    runner.register_sealed_executable("biber", sealed_biber_executable(toolchain))
+    registry.register_sealed_executable("biber", sealed_biber_executable(toolchain))
     # The first exec stage unpacks only a handful of files, so the warm-up
     # itself must be allowed to execute inside the payload directory.
     await runner.tool_version(["biber", "--noconf", "--version"], toolchain.payload)
     sealed = toolchain.seal()
     preparation.toolchain = sealed
-    runner.register_sealed_executable("biber", sealed_biber_executable(sealed))
+    registry.register_sealed_executable("biber", sealed_biber_executable(sealed))
     return sealed.executable

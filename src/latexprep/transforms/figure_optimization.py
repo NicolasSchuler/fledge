@@ -7,15 +7,14 @@ altering originals) and are verified afterwards by ``PDF103`` minimum-DPI checks
 
 from __future__ import annotations
 
-import os
 import re
 import struct
-import tempfile
 import xml.etree.ElementTree as ET
 import zlib
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
+from ..core.cancellation import run_in_thread
 from ..core.errors import PreparationError, ToolUnavailableError
 from ..core.file_safety import read_regular_file
 from ..core.file_scan import inventory_files
@@ -25,17 +24,19 @@ from ..core.measurement_findings import unavailable_finding
 from ..core.options.source_transform_options import SourceTransformOptions
 from ..core.png_support import PNG_SIGNATURE, iter_png_chunks
 from ..core.report import Change, ChangeKind
-from ..core.text_edits import TextEdit, apply_text_edits
+from ..core.text_edits import unified_diff_text
 from ..runtime.command_runner import CommandRunner, RunOptions
+from ..tex.project_files import path_comparison_key
+from ..tex.source_resolution import InstalledInputs
 from ..tex.tex_commands import ROOT_SUFFIXES
 from ..tex.tex_lexer import scan_source_commands
 from ..tex.tex_spans import definition_spans, in_half_open_span
+from ._figure_references import FigureConversions, write_staged_bytes
 
 _RULE = "source_transform.optimize_figures"
 _MAX_FIGURE_BYTES = 32 * MIB
 _MAX_PNG_DECODED_BYTES = 64 * MIB
 _ZLIB_CHUNK_SIZE = 64 * 1024
-_GRAPHICS_EXTS = frozenset({".pdf", ".png", ".jpg", ".jpeg", ".eps", ".svg"})
 _PNG_METADATA_CHUNKS = frozenset({b"tEXt", b"zTXt", b"iTXt", b"tIME", b"eXIf"})
 _SVG_UNSAFE_XML_RE = re.compile(
     r"<!\s*(?:DOCTYPE|ENTITY|ELEMENT|ATTLIST|NOTATION)\b", re.IGNORECASE
@@ -163,75 +164,6 @@ def recompress_png_lossless(
     return bytes(out)
 
 
-def _has_same_stem_sibling(files: dict[str, Path], old_rel: str, new_rel: str) -> bool:
-    """Return whether another pre-existing graphics file shares ``old_rel``'s stem."""
-    old_stem = old_rel.rsplit(".", 1)[0]
-    for name in files:
-        if name in {old_rel, new_rel}:
-            continue
-        suffix = PurePosixPath(name).suffix.lower()
-        if suffix in _GRAPHICS_EXTS and name.rsplit(".", 1)[0] == old_stem:
-            return True
-    return False
-
-
-def _rewrite_tex_figure_ref(
-    files: dict[str, Path], old_rel: str, new_rel: str, *, allow_stem: bool = True
-) -> None:
-    r"""Update active ``\includegraphics`` / ``\includesvg`` spans in staged TeX copies."""
-    old_stem = old_rel.rsplit(".", 1)[0]
-    is_svg_to_pdf = old_rel.lower().endswith(".svg") and new_rel.lower().endswith(".pdf")
-    match_stem = allow_stem and not _has_same_stem_sibling(files, old_rel, new_rel)
-    for name, path in sorted(files.items()):
-        if PurePosixPath(name).suffix.lower() not in ROOT_SUFFIXES or not path.is_file():
-            continue
-        try:
-            text = read_regular_file(path, _MAX_FIGURE_BYTES).decode("utf-8")
-        except (OSError, UnicodeError):
-            continue
-        commands = scan_source_commands(text)
-        definitions = definition_spans(text, commands)
-        edits: list[TextEdit] = []
-        for cmd in commands:
-            if (
-                cmd.name not in {"includegraphics", "includesvg"}
-                or not cmd.arguments
-                or in_half_open_span(definitions, cmd.start)
-            ):
-                continue
-            arg = cmd.arguments[0]
-            target = arg.value.strip()
-            normalized = target.removeprefix("./")
-            matches_exact = normalized == old_rel
-            matches_stem = match_stem and normalized == old_stem
-            if not (matches_exact or matches_stem):
-                continue
-            if cmd.name == "includesvg" and is_svg_to_pdf:
-                opts = (
-                    text[cmd.options[0].start - 1 : cmd.options[-1].end + 1] if cmd.options else ""
-                )
-                edits.append(
-                    TextEdit(cmd.start, arg.end + 1, f"\\includegraphics{opts}{{{new_rel}}}")
-                )
-            else:
-                edits.append(TextEdit(arg.start, arg.end, new_rel))
-        if edits:
-            path.write_text(apply_text_edits(text, edits), encoding="utf-8")
-
-
-def _atomic_write_bytes(target: Path, data: bytes) -> None:
-    """Write ``data`` to a sibling temp file and atomically replace ``target``."""
-    fd, tmp_name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=target.parent)
-    tmp_path = Path(tmp_name)
-    try:
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(data)
-        tmp_path.replace(target)
-    except BaseException:
-        tmp_path.unlink(missing_ok=True)
-        raise
-
-
 def _strip_png_metadata_chunks(data: bytes) -> bytes:
     """Remove PNG textual/timestamp/EXIF chunks while preserving ``iCCP`` and rendering data."""
     if not data.startswith(PNG_SIGNATURE):
@@ -267,6 +199,15 @@ def _pdf_rewrite_verb(before: int, after: int, options: SourceTransformOptions) 
     if options.pdf_figure_strip_metadata:
         return "Stripped metadata in"
     return "Rewrote"
+
+
+def _read_converted_pdf(output: Path, workspace: Path) -> bytes | None:
+    """Reject missing and non-PDF output even if the converter reported success."""
+    try:
+        data = read_regular_file(output, _MAX_FIGURE_BYTES, root=workspace)
+    except OSError:
+        return None
+    return data if data.startswith(b"%PDF-") else None
 
 
 async def _optimize_pdf_figures(
@@ -327,15 +268,14 @@ async def _optimize_pdf_figures(
                 unsupported_strip_flag = True
             failed += 1
             continue
-        try:
-            new_bytes = read_regular_file(out_path, _MAX_FIGURE_BYTES, root=cmd_work)
-        except OSError:
+        new_bytes = _read_converted_pdf(out_path, cmd_work)
+        if new_bytes is None:
             failed += 1
             continue
         before = len(before_bytes)
         must_rewrite = structural_required and new_bytes != before_bytes
-        if len(new_bytes) > 0 and (len(new_bytes) < before or must_rewrite):
-            _atomic_write_bytes(path, new_bytes)
+        if len(new_bytes) < before or must_rewrite:
+            write_staged_bytes(path, new_bytes)
             recompressed += 1
             verb = _pdf_rewrite_verb(before, len(new_bytes), options)
             outcome.changes.append(
@@ -383,7 +323,7 @@ class _RasterContext:
     """Shared context for raster optimization over staged copies."""
 
     prepared: Path
-    work: Path
+    conversions: FigureConversions
     step_dir: Path
     inputs_dir: Path
     files: dict[str, Path]
@@ -451,24 +391,17 @@ def _magick_run_options(cmd_work: Path, runner: CommandRunner) -> RunOptions:
 def _commit_optimized_raster(
     name: str, path: Path, new_bytes: bytes, before: int, ctx: _RasterContext, *, to_jpeg: bool
 ) -> None:
-    """Write an optimized raster atomically into staging and update TeX references."""
+    """Stage a format conversion for reference checks or install an in-place optimization."""
     if to_jpeg:
         new_rel = name.rsplit(".", 1)[0] + ".jpg"
-        target = ctx.prepared / new_rel
-        _atomic_write_bytes(target, new_bytes)
-        ctx.files[new_rel] = target
-        _rewrite_tex_figure_ref(ctx.files, name, new_rel)
-        path.unlink()
-        ctx.files.pop(name, None)
-        ctx.outcome.changes.append(
-            Change(
-                new_rel,
-                kind=ChangeKind.REWRITE,
-                reason=f"Converted opaque PNG {name} to JPEG ({before} -> {len(new_bytes)} bytes).",
-            )
+        ctx.conversions.add(
+            name,
+            new_rel,
+            new_bytes,
+            f"Converted opaque PNG {name} to JPEG ({before} -> {len(new_bytes)} bytes).",
         )
     else:
-        _atomic_write_bytes(path, new_bytes)
+        write_staged_bytes(path, new_bytes)
         ctx.outcome.changes.append(
             Change(
                 name,
@@ -485,6 +418,30 @@ def _needs_magick_for_raster(options: SourceTransformOptions, *, to_jpeg: bool) 
         or options.raster_max_dimension_px is not None
         or options.raster_strip_metadata
         or options.raster_colorspace is not None
+    )
+
+
+def _target_available(
+    target: str, prepared: Path, files: dict[str, Path], conv: FigureConversions
+) -> bool:
+    """Return whether ``target`` avoids case-insensitive collisions with staged or pending files."""
+    key = path_comparison_key(target)
+    return (
+        target not in files
+        and not (prepared / target).exists()
+        and not conv.has_target_key(target)
+        and all(path_comparison_key(existing) != key for existing in files)
+    )
+
+
+def _can_convert_to_jpeg(name: str, data: bytes, ctx: _RasterContext) -> bool:
+    """Only convert opaque PNGs with an available destination in the staged project."""
+    target = name.rsplit(".", 1)[0] + ".jpg"
+    return (
+        ctx.options.convert_opaque_png_to_jpeg
+        and name.lower().endswith(".png")
+        and _target_available(target, ctx.prepared, ctx.files, ctx.conversions)
+        and png_is_opaque(data)
     )
 
 
@@ -526,6 +483,17 @@ async def _run_magick_raster(
     return ("ok", new_bytes)
 
 
+def _valid_raster_output(data: bytes, *, png: bool) -> bool:
+    """Check JPEG markers or complete PNG framing before replacing a staged raster."""
+    if not png:
+        return data.startswith(b"\xff\xd8\xff") and data.endswith(b"\xff\xd9")
+    try:
+        kinds = [chunk.kind for chunk in iter_png_chunks(data, max_chunks=4096)]
+    except PreparationError:
+        return False
+    return kinds[0] == b"IHDR" and b"IDAT" in kinds
+
+
 async def _optimize_one_raster_with_magick(
     index: int, name: str, path: Path, ctx: _RasterContext
 ) -> str:
@@ -533,18 +501,16 @@ async def _optimize_one_raster_with_magick(
     suffix = PurePosixPath(name).suffix.lower()
     try:
         raw = read_regular_file(path, _MAX_FIGURE_BYTES)
-        to_jpeg = suffix == ".png" and ctx.options.convert_opaque_png_to_jpeg and png_is_opaque(raw)
+        to_jpeg = _can_convert_to_jpeg(name, raw, ctx)
     except (OSError, PreparationError):
         return "failed"
-    if to_jpeg:
-        new_rel = name.rsplit(".", 1)[0] + ".jpg"
-        if new_rel in ctx.files or (ctx.prepared / new_rel).exists():
-            to_jpeg = False
     if not _needs_magick_for_raster(ctx.options, to_jpeg=to_jpeg):
         return "ok"
     status, new_bytes = await _run_magick_raster(f"run-{index}", path, suffix, ctx, to_jpeg=to_jpeg)
     if status != "ok":
         return status
+    if not _valid_raster_output(new_bytes, png=suffix == ".png" and not to_jpeg):
+        return "failed"
     if to_jpeg and len(new_bytes) >= len(raw):
         if not _needs_magick_for_raster(ctx.options, to_jpeg=False):
             return "ok"
@@ -554,12 +520,14 @@ async def _optimize_one_raster_with_magick(
         )
         if status != "ok":
             return status
+        if not _valid_raster_output(new_bytes, png=suffix == ".png"):
+            return "failed"
     transform_requested = (
         not to_jpeg
         and (ctx.options.raster_strip_metadata or ctx.options.raster_colorspace is not None)
         and new_bytes != raw
     )
-    if len(new_bytes) > 0 and (len(new_bytes) < len(raw) or transform_requested):
+    if len(new_bytes) < len(raw) or transform_requested:
         _commit_optimized_raster(name, path, new_bytes, len(raw), ctx, to_jpeg=to_jpeg)
     return "ok"
 
@@ -567,10 +535,13 @@ async def _optimize_one_raster_with_magick(
 async def _optimize_raster_figures(
     prepared: Path,
     work: Path,
+    main: str,
     files: dict[str, Path],
     options: SourceTransformOptions,
     runner: CommandRunner,
     outcome: FigureOptimizationOutcome,
+    *,
+    installed: InstalledInputs | None = None,
 ) -> None:
     """Optimize copied raster figures losslessly (pure Python PNG) and/or via ``magick``."""
     allow = frozenset(options.raster_allowlist)
@@ -591,7 +562,14 @@ async def _optimize_raster_figures(
     step_dir = (work / "opt-raster").resolve()
     step_dir.mkdir(parents=True, exist_ok=True)
     ctx = _RasterContext(
-        prepared, work, step_dir, step_dir / "inputs", files, options, runner, outcome
+        prepared,
+        FigureConversions(step_dir),
+        step_dir,
+        step_dir / "inputs",
+        files,
+        options,
+        runner,
+        outcome,
     )
     failed = 0
     for index, (name, path) in enumerate(rasters):
@@ -609,7 +587,7 @@ async def _optimize_raster_figures(
                 failed += 1
                 continue
             if 0 < len(repacked) < len(raw):
-                _atomic_write_bytes(path, repacked)
+                write_staged_bytes(path, repacked)
                 outcome.changes.append(
                     Change(
                         name,
@@ -617,11 +595,17 @@ async def _optimize_raster_figures(
                         reason=f"Recompressed PNG ({len(raw)} -> {len(repacked)} bytes).",
                     )
                 )
+    applied = await run_in_thread(
+        lambda: ctx.conversions.apply(prepared, main, files, installed=installed)
+    )
+    outcome.changes.extend(applied.changes)
+    failed += applied.declined
     if failed:
         outcome.findings.append(
             Finding(
                 _RULE,
-                f"Raster figure optimization failed on {failed} of {len(rasters)} file(s).",
+                f"Raster figure optimization failed on {failed} of {len(rasters)} file(s). "
+                f"{applied.reason}".rstrip(),
                 severity="warning",
                 status="inconclusive",
                 incomplete=True,
@@ -728,6 +712,7 @@ class _SvgContext:
     """Shared context for SVG-to-PDF conversion over staged copies."""
 
     prepared: Path
+    conversions: FigureConversions
     step_dir: Path
     inputs_dir: Path
     files: dict[str, Path]
@@ -741,8 +726,7 @@ async def _convert_one_svg_with_inkscape(
 ) -> str:
     """Export one SVG via Inkscape and return its status tag."""
     pdf_rel = name.rsplit(".", 1)[0] + ".pdf"
-    out_pdf = ctx.prepared / pdf_rel
-    if pdf_rel in ctx.files or out_pdf.exists():
+    if not _target_available(pdf_rel, ctx.prepared, ctx.files, ctx.conversions):
         return "skipped"
     try:
         svg_bytes = read_regular_file(path, _MAX_FIGURE_BYTES)
@@ -778,32 +762,23 @@ async def _convert_one_svg_with_inkscape(
         or result.returncode != 0
     ):
         return "failed"
-    try:
-        pdf_bytes = read_regular_file(staged_pdf, _MAX_FIGURE_BYTES, root=cmd_work)
-    except OSError:
+    pdf_bytes = _read_converted_pdf(staged_pdf, cmd_work)
+    if pdf_bytes is None:
         return "failed"
-    if not pdf_bytes.startswith(b"%PDF-"):
-        return "failed"
-    _atomic_write_bytes(out_pdf, pdf_bytes)
-    ctx.files[pdf_rel] = out_pdf
-    _rewrite_tex_figure_ref(ctx.files, name, pdf_rel)
-    ctx.outcome.changes.append(
-        Change(
-            pdf_rel,
-            kind=ChangeKind.REWRITE,
-            reason=f"Converted SVG {name} to PDF via Inkscape.",
-        )
-    )
+    ctx.conversions.add(name, pdf_rel, pdf_bytes, f"Converted SVG {name} to PDF via Inkscape.")
     return "converted"
 
 
 async def _convert_svg_figures(
     prepared: Path,
     work: Path,
+    main: str,
     files: dict[str, Path],
     options: SourceTransformOptions,
     runner: CommandRunner,
     outcome: FigureOptimizationOutcome,
+    *,
+    installed: InstalledInputs | None = None,
 ) -> None:
     """Convert copied SVG figures to PDF via sandboxed ``inkscape`` and rewrite TeX references."""
     svgs = [
@@ -815,7 +790,16 @@ async def _convert_svg_figures(
         return
     step_dir = (work / "opt-svg").resolve()
     step_dir.mkdir(parents=True, exist_ok=True)
-    ctx = _SvgContext(prepared, step_dir, step_dir / "inputs", files, options, runner, outcome)
+    ctx = _SvgContext(
+        prepared,
+        FigureConversions(step_dir),
+        step_dir,
+        step_dir / "inputs",
+        files,
+        options,
+        runner,
+        outcome,
+    )
     converted = 0
     failed = 0
     rejected_svgs: list[str] = []
@@ -830,6 +814,12 @@ async def _convert_svg_figures(
             failed += 1
         elif status == "failed":
             failed += 1
+    applied = await run_in_thread(
+        lambda: ctx.conversions.apply(prepared, main, files, installed=installed)
+    )
+    outcome.changes.extend(applied.changes)
+    converted -= applied.declined
+    failed += applied.declined
     if failed:
         details: dict[str, object] = {
             "checked": len(svgs),
@@ -842,7 +832,7 @@ async def _convert_svg_figures(
             Finding(
                 _RULE,
                 f"SVG-to-PDF conversion failed on {failed} of {len(svgs)} file(s); "
-                f"converted {converted}.",
+                f"converted {converted}. {applied.reason}".rstrip(),
                 severity="warning",
                 status="inconclusive",
                 incomplete=True,
@@ -941,6 +931,7 @@ def _externalize_tikz_sources(
             main,
             kind=ChangeKind.REWRITE,
             reason="Configured TikZ externalization (tikz-cache/) in staged main source.",
+            diff=unified_diff_text(main, text, updated),
         )
     )
     outcome.findings.append(
@@ -961,6 +952,8 @@ async def optimize_staged_figures(
     main: str,
     options: SourceTransformOptions,
     runner: CommandRunner,
+    *,
+    installed: InstalledInputs | None = None,
 ) -> FigureOptimizationOutcome:
     """Run all selected copy-only figure optimizations on ``prepared``."""
     outcome = FigureOptimizationOutcome()
@@ -972,9 +965,27 @@ async def optimize_staged_figures(
     if options.optimize_pdf_figures:
         await _optimize_pdf_figures(work_resolved, files, options, runner, outcome)
     if options.optimize_raster_figures:
-        await _optimize_raster_figures(prepared, work_resolved, files, options, runner, outcome)
+        await _optimize_raster_figures(
+            prepared,
+            work_resolved,
+            main,
+            files,
+            options,
+            runner,
+            outcome,
+            installed=installed,
+        )
     if options.convert_svg_to_pdf:
-        await _convert_svg_figures(prepared, work_resolved, files, options, runner, outcome)
+        await _convert_svg_figures(
+            prepared,
+            work_resolved,
+            main,
+            files,
+            options,
+            runner,
+            outcome,
+            installed=installed,
+        )
     if options.externalize_tikz:
         _externalize_tikz_sources(prepared, main, files, outcome)
     return outcome

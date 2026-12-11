@@ -1,21 +1,24 @@
-"""Additional Poppler-inventory policies over already-parsed PDF metadata, fonts, text and images.
+"""PDF inventory policies over measured metadata, fonts, text, attachments and images.
 
-Every check here reuses data that ``pdfinfo``, ``pdffonts``, ``pdftotext`` and
-``pdfimages -list`` already collect during the mandatory PDF inspection, adding zero extra
-subprocess calls.
+The accessibility exception compares the Poppler inventory with qpdf's structure and
+embedded file objects. Running tools and handling unavailable evidence belong to inventory.
 """
 
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Sequence
 from typing import Protocol, TypeVar
 
-from ...core.errors import PreparationError
-from ...core.findings import EvidenceKind, Finding
+from ...core.errors import PreparationError, ToolUnavailableError
+from ...core.finding_text import check_status, plural
+from ...core.findings import DetailKey, EvidenceKind, Finding
 from ...core.measurement_findings import TOOL_FAILURE_SUGGESTION, unavailable_finding
 from ...core.options.pdf_inspection_options import PdfInspectionOptions, parse_pdf_version
 from ...core.rules.pdf_rule_names import PdfRule
+from ._structure_tree import StructureTree
+from .qpdf_graph import QpdfObjectGraph, is_object_reference
 from .tool_output import PdfFont
 
 _SUBSET_PREFIX = re.compile(r"^[A-Z]{6}\+")
@@ -308,6 +311,103 @@ def garbled_text_finding(text_pages: Sequence[str]) -> Finding | None:
     )
 
 
+def _mathml_stream(objects: QpdfObjectGraph, spec: dict[str, object]) -> bool:
+    """Require a single embedded MathML stream and a supported accessibility relationship."""
+    if objects.resolve(spec.get("/Type")) != "/Filespec" or objects.resolve(
+        spec.get("/AFRelationship")
+    ) not in (
+        "/Supplement",
+        "/Alternative",
+    ):
+        return False
+    files = objects.dictionary(spec.get("/EF", {}))
+    reference = files.get("/UF", files.get("/F"))
+    if not reference or any(value != reference for value in files.values()):
+        return False
+    stream = objects.stream_dictionary(reference)
+    return (
+        stream is not None
+        and objects.resolve(stream.get("/Type")) == "/EmbeddedFile"
+        and objects.resolve(stream.get("/Subtype")) == "/application/mathml+xml"
+    )
+
+
+def associated_mathml_files(objects: QpdfObjectGraph) -> set[str]:
+    """Match the same file specification in the name tree and a Formula's associated files.
+
+    Only unambiguous Unicode names can be compared to pdfdetach. The evidence describes
+    the PDF association and declared media type, without extracting attachment contents.
+    """
+    if objects.root.get("/StructTreeRoot") is None:
+        return set()
+    tree = StructureTree.read(objects)
+    associated: set[str] = set()
+    for element in tree.elements:
+        if element.role != "/Formula":
+            continue
+        refs = objects.resolve(element.data.get("/AF"))
+        if isinstance(refs, list):
+            associated.update(ref for ref in refs if is_object_reference(ref))
+    counts: Counter[str] = Counter()
+    verified: set[str] = set()
+    for ref in objects.embedded_file_specs():
+        spec = objects.dictionary(ref)
+        name = objects.resolve(spec.get("/UF", spec.get("/F")))
+        if not isinstance(name, str) or not name.startswith("u:"):
+            continue
+        filename = name[2:]
+        counts[filename] += 1
+        if is_object_reference(ref) and ref in associated and _mathml_stream(objects, spec):
+            verified.add(filename)
+    return {name for name in verified if counts[name] == 1}
+
+
+def attachment_policy_finding(
+    output: str, count: int, candidates: list[str], associated: set[str], error: Exception | None
+) -> Finding:
+    """Report confirmed disallowed files independently of unverified XML candidates."""
+    counts = Counter(candidates)
+    exempt = [name for name in candidates if counts[name] == 1 and name in associated]
+    verified = set(exempt)
+    unverified = [name for name in candidates if name not in verified]
+    disallowed = count - len(candidates)
+    status = check_status(failed=disallowed > 0, incomplete=bool(unverified))
+    message = f"Found {plural(disallowed, 'disallowed embedded file')}."
+    if exempt:
+        message += f" Exempted {plural(len(exempt), 'associated MathML file')}."
+    if unverified:
+        message += (
+            f" Could not verify the Formula association for {plural(len(unverified), 'XML file')}."
+        )
+    details: dict[str, object] = {
+        "count": count,
+        "disallowed_count": disallowed,
+        "exempt_associated_files": exempt,
+        "unverified_xml_files": unverified,
+        "inventory": output,
+    }
+    if isinstance(error, ToolUnavailableError):
+        details[DetailKey.MISSING_TOOLS] = [error.tool]
+    if error is not None:
+        message += " The qpdf object data was unavailable or unreadable."
+    return Finding(
+        PdfRule.ATTACHMENTS_POLICY,
+        message,
+        severity="info" if status == "passed" else "error",
+        status=status,
+        evidence_kind=EvidenceKind.DERIVED,
+        incomplete=bool(unverified),
+        details=details,
+        suggestion=(
+            "Check the Formula /AF links and MathML media types with qpdf or remove the files."
+            if unverified
+            else "Remove embedded files from a separate submission PDF copy."
+            if disallowed
+            else None
+        ),
+    )
+
+
 def _aspect_distortion_finding(
     placements: Sequence[ImageRow], max_ratio: float, *, exclude_masks: bool
 ) -> Finding:
@@ -412,7 +512,7 @@ def _image_encoding_finding(
         reasons, missing_metrics = _evaluate_image_limits(item, options, forbidden_enc)
         if reasons:
             violations.append({**item.to_report(), "reasons": reasons})
-        elif missing_metrics:
+        if missing_metrics:
             unmeasured.append({**item.to_report(), "missing_metrics": missing_metrics})
     if unmeasured and not violations:
         return Finding(
@@ -427,6 +527,7 @@ def _image_encoding_finding(
             details={
                 "violations": [],
                 "unmeasured": unmeasured[:_MAX_LISTED],
+                "unmeasured_count": len(unmeasured),
                 "inspected_placements": len(placements),
                 "includes_masks": not options.exclude_image_masks,
             },
@@ -439,12 +540,15 @@ def _image_encoding_finding(
     return _policy(
         PdfRule.IMAGE_ENCODING_POLICY,
         f"Checked {len(placements)} raster placements against image encoding/size/bpc/DPI limits. "
-        f"Violations: {shown or 'none'}.",
+        f"Violations: {shown or 'none'}."
+        + (f" Missing metrics on {len(unmeasured)} placement(s)." if unmeasured else ""),
         violated=bool(violations),
+        incomplete=bool(unmeasured),
         suggestion="Re-encode or downsample the listed raster images to meet configured limits.",
         details={
             "violations": violations,
             "unmeasured": unmeasured[:_MAX_LISTED],
+            "unmeasured_count": len(unmeasured),
             "inspected_placements": len(placements),
             "includes_masks": not options.exclude_image_masks,
             "forbidden_image_encodings": list(options.forbidden_image_encodings),

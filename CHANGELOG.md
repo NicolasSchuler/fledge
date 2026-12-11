@@ -9,6 +9,35 @@ The version is defined once, as `__version__` in `src/latexprep/__init__.py`.
 
 ## [Unreleased]
 
+### Changed
+
+- **Prose-twin safety and recovery.** `fledge twin` now validates all input and output paths
+  before writing (protecting input ZIPs, active twins, and auxiliary files even with
+  `--force`), stages every replacement behind atomic filesystem moves and swaps with backup
+  and rollback reporting, keeps build verification tied to the exact published candidate,
+  sanitizes twin reports across terminal, compact, and JSON formats, and preserves ordered
+  insertions and protected literal/comment ranges during reconciliation.
+- **Single-snapshot settings authorization.** CLI commands and `fledge lsp` validate and
+  authorize the same settings snapshot through `load_project_settings`, guarding external
+  `reference_pdf` and `template_references` paths in auto-discovered settings files and
+  keeping broken nested `pyproject.toml` files from falling back to ancestor folders.
+- **Stricter evidence and review decisions.** Complete violation counts and unmeasured pages
+  stay separate from capped examples so incomplete findings cannot be waived. Package
+  verification requires explicit complete evidence for `pdf.pages`, `compare.page_count`,
+  `compare.text`, and `compare.rendering`. `PDF109` verifies MathML Formula associations
+  with `qpdf`, image privacy checks fail closed on unreadable TIFF and WebP containers,
+  `MAN020` scans masked `\url`/`\nolinkurl` forms using lexer regions, and figure conversions
+  re-verify resolved TeX references before removing staged originals.
+- **Online lookups and DOI drafts.** `online_max_requests` now enforces one whole-job budget
+  across multi-document runs, multi-provider searches preserve provider attribution and
+  partial failures, and `--emit-bib-edits` restricts DOI proposals to unambiguous single
+  matches with corroborating author and year evidence.
+- **Faster inspection and cleaner workflow boundaries.** Source analysis shares lexical scans
+  within a single snapshot and skips ordinary prose runs in the lexer, blocking recorder/log/
+  bibliography reads run on bounded worker threads, structured `ProgressEvent`/`JobProgress`
+  events drive terminal progress while keeping string callback compatibility, and toolchain
+  search paths keep the selected TeX Live installation ahead of system directories.
+
 ## [0.5.0] - 2026-12-11
 
 The first release on PyPI: install it with `pipx install fledge-latex` or

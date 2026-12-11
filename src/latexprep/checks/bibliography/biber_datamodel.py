@@ -18,7 +18,6 @@ from ...core.findings import EvidenceKind, Finding
 from ...core.measurement_findings import unavailable_finding
 from ...core.options.bibliography_options import BibliographyOptions
 from ...runtime.command_runner import CommandRunner
-from ...runtime.runner import ToolRunner
 from ...tex.analysed_source import AnalysedSource, reuse_or_analyse
 from ...tex.bibliography_files import discover_bibliographies
 from ...tex.citation_graph import selected_bibliography
@@ -145,8 +144,6 @@ def parse_biber_datamodel_output(output: str) -> list[dict[str, str]]:
 
 async def _resolve_biber_command(runner: CommandRunner, work: Path) -> str:
     """Return the sandbox-ready Biber executable path for ``runner``."""
-    if not isinstance(runner, ToolRunner):
-        return "biber"
     try:
         prepared = await prepare_biber(runner, work)
     except (ToolUnavailableError, PreparationError, OSError) as error:

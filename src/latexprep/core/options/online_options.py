@@ -1,18 +1,10 @@
-"""Settings of the online checks, and the vocabulary that every online module shares.
-
-This module owns ``OnlineOptions`` (every remote check is opt-in and bounded), the
-``FetchOutcome`` that names how a request ended, and ``NetworkFailure``, the way a
-transport layer says why a request cannot continue. It performs no request. A failure
-never escapes the online modules as an exception: ``online_http_session`` turns it into
-a ``Fetch`` and ``online_checks`` into a finding.
-"""
+"""Settings, endpoint validation and address safety rules for opt-in online checks."""
 
 from __future__ import annotations
 
 import ipaddress
 import re
 from dataclasses import dataclass
-from enum import StrEnum
 from typing import ClassVar
 from urllib.parse import SplitResult, quote, urlsplit, urlunsplit
 
@@ -57,9 +49,12 @@ _PROVIDER_PATTERN = re.compile(r"crossref|dblp|openalex|datacite")
 _LANGUAGETOOL_DICT_PATTERN = re.compile(r"[^,\r\n\t]{1,64}")
 _LANGUAGE_VARIANT_PATTERN = re.compile(r"[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})+")
 _MAX_LANGUAGETOOL_URL_CHARACTERS = 512
+_INVALID_LANGUAGETOOL_URL = (
+    "LanguageTool server URL must be a clean https:// URL or a loopback http:// URL"
+)
 _MAX_HOST_CHARACTERS = 253
 _DNS_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
-_STANDARD_PORTS = {"http": 80, "https": 443}
+STANDARD_PORTS = {"http": 80, "https": 443}
 _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 # Names that never resolve on the public internet, or only inside a private network.
 RESERVED_DNS_SUFFIXES: tuple[str, ...] = (
@@ -130,7 +125,7 @@ def is_public_ip_address(address: ipaddress.IPv4Address | ipaddress.IPv6Address)
     )
 
 
-def _is_dns_name(host: str) -> bool:
+def is_dns_name(host: str) -> bool:
     """Return whether ``host`` is a dotted name of valid DNS labels within the length limit."""
     return (
         "." in host
@@ -141,44 +136,44 @@ def _is_dns_name(host: str) -> bool:
 
 def _validate_port(parts: SplitResult, default_port: int) -> int:
     """Return the validated TCP port of ``parts`` or ``default_port``."""
-    port = parts.port
+    try:
+        port = parts.port
+    except ValueError as error:
+        raise ValueError(_INVALID_LANGUAGETOOL_URL) from error
     if port is None:
         return default_port
     if not 1 <= port <= 65535:
-        raise ValueError("port out of range")
+        raise ValueError(_INVALID_LANGUAGETOOL_URL)
     return port
 
 
 def _languagetool_host_port(hostname: str, parts: SplitResult) -> tuple[str, int, bool]:
     """Validate host, scheme, and port for a LanguageTool endpoint."""
     scheme = parts.scheme.lower()
-    host = hostname.encode("idna").decode("ascii").lower().rstrip(".")
+    try:
+        host = hostname.encode("idna").decode("ascii").lower().rstrip(".")
+    except UnicodeError as error:
+        raise ValueError(_INVALID_LANGUAGETOOL_URL) from error
     if not host or "%" in host:
-        raise ValueError("invalid host")
+        raise ValueError(_INVALID_LANGUAGETOOL_URL)
     if host in _LOOPBACK_HOSTS:
-        return host, _validate_port(parts, _STANDARD_PORTS[scheme]), True
+        return host, _validate_port(parts, STANDARD_PORTS[scheme]), True
     if scheme != "https":
-        raise NetworkFailure(
-            FetchOutcome.UNSAFE_TARGET,
+        raise ValueError(
             "Remote LanguageTool servers must use https:// (plain http:// is allowed "
-            "only for loopback hosts)",
+            "only for loopback hosts)"
         )
     if host.endswith(RESERVED_DNS_SUFFIXES):
-        raise NetworkFailure(
-            FetchOutcome.UNSAFE_TARGET, "Reserved or local DNS names are forbidden"
-        )
-    port = _validate_port(parts, _STANDARD_PORTS["https"])
+        raise ValueError("Reserved or local DNS names are forbidden")
+    port = _validate_port(parts, STANDARD_PORTS["https"])
     try:
         address = ipaddress.ip_address(host)
     except ValueError:
-        if not _is_dns_name(host):
-            raise ValueError("invalid dns name") from None
+        if not is_dns_name(host):
+            raise ValueError(_INVALID_LANGUAGETOOL_URL) from None
     else:
         if not is_public_ip_address(address):
-            raise NetworkFailure(
-                FetchOutcome.UNSAFE_TARGET,
-                "Private, local, reserved or multicast network targets are forbidden",
-            )
+            raise ValueError("Private, local, reserved or multicast network targets are forbidden")
     return host, port, False
 
 
@@ -191,36 +186,27 @@ def _split_clean_languagetool_url(url: str) -> tuple[SplitResult, str, str]:
         or any(ord(char) < 33 or ord(char) == 127 for char in url)
         or "\\" in url
     ):
-        raise NetworkFailure(
-            FetchOutcome.UNSAFE_TARGET,
-            "LanguageTool server URL contains unsupported whitespace, controls or escapes",
+        raise ValueError(
+            "LanguageTool server URL contains unsupported whitespace, controls or escapes"
         )
     try:
         parts = urlsplit(url)
         scheme = parts.scheme.lower()
         hostname = parts.hostname
     except ValueError as error:
-        raise NetworkFailure(
-            FetchOutcome.UNSAFE_TARGET,
-            "LanguageTool server URL must be a clean https:// URL or a loopback http:// URL",
-        ) from error
-    if scheme not in _STANDARD_PORTS or not hostname:
-        raise NetworkFailure(
-            FetchOutcome.UNSAFE_TARGET,
+        raise ValueError(_INVALID_LANGUAGETOOL_URL) from error
+    if scheme not in STANDARD_PORTS or not hostname:
+        raise ValueError(
             "LanguageTool server URL must be an https:// URL or a loopback "
-            "http://127.0.0.1:<port>/... or http://localhost:<port>/... URL",
+            "http://127.0.0.1:<port>/... or http://localhost:<port>/... URL"
         )
     if parts.username is not None or parts.password is not None:
-        raise NetworkFailure(
-            FetchOutcome.UNSAFE_TARGET,
+        raise ValueError(
             "LanguageTool server URL must not contain embedded credentials; use "
-            "FLEDGE_LANGUAGETOOL_USERNAME and FLEDGE_LANGUAGETOOL_API_KEY for LanguageTool Plus",
+            "FLEDGE_LANGUAGETOOL_USERNAME and FLEDGE_LANGUAGETOOL_API_KEY for LanguageTool Plus"
         )
     if parts.query or parts.fragment:
-        raise NetworkFailure(
-            FetchOutcome.UNSAFE_TARGET,
-            "LanguageTool server URL must not include a query string or fragment",
-        )
+        raise ValueError("LanguageTool server URL must not include a query string or fragment")
     return parts, scheme, hostname
 
 
@@ -231,20 +217,14 @@ def parse_languagetool_endpoint(url: str) -> tuple[str, str, str, int, str, bool
     online transport layer. Returns ``(normalized_url, scheme, host, port, path, is_loopback)``.
 
     Raises:
-        NetworkFailure: ``url`` is malformed, carries credentials or query/fragment parts,
+        ValueError: ``url`` is malformed, carries credentials or query/fragment parts,
             uses plain ``http://`` for a non-loopback host, uses a reserved suffix, or
             targets a non-public IP literal.
     """
     parts, scheme, hostname = _split_clean_languagetool_url(url)
-    try:
-        host, port, is_loopback = _languagetool_host_port(hostname, parts)
-    except (ValueError, UnicodeError) as error:
-        raise NetworkFailure(
-            FetchOutcome.UNSAFE_TARGET,
-            "LanguageTool server URL must be a clean https:// URL or a loopback http:// URL",
-        ) from error
+    host, port, is_loopback = _languagetool_host_port(hostname, parts)
     authority = f"[{host}]" if ":" in host else host
-    if port != _STANDARD_PORTS[scheme]:
+    if port != STANDARD_PORTS[scheme]:
         authority = f"{authority}:{port}"
     path = quote(parts.path or "/", safe="/%:@!$&'()*+,;=-._~")
     normalized = urlunsplit((scheme, authority, path, "", ""))
@@ -263,57 +243,13 @@ def _validate_languagetool_server_url(value: str | None) -> None:
     )
     try:
         parse_languagetool_endpoint(value)
-    except NetworkFailure as error:
+    except ValueError as error:
         raise SettingsError(str(error), ("languagetool_server_url",)) from error
 
 
 def option_maximum(option: str) -> int:
     """Return the largest value ``option`` accepts, for messages that say how to raise it."""
     return OPTION_BOUNDS[option][1]
-
-
-class FetchOutcome(StrEnum):
-    """How one bounded request ended; the values are the reported outcome strings.
-
-    Attributes:
-        AVAILABLE: The server answered with a 2xx status.
-        AUTHENTICATION_REQUIRED: The server answered 401.
-        ACCESS_DENIED: The server answered 403.
-        NOT_FOUND: The server answered 404.
-        GONE: The server answered 410.
-        RATE_LIMITED: The server answered 429, asking for fewer requests.
-        UNAVAILABLE: Another error status, or the provider or network could not be reached.
-        UNSAFE_TARGET: The request or a redirect led to a target that may not be contacted.
-        MALFORMED: The reply could not be used.
-        RESPONSE_LIMIT: The reply was larger than ``online_max_response_bytes``.
-        REQUEST_LIMIT: The job's request budget was spent before this request.
-        REDIRECT_LOOP: A redirect leads back to an address already visited.
-        REDIRECT_LIMIT: The redirects exceeded ``online_max_redirects``.
-        TIMEOUT: The provider did not answer in time.
-        HOST_UNRESOLVED: The host name could not be resolved.
-        TLS_FAILURE: The secure connection failed.
-        IDENTIFIER_MISMATCH: The reply concerns a different identifier than the one asked for.
-        INPUT_UNAVAILABLE: The entry's input cannot be used, so no request was made.
-    """
-
-    AVAILABLE = "available"
-    AUTHENTICATION_REQUIRED = "authentication_required"
-    ACCESS_DENIED = "access_denied"
-    NOT_FOUND = "not_found"
-    GONE = "gone"
-    RATE_LIMITED = "rate_limited"
-    UNAVAILABLE = "unavailable"
-    UNSAFE_TARGET = "unsafe_target"
-    MALFORMED = "malformed"
-    RESPONSE_LIMIT = "response_limit"
-    REQUEST_LIMIT = "request_limit"
-    REDIRECT_LOOP = "redirect_loop"
-    REDIRECT_LIMIT = "redirect_limit"
-    TIMEOUT = "timeout"
-    HOST_UNRESOLVED = "host_unresolved"
-    TLS_FAILURE = "tls_failure"
-    IDENTIFIER_MISMATCH = "identifier_mismatch"
-    INPUT_UNAVAILABLE = "input_unavailable"
 
 
 @dataclass(frozen=True, slots=True)
@@ -481,18 +417,3 @@ class OnlineOptions:
         return any(
             getattr(self, name) for name in CHECK_RULES if name not in NON_BIBLIOGRAPHY_CHECKS
         )
-
-
-class NetworkFailure(Exception):
-    """A bounded, redacted failure; never contains provider bodies or credentials.
-
-    Args:
-        message: Why the request cannot continue; it becomes the exception's text.
-
-    Attributes:
-        outcome: How the request ended.
-    """
-
-    def __init__(self, outcome: FetchOutcome, message: str) -> None:
-        super().__init__(message)
-        self.outcome = outcome

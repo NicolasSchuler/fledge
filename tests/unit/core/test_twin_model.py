@@ -210,6 +210,65 @@ class TwinModelTests(unittest.TestCase):
         with self.assertRaisesRegex(PreparationError, "string"):
             TwinManifest.from_dict(dict(base, source_files=bad_files))
 
+    def test_report_serialization_redacts_text_together_and_preserves_controls(self) -> None:
+        credential = "SyntheticCredentialValue1234"
+        export = TwinExportReport(
+            outcome=Outcome.PASSED,
+            main_file="main.tex",
+            format="txt",
+            twin_path=f"{credential}.txt",
+            manifest_path="export.json",
+            block_count=1,
+            slot_count=0,
+            source_files=("main.tex",),
+            skipped_summary=TwinSkippedSummary(),
+            advisories=(f"password={credential} token=passed secret=txt",),
+        )
+        self.assertNotIn(credential, json.dumps(export.to_dict()))
+        self.assertEqual(export.to_dict()["outcome"], "passed")
+        self.assertEqual(export.to_dict()["format"], "txt")
+        status = TwinStatusReport(
+            outcome=Outcome.ERROR,
+            main_file="main.tex",
+            twin_path="main.txt",
+            manifest_path="export.json",
+            twin_exists=True,
+            twin_modified=True,
+            stale_files=(credential,),
+            unchanged_blocks=0,
+            changed_blocks=1,
+            conflict_blocks=1,
+            error=f"token={credential}",
+        )
+        self.assertNotIn(credential, json.dumps(status.to_dict()))
+        block = TwinBlockSyncOutcome(
+            "B0001", 4, "main.tex", 1, 1, "conflict", twin_orig=credential, twin_edited=credential
+        )
+        raw_patch = TwinFilePatch("main.tex", 1, f"-% password={credential}\n+% token=diff\n")
+        sync = TwinSyncReport(
+            outcome=Outcome.BLOCKED,
+            main_file="main.tex",
+            twin_path="main.txt",
+            manifest_path="export.json",
+            applied=False,
+            output_dir=None,
+            backup_dir=None,
+            patch_file=None,
+            stale_files=(),
+            block_outcomes=(block,),
+            file_patches=(raw_patch,),
+            verified_parse=True,
+            verified_commands=True,
+            verified_build=None,
+        )
+        payload = sync.to_dict()
+        self.assertNotIn(credential, json.dumps(payload))
+        patches = payload["file_patches"]
+        assert isinstance(patches, list)
+        self.assertIn("password=[REDACTED]", patches[0]["diff"])
+        self.assertIn(credential, raw_patch.diff)
+        self.assertEqual(block.twin_orig, credential)
+
     def test_report_payload_serialization_and_tier_counts(self) -> None:
         export_report = TwinExportReport(
             outcome=Outcome.PASSED,

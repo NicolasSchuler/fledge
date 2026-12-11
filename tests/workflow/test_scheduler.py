@@ -241,8 +241,9 @@ class SchedulerTests(unittest.IsolatedAsyncioTestCase):
             nonlocal queued_started
             queued_started = True
 
+        events = []
         execution = asyncio.create_task(
-            Scheduler(ResourceBudget(1, 128)).execute(
+            Scheduler(ResourceBudget(1, 128), progress=events.append).execute(
                 [Task("active", long_running), Task("queued", queued)]
             )
         )
@@ -252,6 +253,10 @@ class SchedulerTests(unittest.IsolatedAsyncioTestCase):
             await execution
         self.assertTrue(stopped.is_set())
         self.assertFalse(queued_started)
+        self.assertEqual(
+            [event.kind for event in events if event.stage == "active"], ["started", "cancelled"]
+        )
+        self.assertFalse(any(e.stage == "queued" and e.kind == "started" for e in events))
 
 
 class TaskFindingTests(unittest.TestCase):

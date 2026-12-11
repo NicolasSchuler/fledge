@@ -212,7 +212,7 @@ def luaotfload_font_files(
 
 
 def tex_distribution_trees(roots: Iterable[Path]) -> tuple[Path, ...]:
-    """Return the directories of the TeX distribution: the declared one and Debian's trees.
+    """Return all declared TeX Live distribution directories and Debian's trees.
 
     A TeX Live year directory (``/usr/local/texlive/2026``) among the declared roots holds a
     TUG distribution; a distribution packaged for Linux spreads over fixed system
@@ -225,8 +225,8 @@ def tex_distribution_trees(roots: Iterable[Path]) -> tuple[Path, ...]:
     Returns:
         The directories whose fonts the TeX distribution ships.
     """
-    year = texlive_root(frozenset(roots))
-    return _PACKAGED_TEX_TREES if year is None else (year, *_PACKAGED_TEX_TREES)
+    declared = sorted({root for root in roots if texlive_root(root) == root})
+    return (*declared, *_PACKAGED_TEX_TREES)
 
 
 def _spellings(path: Path) -> set[Path]:

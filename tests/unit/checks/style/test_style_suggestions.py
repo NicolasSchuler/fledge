@@ -20,10 +20,11 @@ from latexprep.core.rules.rules import BY_CODE
 from latexprep.core.settings import Settings
 from latexprep.tex.expanded_document import expand_document
 from latexprep.tex.inline_suppressions import split_silenced_suggestions
-from latexprep.workflow.document_tasks import TaskName, check_style_suggestions
+from latexprep.workflow.document_tasks import TaskName
 from latexprep.workflow.job_context import JobCommand, JobRequest
 from latexprep.workflow.job_runner import run_job
-from tests.support import AsyncProjectTestCase, ProjectTestCase, clean_case
+from latexprep.workflow.source_tasks import check_style_suggestions
+from tests.support import AsyncProjectTestCase, ProjectTestCase, clean_case, slow
 
 # Characters of hostile text; a pattern that backtracks quadratically takes minutes. The
 # hostile texts are timed at a quarter of this size and at the full size, like the growth
@@ -322,6 +323,7 @@ class ReferenceTests(StyleTestCase):
             best = min(best, time.process_time() - started)
         return best
 
+    @slow
     def test_unused_labels_grow_linearly_with_dynamic_reference_prefixes(self) -> None:
         small = self.unused_label_seconds(GROWTH_SMALL_COUNT)
         large = self.unused_label_seconds(GROWTH_INPUT_FACTOR * GROWTH_SMALL_COUNT)
@@ -436,6 +438,7 @@ class TypographyTests(StyleTestCase):
         self.suggestions(body, "STY")
         return time.process_time() - started
 
+    @slow
     def test_hostile_prose_is_scanned_in_linear_time(self) -> None:
         small_size = HOSTILE_CHARACTERS // GROWTH_INPUT_FACTOR
         for label in hostile_prose(small_size):

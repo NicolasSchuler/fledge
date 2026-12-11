@@ -6,9 +6,9 @@ order under a shared ``ResourceBudget``: distinguishing success-required prerequ
 exceptions into structured ``TaskResult`` records that separate expected failures from
 defects, and cancelling and draining unfinished work cleanly on interruption.
 
-Does not own: constructing the document workflow task graph (``document_tasks``,
-``document_run``), lease accounting (``resource_budget``), or writing task outcomes into
-a ``Report`` (``task_reporting``).
+Does not own: constructing the document workflow task graph (``source_tasks``,
+``pdf_tasks``, ``document_builds``, ``document_run``), lease accounting
+(``resource_budget``), or writing task outcomes into a ``Report`` (``task_reporting``).
 """
 
 from __future__ import annotations
@@ -20,36 +20,19 @@ import time
 from collections.abc import Awaitable, Callable, Coroutine, Sequence
 from dataclasses import KW_ONLY, dataclass, field, replace
 from enum import StrEnum
-from pathlib import Path
-from typing import Any, Generic, TypeAlias, TypeVar
+from typing import Any, Generic, TypeVar
 
-from ..build.build_result import BuildResult
 from ..core.cancellation import cancel_and_drain
 from ..core.defects import is_expected_failure, summarize_traceback
 from ..core.errors import PreparationError
-from ..core.findings import Finding
 from ..core.limits import DEFAULT_LEASE_MEMORY_MB
-from ..core.report import Change
 from ..core.resource_budget import ResourceBudget, ResourceClass
-from ..tex.source_analysis import SourceAnalysis
-from .package_inventory import InventoryRow
+from .progress import ProgressEvent
 
 logger = logging.getLogger(__name__)
 
 _T = TypeVar("_T")
 _U = TypeVar("_U")
-
-# Closed union of the values produced by document workflow tasks: source analysis,
-# build result, findings list, checked sources (root + findings), input selection
-# (root + changes + findings + inventory), or None.
-TaskPayload: TypeAlias = (
-    SourceAnalysis
-    | BuildResult
-    | list[Finding]
-    | tuple[Path, list[Finding]]
-    | tuple[Path, list[Change], list[Finding], list[InventoryRow]]
-    | None
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,7 +68,8 @@ class Task(Generic[_T]):
 
     def __post_init__(self) -> None:
         # Names may be StrEnum members; results and reports carry plain strings.
-        object.__setattr__(self, "name", str(self.name))
+        if isinstance(self.name, StrEnum):
+            object.__setattr__(self, "name", self.name.value)
         object.__setattr__(self, "needs_success_of", tuple(map(str, self.needs_success_of)))
         object.__setattr__(self, "waits_for", tuple(map(str, self.waits_for)))
 
@@ -193,12 +177,12 @@ class Scheduler:
 
     Attributes:
         budget: The budget that admits every task that is not composite.
-        progress: Receives a message when a task starts, ends or is cancelled.
+        progress: Receives an event when a task starts, ends or is cancelled.
         on_result: Receives each task's result when it is recorded.
     """
 
     budget: ResourceBudget
-    progress: Callable[[str], None] = field(default=lambda _message: None)
+    progress: Callable[[ProgressEvent], None] = field(default=lambda _event: None)
     on_result: Callable[[TaskResult[Any]], None] = field(default=lambda _result: None)
 
     def _validate(self, tasks: Sequence[Task[Any]]) -> dict[str, Task[Any]]:
@@ -239,7 +223,7 @@ class Scheduler:
             A succeeded or failed result, without times.
         """
         logger.debug("task %s: start", task.name)
-        self.progress(f"Starting {task.name}")
+        self.progress(ProgressEvent("started", task.name, build=task.kind == ResourceClass.BUILD))
         value = await task.run()
         succeeded = task.is_success is None or task.is_success(value)
         return TaskResult(
@@ -260,9 +244,11 @@ class Scheduler:
         """
         started = time.monotonic()
         queue_seconds = 0.0
+        invoked = False
         try:
             if task.is_composite:
                 started = time.monotonic()
+                invoked = True
                 result: TaskResult[_T] = await self._invoke(task)
             else:
                 async with self.budget.lease(
@@ -270,10 +256,14 @@ class Scheduler:
                 ) as lease:
                     queue_seconds = lease.queue_seconds
                     started = time.monotonic()
+                    invoked = True
                     result = await self._invoke(task)
         except asyncio.CancelledError:
             logger.debug("task %s: cancelled", task.name)
-            self.progress(f"Cancelled {task.name}")
+            if invoked:
+                self.progress(
+                    ProgressEvent("cancelled", task.name, build=task.kind == ResourceClass.BUILD)
+                )
             raise
         except Exception as error:
             # A task failure becomes a failed result, so the job goes on with the other tasks.
@@ -306,7 +296,15 @@ class Scheduler:
             result.elapsed_seconds,
             result.queue_seconds,
         )
-        self.progress(f"{task.name}: {result.status} ({result.elapsed_seconds:.1f}s)")
+        self.progress(
+            ProgressEvent(
+                "finished",
+                task.name,
+                build=task.kind == ResourceClass.BUILD,
+                status="succeeded" if result.status == TaskStatus.SUCCEEDED else "failed",
+                elapsed_seconds=result.elapsed_seconds,
+            )
+        )
         return result
 
     async def execute(self, tasks: Sequence[Task[Any]]) -> dict[str, TaskResult[Any]]:

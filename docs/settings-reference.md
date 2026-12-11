@@ -114,7 +114,7 @@ The acceptance policies of the PDF inspection; an unset option enables nothing.
 | `forbid_forms` | boolean | `false` | — | `PDF107` | Whether the PDF must not hold a form. |
 | `forbid_javascript` | boolean | `false` | — | `PDF108` | Whether the PDF must not hold JavaScript. |
 | `forbid_attachments` | boolean | `false` | — | `PDF109` | Whether the PDF must not hold embedded files. |
-| `allow_accessibility_associated_files` | boolean | `false` | — | `PDF109` | When `forbid_attachments` is enabled, allow PDF/UA-2 accessibility associated files (such as MathML `.xml` payloads). |
+| `allow_accessibility_associated_files` | boolean | `false` | — | `PDF109` | When `forbid_attachments` is enabled, exempt declared MathML files whose association with a formula qpdf confirms. |
 | `require_unicode_maps` | boolean | `false` | — | `PDF110` | Whether reported non-math fonts must carry a ToUnicode CMap. |
 | `require_subset_fonts` | boolean | `false` | — | `PDF111` | Whether reported non-Type-3 fonts must be subsetted. |
 | `allowed_font_families` | array of string | `[]` | — | `PDF112` | Font base-name prefixes/families allowed in the PDF. |

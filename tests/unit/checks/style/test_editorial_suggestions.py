@@ -17,7 +17,7 @@ from latexprep.core.options.manuscript_check_options import ManuscriptCheckOptio
 from latexprep.core.options.pdf_check_options import PdfCheckOptions
 from latexprep.core.resource_budget import ResourceBudget
 from latexprep.core.rules.pdf_rule_names import PdfRule
-from latexprep.workflow.document_tasks import check_style_suggestions
+from latexprep.workflow.source_tasks import check_style_suggestions
 from tests.pdf_fakes import DetailRunner
 from tests.support import clean_case
 

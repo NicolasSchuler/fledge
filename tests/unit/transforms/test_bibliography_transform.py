@@ -250,6 +250,53 @@ class BibliographyTransformTests(ProjectTestCase):
         self.write("other.tex", "\\documentclass{article}\\cite{unused}\\bibliography{references}")
         self.assert_blocked(self.plan(cited_only=True), "BIB203")
 
+    def test_observed_citation_pruning_is_independent_of_source_names(self) -> None:
+        """Resolve citation expansion gaps even when the file name resembles an error."""
+        for main in ("main.tex", "resource.tex", "bibliography.tex"):
+            with self.subTest(main=main):
+                project = self.write_project(
+                    {
+                        main: (
+                            "\\documentclass{article}\n"
+                            "\\newcommand{\\mycite}[1]{\\cite{#1}}\n"
+                            "\\begin{document}\n\\mycite{keep}\n"
+                            "\\bibliography{references}\n\\end{document}\n"
+                        ),
+                        "references.bib": "@misc{keep}\n@misc{unused}\n",
+                    },
+                    name=main + "-project",
+                )
+                options = BibliographyTransformOptions(cited_only=True)
+                self.assert_blocked(plan_bibliography(project, main, options), "BIB203")
+                proposal = plan_bibliography(project, main, options, observed_citations=("keep",))
+                self.assertEqual(proposal.findings[0].status, "passed")
+                self.assertEqual(proposal.files["references.bib"].strip(), b"@misc{keep}")
+
+    def test_observed_keys_never_resolve_resource_or_scope_uncertainty(self) -> None:
+        """Keep real blockers even beyond the displayed uncertainty sample."""
+        self.write("references.bib", "@misc{keep}\n@misc{unused}\n")
+        # Enough citation gaps to put a later scope error beyond the listing limit.
+        citations = "\\newcommand{\\mycite}[1]{\\cite{#1}}\n" + "\\mycite{keep}\n" * 70
+        for extra in (
+            "",
+            "\\bibliography{missing}",
+            "\\printbibliography[type=article]",
+            "\\defbibfilter{filtered}{type=book}",
+            "\\DeclareSourcemap{rules}",
+        ):
+            with self.subTest(extra=extra):
+                self.manuscript(citations + extra)
+                proposal = plan_bibliography(
+                    self.root,
+                    "main.tex",
+                    BibliographyTransformOptions(cited_only=True),
+                    observed_citations=("keep",),
+                )
+                if extra:
+                    self.assert_blocked(proposal, "BIB203")
+                else:
+                    self.assertEqual(proposal.findings[0].status, "passed")
+
     def test_local_package_wrappers_block_pruning_and_key_changes_only_when_used(self) -> None:
         package_definitions = (
             r"\newcommand{\workref}[1]{\cite{#1}}",

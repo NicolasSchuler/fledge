@@ -44,7 +44,7 @@ STAGING_PREFIX = ".fledge-staging-"
 # Whether this platform removes a directory tree through directory descriptors, so a link
 # planted in the tree while it is removed is unlinked, never followed (macOS and Linux).
 # Read once, so a test that replaces ``shutil.rmtree`` does not change the answer.
-SAFE_TREE_REMOVAL = bool(getattr(shutil.rmtree, "avoids_symlink_attacks", False))
+SAFE_TREE_REMOVAL = getattr(shutil.rmtree, "avoids_symlink_attacks", False)
 
 
 def is_fledge_output(path: Path) -> bool:
@@ -111,7 +111,7 @@ def lock_output_parents(destinations: Iterable[Path]) -> Generator[None]:
         ``None`` while every unique parent directory holds an exclusive non-blocking lock.
     """
     with ExitStack() as descriptors:
-        for parent in sorted({path.parent for path in destinations}):
+        for parent in sorted({path.parent.resolve() for path in destinations}):
             descriptor = os.open(parent, DIRECTORY_FLAGS)
             descriptors.callback(os.close, descriptor)
             fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -265,7 +265,7 @@ def stage_output(
         raise
 
 
-def _rename_exclusive(source: Path, destination: Path) -> None:
+def rename_exclusive(source: Path, destination: Path) -> None:
     """Move ``source`` without ever replacing ``destination``, even if it is empty.
 
     The Python rename API has no such option for directories. Fail closed if the platform
@@ -278,13 +278,28 @@ def _rename_exclusive(source: Path, destination: Path) -> None:
     Raises:
         OSError: The move failed or the operation is unsupported.
     """
+    _rename_entry(source, destination, exchange=False)
+
+
+def _rename_exclusive(source: Path, destination: Path) -> None:
+    """Move ``source`` without ever replacing ``destination``, even if it is empty."""
+    rename_exclusive(source, destination)
+
+
+def exchange_files(source: Path, destination: Path) -> None:
+    """Atomically exchange two existing entries, keeping the displaced file available."""
+    _rename_entry(source, destination, exchange=True)
+
+
+def _rename_entry(source: Path, destination: Path, *, exchange: bool) -> None:
+    """Use a native swap or exclusive move so a concurrent save cannot be discarded."""
     libc = ctypes.CDLL(None, use_errno=True)
     origin, target = os.fsencode(source), os.fsencode(destination)
     try:
         if sys.platform == "darwin":
             rename = libc.renamex_np
             rename.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint]
-            result = rename(origin, target, 0x00000004)  # RENAME_EXCL
+            result = rename(origin, target, 2 if exchange else 4)  # RENAME_SWAP or RENAME_EXCL
         elif sys.platform == "linux":
             rename = libc.renameat2
             rename.argtypes = [
@@ -294,10 +309,13 @@ def _rename_exclusive(source: Path, destination: Path) -> None:
                 ctypes.c_char_p,
                 ctypes.c_uint,
             ]
-            result = rename(-100, origin, -100, target, 1)  # AT_FDCWD, RENAME_NOREPLACE
+            # AT_FDCWD and either RENAME_EXCHANGE or RENAME_NOREPLACE.
+            result = rename(-100, origin, -100, target, 2 if exchange else 1)
         else:
             raise AttributeError("no native no-replace rename")
     except AttributeError as error:
+        if exchange:
+            raise OSError(errno.ENOTSUP, "this platform cannot exchange two files") from error
         raise OSError(
             errno.ENOTSUP, "this platform cannot move an output without replacing it"
         ) from error
