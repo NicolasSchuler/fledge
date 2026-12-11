@@ -438,9 +438,10 @@ class LiveFailingPolicyTests(LiveProjectTestCase):
     def test_anonymous_review_guide_passes_once_the_paper_is_anonymised(self) -> None:
         """Check that the anonymous-review guide's steps end in a passing check.
 
-        docs/venue-anonymous-review.md "Run it": after ``fledge init --preset
-        anonymous-review``, the reader lists the author in the identity_terms and
-        image_identity_terms placeholders of the written fledge.toml and runs ``fledge check``.
+        docs/venue-anonymous-review.md, "Fill in the values" and "Check the paper": after
+        ``fledge init --preset anonymous-review``, the reader lists the author in the
+        identity_terms and image_identity_terms placeholders of the written fledge.toml and
+        runs ``fledge check``.
         While the paper names the author, PRV001 reports its line in main.tex, never the
         settings file that lists the name, and PRV002 the PDF text; once the paper is
         anonymised, both pass and so does the check.
