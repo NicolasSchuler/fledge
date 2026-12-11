@@ -68,6 +68,15 @@ FROZEN_PUBLISHED_PATHS = (
     "_static/report.schema.json",
 )
 FROZEN_README_IMAGES = ("docs/_static/logo.png",)
+# The commands page shows each golden help file, which test_golden_outputs.py keeps equal to
+# the real --help output, in the section under the label of its command.
+COMMANDS_PAGE = ROOT / "docs" / "commands.md"
+GOLDEN_HELP_DIRECTORY = ROOT / "tests" / "golden" / "help"
+COMMAND_LABEL = re.compile(r"^\(command-([\w-]+)\)=$", re.MULTILINE)
+HELP_INCLUDE = re.compile(
+    r"^```\{literalinclude\} \.\./tests/golden/help/([\w-]+\.txt)\n:language: text\n```$",
+    re.MULTILINE,
+)
 # Stands for an f-string part that is known only at run time; it ends any address.
 RUN_TIME_PART = "\x00"
 
@@ -452,6 +461,34 @@ class DocumentationTests(unittest.TestCase):
             with self.subTest(command=command_name, option=option):
                 self.assertIn(
                     option, docs_text, f"{command_name} option {option} is not documented in docs/"
+                )
+
+    def test_the_commands_page_shows_the_help_of_every_command_once(self) -> None:
+        """Check that docs/commands.md includes every golden help file exactly once.
+
+        Each file tests/golden/help/NAME.txt is included as ```{literalinclude}
+        ../tests/golden/help/NAME.txt``` with ``:language: text``, in the section under the
+        label ``(command-NAME)=``, so the page never quotes help text that no test compares
+        with the real output, and a new command cannot be left off the page.
+        """
+        page = COMMANDS_PAGE.read_text(encoding="utf-8")
+        golden = sorted(path.stem for path in GOLDEN_HELP_DIRECTORY.glob("*.txt"))
+        self.assertTrue(golden, f"no golden help files in {GOLDEN_HELP_DIRECTORY}")
+        preamble, *labelled = COMMAND_LABEL.split(page)
+        sections = list(zip(labelled[::2], labelled[1::2], strict=True))
+        self.assertEqual(HELP_INCLUDE.findall(preamble), [], "help included above every label")
+        self.assertEqual(
+            sorted(name for name, _ in sections),
+            golden,
+            "docs/commands.md needs one (command-NAME)= section per tests/golden/help/NAME.txt",
+        )
+        for name, section in sections:
+            with self.subTest(command=name):
+                self.assertEqual(
+                    HELP_INCLUDE.findall(section),
+                    [f"{name}.txt"],
+                    f"the section (command-{name})= must include ../tests/golden/help/{name}.txt "
+                    "once, with :language: text, and no other help file",
                 )
 
     def test_every_rule_code_referenced_in_docs_presets_and_examples_exists(self) -> None:
