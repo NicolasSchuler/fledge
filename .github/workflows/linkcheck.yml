@@ -1,0 +1,57 @@
+name: Link check
+
+# External sites change without a commit here, so the links are checked weekly and by hand,
+# never on a push or a pull request, where a site that is down would block unrelated work.
+on:
+  schedule:
+    - cron: "41 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linkcheck
+  cancel-in-progress: true
+
+jobs:
+  linkcheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
+        with:
+          python-version: "3.13"
+      # The same locked documentation extra as the Deploy documentation workflow.
+      - name: Sync the locked documentation extra
+        run: |
+          python -m pip install --disable-pip-version-check uv
+          uv sync --locked --python 3.13 --extra docs
+      # docs/conf.py sets the timeout and retries and skips anchors on github.com.
+      - name: Check the external links of the documentation
+        run: >-
+          uv run --no-sync python -m sphinx -b linkcheck
+          -d "$RUNNER_TEMP/sphinx-doctrees" docs "$RUNNER_TEMP/linkcheck"
+      - name: List broken, timed-out and redirected links in the job summary
+        if: ${{ !cancelled() }}
+        env:
+          REPORT: ${{ runner.temp }}/linkcheck/output.txt
+        run: |
+          {
+            echo "## Link check"
+            echo
+            if [ ! -f "$REPORT" ]; then
+              echo "The link check wrote no report; see the log of the previous step."
+            elif [ ! -s "$REPORT" ]; then
+              echo "Every external link works."
+            else
+              echo '```text'
+              cat "$REPORT"
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

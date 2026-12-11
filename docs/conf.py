@@ -88,6 +88,13 @@ notfound_context = {
     ),
 }
 
+# The weekly Link check workflow runs `sphinx -b linkcheck`. GitHub draws the headings of a
+# README or a source file with JavaScript, so their anchors are missing from the page the
+# builder fetches; it checks only that such a page exists. A slow site gets two more tries.
+linkcheck_anchors_ignore_for_url = [r"https://github\.com/"]
+linkcheck_timeout = 30
+linkcheck_retries = 3
+
 
 # A label `(build-failed)=` above `## Build failed` keeps the address
 # troubleshooting.html#build-failed when the heading is reworded. The label takes the id

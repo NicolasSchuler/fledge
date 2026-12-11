@@ -51,7 +51,7 @@ sphinx-design draws the tabs, and sphinx-notfound-page writes the 404 page.
 build stays offline and strict: it needs no network, TeX or online checks, treats
 warnings as errors and suppresses none. Its local source/test/example links are
 copied into the HTML output as downloads. The HTML build does not validate the
-current availability of external websites.
+current availability of external websites; the weekly [link check](#link-check) does.
 
 The [Sphinx Markdown documentation](https://www.sphinx-doc.org/en/master/usage/markdown.html)
 describes enabling MyST, and the
@@ -469,6 +469,20 @@ runs the unit tests, then builds and publishes to PyPI; see [release to PyPI](#r
 
 To run Fledge on a paper repository rather than on Fledge itself, see
 [check your paper in CI](continuous-integration.md).
+
+### Link check
+
+The [Link check workflow](https://github.com/NicolasSchuler/fledge/actions/workflows/linkcheck.yml)
+runs `sphinx -b linkcheck` every Monday and when started by hand, with the same locked
+`docs` extra as the Deploy documentation workflow. It fetches every external link of the
+pages and checks its anchor, except on github.com, which draws its anchors with JavaScript
+(the `linkcheck_*` settings in `docs/conf.py`). It fails when a link is broken or still
+times out after three tries, and its job summary lists the broken, timed-out and
+redirected links. It runs on no push or pull request, so it never blocks one, and the
+Tests workflow's alert job does not watch it: GitHub notifies only the person who last
+edited its cron line. Fix a broken link in a hand-written page at once. A link in a
+generated block comes from a rule's reference in `src/`: fix it there and regenerate. A
+site that is down for a day usually needs nothing.
 
 ## Release to PyPI
 
