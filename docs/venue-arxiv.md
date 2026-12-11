@@ -11,10 +11,16 @@ instructions alongside this page.
 ## Run it
 
 ```sh
-fledge init paper --preset arxiv          # writes paper/fledge.toml to edit
-fledge check paper --main main.tex        # build and check with those settings
-fledge prepare paper --main main.tex -o arxiv-upload
+fledge init paper --preset arxiv
+fledge check paper
+fledge prepare paper -o arxiv-upload
 ```
+
+`fledge init` writes `paper/fledge.toml` for you to edit, `check` builds and
+checks the paper with those settings, and `prepare` writes the upload. When the
+project holds one document, the settings file also names its main file, so no
+command needs `--main`; for a project with several documents, see
+[`TEX324`](troubleshooting.md#tex324-ambiguous-main-file).
 
 Upload `arxiv-upload/submission.zip`. To try the preset without writing a
 settings file, add `--preset arxiv` to `check` or `prepare` instead of running

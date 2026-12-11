@@ -114,9 +114,16 @@ interrupted, Fledge restores the earlier folders without overwriting new arrival
 Fledge commits once all moves finish, then removes the old folders. An
 interruption during that cleanup leaves the new outputs in place.
 
+The first run writes into a new or empty folder:
+
 ```sh
-fledge prepare paper -o submission          # first run: new or empty folder
-fledge prepare paper -o submission --force  # rerun: replaces the earlier output
+fledge prepare paper -o submission
+```
+
+A rerun into the same folder adds `--force` and replaces the earlier output:
+
+```sh
+fledge prepare paper -o submission --force
 ```
 
 ## Progress
@@ -132,14 +139,21 @@ output.
 
 Fledge can complete commands, options, check codes for `--select`, `--ignore` and
 `fledge rule`, and the `.tex` files inside INPUT for `--main`. Enable it once for
-your shell:
+your shell. For bash 4.4 or later, add this line to `~/.bashrc`:
 
 ```sh
-# bash 4.4 or later, in ~/.bashrc
 eval "$(_FLEDGE_COMPLETE=bash_source fledge)"
-# zsh, in ~/.zshrc
+```
+
+For zsh, add this line to `~/.zshrc`:
+
+```sh
 eval "$(_FLEDGE_COMPLETE=zsh_source fledge)"
-# fish, in ~/.config/fish/completions/fledge.fish
+```
+
+For fish, put this line into `~/.config/fish/completions/fledge.fish`:
+
+```sh
 _FLEDGE_COMPLETE=fish_source fledge | source
 ```
 

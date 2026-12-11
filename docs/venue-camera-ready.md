@@ -10,11 +10,17 @@ files. Copy every limit and requirement from the publisher's current instruction
 ## Run it
 
 ```sh
-fledge init paper --preset camera-ready    # writes paper/fledge.toml to edit
-fledge check paper --main main.tex
-fledge check paper --main main.tex --suggest   # add non-blocking polish suggestions
-fledge prepare paper --main main.tex -o camera-ready
+fledge init paper --preset camera-ready
+fledge check paper
+fledge prepare paper -o camera-ready
 ```
+
+`fledge init` writes `paper/fledge.toml` for you to edit. When the project holds
+one document, that file also names its main file, so no command needs `--main`;
+for a project with several documents, see
+[`TEX324`](troubleshooting.md#tex324-ambiguous-main-file). To add non-blocking
+polish suggestions, run `check` again with `--suggest`; see
+[polish with suggestions](#polish-with-suggestions).
 
 `camera-ready/manuscript.pdf` is the PDF rebuilt from `camera-ready/submission.zip`;
 submit whichever the publisher asks for. Add `--layout flat` if the publisher
@@ -81,14 +87,14 @@ publishers. Fill in those the instructions state:
 
 - Compare extracted title, abstract and keywords against a portal JSON export:
   ```sh
-  fledge submission-text paper --main main.tex --compare-metadata portal.json
+  fledge submission-text paper --compare-metadata portal.json
   ```
 - Export human-reviewable `[[bibliography_transform.field_edits]]` drafts from
   opt-in online reference checks (`--online` together with enabled lookup checks
   such as `online_metadata` or `online_missing_doi` in `fledge.toml`) without
   modifying `.bib` files:
   ```sh
-  fledge bib check paper --main main.tex --online --emit-bib-edits draft-edits.toml
+  fledge bib check paper --online --emit-bib-edits draft-edits.toml
   ```
 
 ## Polish with suggestions
@@ -99,7 +105,7 @@ version. Pass `--suggest` to add the style (`STY*` suggestions), bibliography
 the preset's checks (add `--select CHK001` separately to run `chktex`):
 
 ```sh
-fledge check paper --main main.tex --suggest
+fledge check paper --suggest
 ```
 
 They point at obsolete commands, missing ties before references, duplicate
