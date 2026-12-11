@@ -11,6 +11,12 @@ The version is defined once, as `__version__` in `src/latexprep/__init__.py`.
 
 ### Added
 
+- **Every check has its own address, and Fledge's outputs link to it.** The check
+  catalogue gives each code an anchor, such as `checks.html#tex005`. `fledge rule CODE`
+  prints it on a new `Docs:` line, the JSON of `fledge rule` and `fledge rules` carries
+  it as `documentation_url`, the HTML report links each check code to it, and in an
+  editor a diagnostic's code opens it when the check cites no page of its own.
+
 - **`fledge lsp` shows findings in an editor as you write.** The new language server
   checks a paper whenever one of its LaTeX or bibliography files is opened or saved and
   publishes the findings of `fledge inspect` as diagnostics of every project file, with
@@ -378,6 +384,23 @@ The version is defined once, as `__version__` in `src/latexprep/__init__.py`.
 
 ### Changed
 
+- **The first output reads in plain words.** A missing file (TEX005) says which command
+  names it and where Fledge looked; a missing citation (BIB101) names the bibliography
+  files searched; uncited entries (BIB102) say how many entries the paper does not cite.
+  An Evidence line that only repeats the message or the finding's place is no longer
+  printed.
+
+- **A blocked run starts with the problem that has a file location.** The "Start with"
+  line and the "Explain a check" hint name the most urgent problem with a file and line:
+  a misspelled citation key points to BIB101 at its line instead of the build log's
+  BLD001 "at project".
+
+- **Reports use one word per concept.** A run with open warnings is titled "Passed with
+  warnings" in the terminal and HTML reports, and the counts say "inconclusive", like
+  each result's status. The JSON outcome `passed_with_advisories` and the JSON
+  `incomplete` field are unchanged. Progress lines use plain words, such as "Copying
+  your project", "Writing the ZIP" and "Rebuilding the paper from the ZIP".
+
 - **A passing run says what to do next.** `inspect` suggests `fledge check` and `check`
   suggests `fledge prepare`, keeping the input and the options that decided the result;
   `prepare` names the ZIP to upload, and `doctor` suggests `fledge inspect`. Compact, CI
@@ -480,6 +503,49 @@ The version is defined once, as `__version__` in `src/latexprep/__init__.py`.
   problems. `scripts/generate_doc_samples.py` regenerates it, CI checks that it is
   current, and every unit job compares the same run as plain text with
   `tests/golden/hero-inspect.txt`.
+
+- **The documentation site uses the Furo theme.** Pages have a menu button on a phone,
+  follow the system's dark mode, scroll wide tables on their own and show a 404 page for
+  a missing address. Shell, TOML, YAML and Emacs Lisp blocks have a copy button, and the
+  pipx and uv commands are tabs. The deploy workflow installs the documentation tools
+  from `uv.lock`.
+
+- **Sections about what the newest release lacks are marked.** They start with a note
+  "New after Fledge 0.4.0", and a banner links to installing the development version
+  from main while such notes exist.
+
+- **The documentation opens on a landing page** with the tagline, an example of a
+  blocked run, a Start here path, the three commands and links by question. The sidebar
+  is grouped by what you want to do (Get started, Prepare for a venue, Guides,
+  Integrations, How it works, Help, Reference, Contributing). Eleven pages have task
+  titles, such as Install Fledge, Your first submission and Read the report, and keep
+  their addresses. Every Get started and Guides page ends with a link to the next one,
+  and contributor pages sit behind one Contributing entry and are left out of search.
+
+- **The README is a short introduction:** logo, badges, the example run, what Fledge
+  does and how to try it.
+
+- **A commands page** shows the `--help` text of every command, each with a one-line
+  purpose, a link to its guide and an address such as `commands.html#command-bib-check`.
+  The text comes from the golden help files the tests compare with the real output.
+
+- **Copyable shell blocks hold no comments,** which macOS's default zsh passed to the
+  command ("Got unexpected extra arguments"); a test rejects them. The quickstart and
+  the venue guides no longer pass `--main` for a project with one document, and the
+  quoted terminal output matches the current CLI again.
+
+- **The glossary lists all four presets** and defines "warning" and "inconclusive" in
+  place of "advisory" and "incomplete"; the settings reference no longer names internal
+  option groups.
+
+### Development
+
+- **`scripts/release_checks.py version --tag` guards the README.** It refuses a README
+  that installs from GitHub, says that Fledge is not on PyPI or that something comes in
+  the next release, or uses a relative link or image. A test keeps the install pins in
+  the README, the docs and the agent skill at the current version, and another keeps the
+  tagline equal in the package description, the README, the landing page and `fledge
+  --help`.
 
 ## [0.4.0] - 2026-11-13
 
