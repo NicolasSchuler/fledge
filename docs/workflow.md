@@ -27,13 +27,12 @@ your project ──copy──▶ snapshot ──build──▶ baseline PDF
 3. **Select needed inputs.** The trace and the literal dependency graph decide
    which files ship. Unrelated drafts, images and data are left out. Files the
    build never reads but must still ship go in
-   [`[package] include`](configuration.md#package-contents). A conservative
+   [`[package] include`](packaging.md#ship-extra-files). A conservative
    cleanup also removes rebuildable debris such as `.aux`, `.log` and editor
    backups, but never a generated file that TeX reads back; `--no-cleanup`
-   skips only that cleanup. The index, glossary and nomenclature files that the
-   build generated ship for services that do not run makeindex or
-   makeglossaries, and the generated `.bbl` ships when you say the venue does not
-   run BibTeX or Biber (see [generated files](preparation-options.md#generated-files)).
+   skips only that cleanup. Generated files such as the index ship too, and the
+   `.bbl` when you say the venue needs it (see
+   [generated files](packaging.md#ship-generated-files)).
 4. **Checks.** Source, bibliography and PDF checks run on the selected inputs
    and the baseline PDF: missing files, citations, labels, TODO markers and
    anything you configured.
@@ -88,7 +87,7 @@ these pages.
 
 Without `workflow.documents`, Fledge builds one document. To verify a paper and
 its supplement separately, see
-[independent packages](preparation-options.md#independent-manuscript-and-supplement-packages).
+[separate packages](packaging.md#ship-several-documents).
 
 ## Output folders and reruns
 
@@ -141,6 +140,7 @@ A passing `prepare` means the ZIP contains what the build needed, rebuilds
 from a fresh extraction and matches your original PDF within the stated
 comparison. It does not mean the paper meets a venue's rules unless you
 configured those rules, and it does not judge the content. The
-[limitations](limitations.md) page lists what Fledge cannot establish, and the
-[technical reference](workflow-reference.md) covers package selection, report
-formats, redaction and resource limits in detail.
+[limitations](limitations.md) page lists what Fledge cannot establish.
+[Choose what goes into the ZIP](packaging.md) explains package selection, and
+[sandbox, limits and external tools](workflow-reference.md) covers resource limits,
+report formats and redaction in detail.

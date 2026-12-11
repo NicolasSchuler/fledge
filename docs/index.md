@@ -76,6 +76,7 @@ venue-camera-ready
 findings
 reports
 configuration
+packaging
 preparation-options
 submission-text
 chktex

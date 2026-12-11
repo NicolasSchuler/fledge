@@ -399,10 +399,10 @@ class RuntimeIntegrationTests(LiveProjectTestCase):
 
         A missed ``job_timeout_seconds`` deadline blocks the run with ``execution.deadline``.
 
-        Verifies docs/configuration.md (the deadline bounds the whole job, so the build is
-        cancelled rather than timed out), docs/workflow-reference.md (cancellation drains
-        running tools: no TeX process survives) and docs/reports.md (a run that Fledge could
-        not check ends as an error and writes no bundle).
+        Verifies docs/workflow-reference.md (the deadline bounds the whole job, so the build
+        is cancelled rather than timed out; cancellation drains running tools: no TeX
+        process survives) and docs/reports.md (a run that Fledge could not check ends as an
+        error and writes no bundle).
         """
         run = self._prepare_endless_document("deadline", tool_timeout=600, job_timeout=5)
         findings = run.report.findings
@@ -420,7 +420,7 @@ class RuntimeIntegrationTests(LiveProjectTestCase):
 
         A build longer than ``timeout_seconds`` is stopped and reported as ``build.timeout``.
 
-        Verifies docs/configuration.md (the limit bounds one tool command, not the job: no
+        Verifies docs/workflow-reference.md (the limit bounds one tool command, not the job: no
         ``execution.deadline``), docs/reports.md (a timeout is an error, exit code 4, and
         writes no bundle) and that the stopped build leaves no TeX process behind.
         """

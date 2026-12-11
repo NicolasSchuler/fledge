@@ -137,7 +137,7 @@ These 55 checks run without any configuration whenever the command reaches the e
 
 ### Opt-in checks
 
-These 144 checks need the settings or command in the *Enabled by* column. Use a preset or `fledge.toml` to supply settings. Each alternative joined by *or* is sufficient to configure the check; settings joined by *and* go together, in one table where indicated. Unqualified settings go at the top level. The catalogue uses current names; see [renamed settings](configuration.md#renamed-settings) for accepted aliases and the [settings reference](settings-reference.md) for every field and bound. Checks still need the relevant command and evidence: `[rendered_pdf_artwork]` applies to the manuscript PDF, while `[included_figure_artwork]` needs a source project with included PDF figures.
+These 144 checks need the settings or command in the *Enabled by* column. Use a preset or `fledge.toml` to supply settings. Each alternative joined by *or* is sufficient to configure the check; settings joined by *and* go together, in one table where indicated. Unqualified settings go at the top level. The catalogue uses current names; see [renamed settings](upgrade.md#upgrade-renamed-settings) for accepted aliases and the [settings reference](settings-reference.md) for every field and bound. Checks still need the relevant command and evidence: `[rendered_pdf_artwork]` applies to the manuscript PDF, while `[included_figure_artwork]` needs a source project with included PDF figures.
 
 | Code | Check and scope | Enabled by | Scope & traits | Typical fix |
 | --- | --- | --- | --- | --- |

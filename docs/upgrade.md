@@ -106,4 +106,17 @@ Fledge was previously named `latex-prep`. Existing setups keep working:
   before installing `fledge-latex` into the same environment. The `fledge`
   package on PyPI is an unrelated project.
 
+(upgrade-renamed-settings)=
+## Renamed settings
+
+Three settings have clearer names. Their former names still work, but one settings
+file or preset must not use both names of a setting. Reports record the current
+names.
+
+| Former name | Current name |
+| --- | --- |
+| `format` | `apply_formatting` (the `--format` option is unchanged) |
+| `pdf_artwork` | `rendered_pdf_artwork`: artwork checks of the final PDF |
+| `figure_artwork` | `included_figure_artwork`: artwork checks of each included PDF figure |
+
 Next: after an upgrade, [check your setup](doctor.md) again with `fledge doctor`.

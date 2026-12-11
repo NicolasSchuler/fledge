@@ -318,7 +318,7 @@ class LiveBibliographyPreparationTests(AsyncLiveProjectTestCase):
 
         Verifies docs/preparation-options.md, "Bibliography and source transformations":
         bibliography inlining accepts an explicitly supplied literal BibTeX thebibliography
-        file; and docs/workflow-reference.md, "How package contents are selected": the final
+        file; and docs/packaging.md, "How Fledge selects the files": the final
         input set is recomputed after the transformations, so the copy, whose rebuild reads
         neither the .bib nor the .bbl, ships neither of them.
         """

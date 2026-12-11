@@ -188,7 +188,7 @@ class ByteLimitTests(unittest.TestCase):
                 self.assertIn("4 times max_generated_file_bytes", message)
 
     def test_the_documented_byte_limit_example_is_a_valid_configuration(self) -> None:
-        text = (REPO_ROOT / "docs" / "configuration.md").read_text(encoding="utf-8")
+        text = (REPO_ROOT / "docs" / "workflow-reference.md").read_text(encoding="utf-8")
         [example] = [
             block
             for block in re.findall(r"```toml\n(.*?)```", text, re.DOTALL)

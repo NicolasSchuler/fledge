@@ -306,7 +306,7 @@ SECTIONS = (
         "is sufficient to configure the check; settings joined by *and* go together, "
         "in one table where indicated. Unqualified settings go at the top level. "
         "The catalogue uses current names; see [renamed settings]"
-        "(configuration.md#renamed-settings) for accepted aliases and the "
+        "(upgrade.md#upgrade-renamed-settings) for accepted aliases and the "
         "[settings reference](settings-reference.md) for every field and bound. "
         "Checks still need the relevant command and evidence: "
         "`[rendered_pdf_artwork]` applies to the manuscript PDF, while `[included_figure_artwork]` "

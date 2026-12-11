@@ -43,10 +43,8 @@ see [build failed](troubleshooting.md#build-failed).
 
 ## Should I ship the `.bbl` file?
 
-Only if your venue does not run BibTeX or Biber. Most do, arXiv included, so by
-default `prepare` ships your `.bib` files and no `.bbl`;
-[generated files](preparation-options.md#generated-files) names the setting that
-changes this.
+Only if your venue does not run BibTeX or Biber;
+[should you ship the `.bbl`?](packaging.md#ship-the-bbl) explains why and how.
 
 ## The output folder already exists. How do I run again?
 
