@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import stat
 import tempfile
 import unittest
@@ -286,6 +287,69 @@ class RenderTests(unittest.TestCase):
             "pdf.fonts", "ok", severity="info", status="passed", details={"matches": ["a.tex"]}
         )
         self.assertEqual(evidence_excerpt(passed), "")
+
+    def test_evidence_that_repeats_the_message_or_the_place_is_left_out(self):
+        tried = ["fig/a.pdf", "fig/a.png", "fig/a.jpg", "fig/a.mps"]
+        missing = Finding(
+            "source.missing_dependency",
+            "\\includegraphics names 'fig/a', but the project has no such file. Fledge looked "
+            "for fig/a.pdf, fig/a.png, fig/a.jpg, fig/a.mps.",
+            details={"candidates": tried},
+        )
+        self.assertEqual(evidence_excerpt(missing), "")
+        self.assertEqual(
+            evidence_excerpt(replace(missing, message="The file is missing.")),
+            "fig/a.pdf, fig/a.png, fig/a.jpg (+1 more)",
+        )
+        entry = {"entry": "unused2020", "path": "references.bib", "line": 2}
+        uncited = Finding(
+            "bibliography.uncited_entries",
+            "1 of 2 bibliography entries is not cited in the paper: unused2020.",
+            severity="warning",
+            path="references.bib",
+            line=2,
+            details={"entries": [entry]},
+        )
+        self.assertEqual(evidence_excerpt(uncited), "")
+        self.assertEqual(evidence_excerpt(replace(uncited, line=9)), "references.bib:2")
+        other = {"entry": "spare", "path": "references.bib", "line": 5}
+        self.assertEqual(
+            evidence_excerpt(replace(uncited, details={"entries": [entry, other]})),
+            "references.bib:2, references.bib:5",
+        )
+
+    def test_one_run_names_warnings_and_undecided_results_with_one_word_each(self):
+        # The JSON outcome passed_with_advisories and the JSON field incomplete keep their
+        # names; the text a person reads says warning and inconclusive throughout.
+        report = Report(
+            "check",
+            outcome=Outcome.PASSED_WITH_ADVISORIES,
+            findings=[
+                Finding(
+                    "source.edit_marker",
+                    "Possible unfinished editing or placeholder text: 'TODO'.",
+                    severity="warning",
+                    path="sections/results.tex",
+                    line=7,
+                ),
+                Finding(
+                    "pdf.fonts", "Fonts were not listed.", severity="info", status="inconclusive"
+                ),
+            ],
+        )
+        terminal = render_terminal(report)
+        html = re.sub(r"<pre>.*?</pre>", "", render_html(report), flags=re.DOTALL)
+        compact = render_compact(report).split(" | ", 1)[1]
+        for text in (terminal, html, compact):
+            with self.subTest(text=text[:40]):
+                self.assertNotIn("advisor", text.lower())
+                self.assertNotIn("incomplete", text)
+                self.assertIn("1 warning, 1 inconclusive, ", text)
+                self.assertIn("Passed with 1 warning to review.", text)
+        self.assertIn("Passed with warnings — ", terminal)
+        self.assertIn("<h1>Passed with warnings</h1>", html)
+        self.assertIn("[INFO / inconclusive]", terminal)
+        self.assertTrue(render_compact(report).startswith("passed_with_advisories | "))
 
     def test_ci_and_html_show_sanitized_evidence_excerpts(self):
         secret = "SyntheticCredential_1234"

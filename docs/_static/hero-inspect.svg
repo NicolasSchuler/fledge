@@ -1,4 +1,4 @@
-<svg class="rich-terminal" viewBox="0 0 1092 806.4" xmlns="http://www.w3.org/2000/svg">
+<svg class="rich-terminal" viewBox="0 0 1092 757.5999999999999" xmlns="http://www.w3.org/2000/svg">
     <!-- Generated with Rich https://www.textualize.io -->
     <style>
 
@@ -19,165 +19,157 @@
         font-weight: 700;
     }
 
-    .terminal-3095897668-matrix {
+    .terminal-2760651894-matrix {
         font-family: Fira Code, monospace;
         font-size: 20px;
         line-height: 24.4px;
         font-variant-east-asian: full-width;
     }
 
-    .terminal-3095897668-title {
+    .terminal-2760651894-title {
         font-size: 18px;
         font-weight: bold;
         font-family: arial;
     }
 
-    .terminal-3095897668-r1 { fill: #cc555a;font-weight: bold }
-.terminal-3095897668-r2 { fill: #c5c8c6 }
-.terminal-3095897668-r3 { fill: #868887 }
-.terminal-3095897668-r4 { fill: #cc555a }
-.terminal-3095897668-r5 { fill: #68a0b3 }
-.terminal-3095897668-r6 { fill: #d0b344;font-weight: bold }
-.terminal-3095897668-r7 { fill: #d0b344 }
+    .terminal-2760651894-r1 { fill: #cc555a;font-weight: bold }
+.terminal-2760651894-r2 { fill: #c5c8c6 }
+.terminal-2760651894-r3 { fill: #868887 }
+.terminal-2760651894-r4 { fill: #cc555a }
+.terminal-2760651894-r5 { fill: #68a0b3 }
+.terminal-2760651894-r6 { fill: #d0b344;font-weight: bold }
+.terminal-2760651894-r7 { fill: #d0b344 }
     </style>
 
     <defs>
-    <clipPath id="terminal-3095897668-clip-terminal">
-      <rect x="0" y="0" width="1072.6" height="755.4" />
+    <clipPath id="terminal-2760651894-clip-terminal">
+      <rect x="0" y="0" width="1072.6" height="706.5999999999999" />
     </clipPath>
-    <clipPath id="terminal-3095897668-line-0">
+    <clipPath id="terminal-2760651894-line-0">
     <rect x="0" y="1.5" width="1073.6" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3095897668-line-1">
+<clipPath id="terminal-2760651894-line-1">
     <rect x="0" y="25.9" width="1073.6" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3095897668-line-2">
+<clipPath id="terminal-2760651894-line-2">
     <rect x="0" y="50.3" width="1073.6" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3095897668-line-3">
+<clipPath id="terminal-2760651894-line-3">
     <rect x="0" y="74.7" width="1073.6" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3095897668-line-4">
+<clipPath id="terminal-2760651894-line-4">
     <rect x="0" y="99.1" width="1073.6" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3095897668-line-5">
+<clipPath id="terminal-2760651894-line-5">
     <rect x="0" y="123.5" width="1073.6" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3095897668-line-6">
+<clipPath id="terminal-2760651894-line-6">
     <rect x="0" y="147.9" width="1073.6" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3095897668-line-7">
+<clipPath id="terminal-2760651894-line-7">
     <rect x="0" y="172.3" width="1073.6" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3095897668-line-8">
+<clipPath id="terminal-2760651894-line-8">
     <rect x="0" y="196.7" width="1073.6" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3095897668-line-9">
+<clipPath id="terminal-2760651894-line-9">
     <rect x="0" y="221.1" width="1073.6" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3095897668-line-10">
+<clipPath id="terminal-2760651894-line-10">
     <rect x="0" y="245.5" width="1073.6" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3095897668-line-11">
+<clipPath id="terminal-2760651894-line-11">
     <rect x="0" y="269.9" width="1073.6" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3095897668-line-12">
+<clipPath id="terminal-2760651894-line-12">
     <rect x="0" y="294.3" width="1073.6" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3095897668-line-13">
+<clipPath id="terminal-2760651894-line-13">
     <rect x="0" y="318.7" width="1073.6" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3095897668-line-14">
+<clipPath id="terminal-2760651894-line-14">
     <rect x="0" y="343.1" width="1073.6" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3095897668-line-15">
+<clipPath id="terminal-2760651894-line-15">
     <rect x="0" y="367.5" width="1073.6" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3095897668-line-16">
+<clipPath id="terminal-2760651894-line-16">
     <rect x="0" y="391.9" width="1073.6" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3095897668-line-17">
+<clipPath id="terminal-2760651894-line-17">
     <rect x="0" y="416.3" width="1073.6" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3095897668-line-18">
+<clipPath id="terminal-2760651894-line-18">
     <rect x="0" y="440.7" width="1073.6" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3095897668-line-19">
+<clipPath id="terminal-2760651894-line-19">
     <rect x="0" y="465.1" width="1073.6" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3095897668-line-20">
+<clipPath id="terminal-2760651894-line-20">
     <rect x="0" y="489.5" width="1073.6" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3095897668-line-21">
+<clipPath id="terminal-2760651894-line-21">
     <rect x="0" y="513.9" width="1073.6" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3095897668-line-22">
+<clipPath id="terminal-2760651894-line-22">
     <rect x="0" y="538.3" width="1073.6" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3095897668-line-23">
+<clipPath id="terminal-2760651894-line-23">
     <rect x="0" y="562.7" width="1073.6" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3095897668-line-24">
+<clipPath id="terminal-2760651894-line-24">
     <rect x="0" y="587.1" width="1073.6" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3095897668-line-25">
+<clipPath id="terminal-2760651894-line-25">
     <rect x="0" y="611.5" width="1073.6" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3095897668-line-26">
+<clipPath id="terminal-2760651894-line-26">
     <rect x="0" y="635.9" width="1073.6" height="24.65"/>
             </clipPath>
-<clipPath id="terminal-3095897668-line-27">
+<clipPath id="terminal-2760651894-line-27">
     <rect x="0" y="660.3" width="1073.6" height="24.65"/>
-            </clipPath>
-<clipPath id="terminal-3095897668-line-28">
-    <rect x="0" y="684.7" width="1073.6" height="24.65"/>
-            </clipPath>
-<clipPath id="terminal-3095897668-line-29">
-    <rect x="0" y="709.1" width="1073.6" height="24.65"/>
             </clipPath>
     </defs>
 
-    <rect fill="#292929" stroke="rgba(255,255,255,0.35)" stroke-width="1" x="1" y="1" width="1090" height="804.4" rx="8"/><text class="terminal-3095897668-title" fill="#c5c8c6" text-anchor="middle" x="545" y="27">fledge&#160;inspect&#160;paper</text>
+    <rect fill="#292929" stroke="rgba(255,255,255,0.35)" stroke-width="1" x="1" y="1" width="1090" height="755.6" rx="8"/><text class="terminal-2760651894-title" fill="#c5c8c6" text-anchor="middle" x="545" y="27">fledge&#160;inspect&#160;paper</text>
             <g transform="translate(26,22)">
             <circle cx="0" cy="0" r="7" fill="#ff5f57"/>
             <circle cx="22" cy="0" r="7" fill="#febc2e"/>
             <circle cx="44" cy="0" r="7" fill="#28c840"/>
             </g>
         
-    <g transform="translate(9, 41)" clip-path="url(#terminal-3095897668-clip-terminal)">
+    <g transform="translate(9, 41)" clip-path="url(#terminal-2760651894-clip-terminal)">
     
-    <g class="terminal-3095897668-matrix">
-    <text class="terminal-3095897668-r1" x="0" y="20" textLength="976" clip-path="url(#terminal-3095897668-line-0)">╭──────────────────────────────────────────────────────────────────────────────╮</text><text class="terminal-3095897668-r2" x="1073.6" y="20" textLength="12.2" clip-path="url(#terminal-3095897668-line-0)">
-</text><text class="terminal-3095897668-r1" x="0" y="44.4" textLength="12.2" clip-path="url(#terminal-3095897668-line-1)">│</text><text class="terminal-3095897668-r1" x="24.4" y="44.4" textLength="85.4" clip-path="url(#terminal-3095897668-line-1)">Blocked</text><text class="terminal-3095897668-r2" x="109.8" y="44.4" textLength="854" clip-path="url(#terminal-3095897668-line-1)">&#160;—&#160;source&#160;and&#160;bibliography&#160;checks;&#160;compilation&#160;and&#160;PDF&#160;checks&#160;not&#160;run&#160;</text><text class="terminal-3095897668-r1" x="963.8" y="44.4" textLength="12.2" clip-path="url(#terminal-3095897668-line-1)">│</text><text class="terminal-3095897668-r2" x="1073.6" y="44.4" textLength="12.2" clip-path="url(#terminal-3095897668-line-1)">
-</text><text class="terminal-3095897668-r1" x="0" y="68.8" textLength="12.2" clip-path="url(#terminal-3095897668-line-2)">│</text><text class="terminal-3095897668-r3" x="24.4" y="68.8" textLength="841.8" clip-path="url(#terminal-3095897668-line-2)">2&#160;errors,&#160;1&#160;warning,&#160;0&#160;incomplete,&#160;3&#160;not&#160;applicable,&#160;2&#160;passed&#160;results</text><text class="terminal-3095897668-r1" x="963.8" y="68.8" textLength="12.2" clip-path="url(#terminal-3095897668-line-2)">│</text><text class="terminal-3095897668-r2" x="1073.6" y="68.8" textLength="12.2" clip-path="url(#terminal-3095897668-line-2)">
-</text><text class="terminal-3095897668-r1" x="0" y="93.2" textLength="976" clip-path="url(#terminal-3095897668-line-3)">╰──────────────────────────────────────────────────────────────────────────────╯</text><text class="terminal-3095897668-r2" x="1073.6" y="93.2" textLength="12.2" clip-path="url(#terminal-3095897668-line-3)">
-</text><text class="terminal-3095897668-r2" x="0" y="117.6" textLength="219.6" clip-path="url(#terminal-3095897668-line-4)">Document:&#160;main.tex</text><text class="terminal-3095897668-r2" x="1073.6" y="117.6" textLength="12.2" clip-path="url(#terminal-3095897668-line-4)">
-</text><text class="terminal-3095897668-r3" x="0" y="142" textLength="451.4" clip-path="url(#terminal-3095897668-line-5)">Settings:&#160;defaults&#160;(no&#160;settings&#160;file)</text><text class="terminal-3095897668-r2" x="1073.6" y="142" textLength="12.2" clip-path="url(#terminal-3095897668-line-5)">
-</text><text class="terminal-3095897668-r2" x="1073.6" y="166.4" textLength="12.2" clip-path="url(#terminal-3095897668-line-6)">
-</text><text class="terminal-3095897668-r1" x="0" y="190.8" textLength="427" clip-path="url(#terminal-3095897668-line-7)">TEX005&#160;&#160;Missing&#160;source&#160;dependencies</text><text class="terminal-3095897668-r4" x="427" y="190.8" textLength="219.6" clip-path="url(#terminal-3095897668-line-7)">&#160;&#160;[ERROR&#160;/&#160;failed]</text><text class="terminal-3095897668-r2" x="1073.6" y="190.8" textLength="12.2" clip-path="url(#terminal-3095897668-line-7)">
-</text><text class="terminal-3095897668-r5" x="24.4" y="215.2" textLength="85.4" clip-path="url(#terminal-3095897668-line-8)">Where:&#160;</text><text class="terminal-3095897668-r2" x="109.8" y="215.2" textLength="268.4" clip-path="url(#terminal-3095897668-line-8)">sections/results.tex:4</text><text class="terminal-3095897668-r2" x="1073.6" y="215.2" textLength="12.2" clip-path="url(#terminal-3095897668-line-8)">
-</text><text class="terminal-3095897668-r2" x="0" y="239.6" textLength="927.2" clip-path="url(#terminal-3095897668-line-9)">&#160;&#160;Literal&#160;dependency&#160;&#x27;figures/speed&#x27;&#160;is&#160;missing&#160;from&#160;the&#160;project;&#160;looked&#160;for</text><text class="terminal-3095897668-r2" x="1073.6" y="239.6" textLength="12.2" clip-path="url(#terminal-3095897668-line-9)">
-</text><text class="terminal-3095897668-r2" x="0" y="264" textLength="939.4" clip-path="url(#terminal-3095897668-line-10)">&#160;&#160;figures/speed.pdf,&#160;figures/speed.png,&#160;figures/speed.jpg,&#160;figures/speed.mps,</text><text class="terminal-3095897668-r2" x="1073.6" y="264" textLength="12.2" clip-path="url(#terminal-3095897668-line-10)">
-</text><text class="terminal-3095897668-r2" x="0" y="288.4" textLength="390.4" clip-path="url(#terminal-3095897668-line-11)">&#160;&#160;figures/speed.jpeg&#160;(+11&#160;more).</text><text class="terminal-3095897668-r2" x="1073.6" y="288.4" textLength="12.2" clip-path="url(#terminal-3095897668-line-11)">
-</text><text class="terminal-3095897668-r5" x="24.4" y="312.8" textLength="122" clip-path="url(#terminal-3095897668-line-12)">Evidence:&#160;</text><text class="terminal-3095897668-r2" x="146.4" y="312.8" textLength="805.2" clip-path="url(#terminal-3095897668-line-12)">figures/speed.pdf,&#160;figures/speed.png,&#160;figures/speed.jpg&#160;(+13&#160;more)</text><text class="terminal-3095897668-r2" x="1073.6" y="312.8" textLength="12.2" clip-path="url(#terminal-3095897668-line-12)">
-</text><text class="terminal-3095897668-r5" x="24.4" y="337.2" textLength="73.2" clip-path="url(#terminal-3095897668-line-13)">Next:&#160;</text><text class="terminal-3095897668-r2" x="97.6" y="337.2" textLength="829.6" clip-path="url(#terminal-3095897668-line-13)">Add&#160;the&#160;file&#160;to&#160;the&#160;project&#160;or&#160;correct&#160;the&#160;name&#160;in&#160;\includegraphics.</text><text class="terminal-3095897668-r2" x="1073.6" y="337.2" textLength="12.2" clip-path="url(#terminal-3095897668-line-13)">
-</text><text class="terminal-3095897668-r2" x="1073.6" y="361.6" textLength="12.2" clip-path="url(#terminal-3095897668-line-14)">
-</text><text class="terminal-3095897668-r1" x="0" y="386" textLength="390.4" clip-path="url(#terminal-3095897668-line-15)">BIB101&#160;&#160;Source&#160;citation&#160;coverage</text><text class="terminal-3095897668-r4" x="390.4" y="386" textLength="219.6" clip-path="url(#terminal-3095897668-line-15)">&#160;&#160;[ERROR&#160;/&#160;failed]</text><text class="terminal-3095897668-r2" x="1073.6" y="386" textLength="12.2" clip-path="url(#terminal-3095897668-line-15)">
-</text><text class="terminal-3095897668-r5" x="24.4" y="410.4" textLength="85.4" clip-path="url(#terminal-3095897668-line-16)">Where:&#160;</text><text class="terminal-3095897668-r2" x="109.8" y="410.4" textLength="390.4" clip-path="url(#terminal-3095897668-line-16)">main.tex:&#160;sections/results.tex:2</text><text class="terminal-3095897668-r3" x="500.2" y="410.4" textLength="427" clip-path="url(#terminal-3095897668-line-16)">&#160;[bibliography&#160;coverage&#160;and&#160;fields]</text><text class="terminal-3095897668-r2" x="1073.6" y="410.4" textLength="12.2" clip-path="url(#terminal-3095897668-line-16)">
-</text><text class="terminal-3095897668-r2" x="0" y="434.8" textLength="939.4" clip-path="url(#terminal-3095897668-line-17)">&#160;&#160;Citation&#160;key&#160;&#x27;missing2025&#x27;&#160;has&#160;no&#160;entry&#160;in&#160;this&#160;root&#x27;s&#160;inspected&#160;resources.</text><text class="terminal-3095897668-r2" x="1073.6" y="434.8" textLength="12.2" clip-path="url(#terminal-3095897668-line-17)">
-</text><text class="terminal-3095897668-r5" x="24.4" y="459.2" textLength="73.2" clip-path="url(#terminal-3095897668-line-18)">Next:&#160;</text><text class="terminal-3095897668-r2" x="97.6" y="459.2" textLength="915" clip-path="url(#terminal-3095897668-line-18)">Correct&#160;the&#160;citation&#160;key&#160;or&#160;declared&#160;bibliography&#160;resource,&#160;then&#160;compile&#160;to</text><text class="terminal-3095897668-r2" x="1073.6" y="459.2" textLength="12.2" clip-path="url(#terminal-3095897668-line-18)">
-</text><text class="terminal-3095897668-r2" x="0" y="483.6" textLength="1024.8" clip-path="url(#terminal-3095897668-line-19)">&#160;&#160;verify&#160;the&#160;rendered&#160;citations.&#160;Resolve&#160;reported&#160;source&#160;uncertainty&#160;before&#160;claiming</text><text class="terminal-3095897668-r2" x="1073.6" y="483.6" textLength="12.2" clip-path="url(#terminal-3095897668-line-19)">
-</text><text class="terminal-3095897668-r2" x="0" y="508" textLength="134.2" clip-path="url(#terminal-3095897668-line-20)">&#160;&#160;coverage.</text><text class="terminal-3095897668-r2" x="1073.6" y="508" textLength="12.2" clip-path="url(#terminal-3095897668-line-20)">
-</text><text class="terminal-3095897668-r2" x="1073.6" y="532.4" textLength="12.2" clip-path="url(#terminal-3095897668-line-21)">
-</text><text class="terminal-3095897668-r6" x="0" y="556.8" textLength="378.2" clip-path="url(#terminal-3095897668-line-22)">TEX001&#160;&#160;Unfinished&#160;text&#160;markers</text><text class="terminal-3095897668-r7" x="378.2" y="556.8" textLength="244" clip-path="url(#terminal-3095897668-line-22)">&#160;&#160;[WARNING&#160;/&#160;failed]</text><text class="terminal-3095897668-r2" x="1073.6" y="556.8" textLength="12.2" clip-path="url(#terminal-3095897668-line-22)">
-</text><text class="terminal-3095897668-r5" x="24.4" y="581.2" textLength="85.4" clip-path="url(#terminal-3095897668-line-23)">Where:&#160;</text><text class="terminal-3095897668-r2" x="109.8" y="581.2" textLength="268.4" clip-path="url(#terminal-3095897668-line-23)">sections/results.tex:7</text><text class="terminal-3095897668-r2" x="1073.6" y="581.2" textLength="12.2" clip-path="url(#terminal-3095897668-line-23)">
-</text><text class="terminal-3095897668-r2" x="0" y="605.6" textLength="707.6" clip-path="url(#terminal-3095897668-line-24)">&#160;&#160;Possible&#160;unfinished&#160;editing&#160;or&#160;placeholder&#160;text:&#160;&#x27;TODO&#x27;.</text><text class="terminal-3095897668-r2" x="1073.6" y="605.6" textLength="12.2" clip-path="url(#terminal-3095897668-line-24)">
-</text><text class="terminal-3095897668-r5" x="24.4" y="630" textLength="73.2" clip-path="url(#terminal-3095897668-line-25)">Next:&#160;</text><text class="terminal-3095897668-r2" x="97.6" y="630" textLength="817.4" clip-path="url(#terminal-3095897668-line-25)">Finish&#160;or&#160;remove&#160;the&#160;marked&#160;draft&#160;text&#160;after&#160;reviewing&#160;its&#160;context.</text><text class="terminal-3095897668-r2" x="1073.6" y="630" textLength="12.2" clip-path="url(#terminal-3095897668-line-25)">
-</text><text class="terminal-3095897668-r2" x="1073.6" y="654.4" textLength="12.2" clip-path="url(#terminal-3095897668-line-26)">
-</text><text class="terminal-3095897668-r3" x="0" y="678.8" textLength="427" clip-path="url(#terminal-3095897668-line-27)">Explain&#160;a&#160;check:&#160;fledge&#160;rule&#160;TEX005</text><text class="terminal-3095897668-r2" x="1073.6" y="678.8" textLength="12.2" clip-path="url(#terminal-3095897668-line-27)">
-</text><text class="terminal-3095897668-r2" x="1073.6" y="703.2" textLength="12.2" clip-path="url(#terminal-3095897668-line-28)">
-</text><text class="terminal-3095897668-r1" x="0" y="727.6" textLength="963.8" clip-path="url(#terminal-3095897668-line-29)">Blocked:&#160;2&#160;problems&#160;to&#160;fix.&#160;Start&#160;with&#160;TEX005&#160;(Missing&#160;source&#160;dependencies)&#160;at&#160;</text><text class="terminal-3095897668-r2" x="1073.6" y="727.6" textLength="12.2" clip-path="url(#terminal-3095897668-line-29)">
-</text><text class="terminal-3095897668-r1" x="0" y="752" textLength="280.6" clip-path="url(#terminal-3095897668-line-30)">sections/results.tex:4.</text><text class="terminal-3095897668-r2" x="1073.6" y="752" textLength="12.2" clip-path="url(#terminal-3095897668-line-30)">
+    <g class="terminal-2760651894-matrix">
+    <text class="terminal-2760651894-r1" x="0" y="20" textLength="976" clip-path="url(#terminal-2760651894-line-0)">╭──────────────────────────────────────────────────────────────────────────────╮</text><text class="terminal-2760651894-r2" x="1073.6" y="20" textLength="12.2" clip-path="url(#terminal-2760651894-line-0)">
+</text><text class="terminal-2760651894-r1" x="0" y="44.4" textLength="12.2" clip-path="url(#terminal-2760651894-line-1)">│</text><text class="terminal-2760651894-r1" x="24.4" y="44.4" textLength="85.4" clip-path="url(#terminal-2760651894-line-1)">Blocked</text><text class="terminal-2760651894-r2" x="109.8" y="44.4" textLength="854" clip-path="url(#terminal-2760651894-line-1)">&#160;—&#160;source&#160;and&#160;bibliography&#160;checks;&#160;compilation&#160;and&#160;PDF&#160;checks&#160;not&#160;run&#160;</text><text class="terminal-2760651894-r1" x="963.8" y="44.4" textLength="12.2" clip-path="url(#terminal-2760651894-line-1)">│</text><text class="terminal-2760651894-r2" x="1073.6" y="44.4" textLength="12.2" clip-path="url(#terminal-2760651894-line-1)">
+</text><text class="terminal-2760651894-r1" x="0" y="68.8" textLength="12.2" clip-path="url(#terminal-2760651894-line-2)">│</text><text class="terminal-2760651894-r3" x="24.4" y="68.8" textLength="866.2" clip-path="url(#terminal-2760651894-line-2)">2&#160;errors,&#160;1&#160;warning,&#160;0&#160;inconclusive,&#160;3&#160;not&#160;applicable,&#160;2&#160;passed&#160;results</text><text class="terminal-2760651894-r1" x="963.8" y="68.8" textLength="12.2" clip-path="url(#terminal-2760651894-line-2)">│</text><text class="terminal-2760651894-r2" x="1073.6" y="68.8" textLength="12.2" clip-path="url(#terminal-2760651894-line-2)">
+</text><text class="terminal-2760651894-r1" x="0" y="93.2" textLength="976" clip-path="url(#terminal-2760651894-line-3)">╰──────────────────────────────────────────────────────────────────────────────╯</text><text class="terminal-2760651894-r2" x="1073.6" y="93.2" textLength="12.2" clip-path="url(#terminal-2760651894-line-3)">
+</text><text class="terminal-2760651894-r2" x="0" y="117.6" textLength="219.6" clip-path="url(#terminal-2760651894-line-4)">Document:&#160;main.tex</text><text class="terminal-2760651894-r2" x="1073.6" y="117.6" textLength="12.2" clip-path="url(#terminal-2760651894-line-4)">
+</text><text class="terminal-2760651894-r3" x="0" y="142" textLength="451.4" clip-path="url(#terminal-2760651894-line-5)">Settings:&#160;defaults&#160;(no&#160;settings&#160;file)</text><text class="terminal-2760651894-r2" x="1073.6" y="142" textLength="12.2" clip-path="url(#terminal-2760651894-line-5)">
+</text><text class="terminal-2760651894-r2" x="1073.6" y="166.4" textLength="12.2" clip-path="url(#terminal-2760651894-line-6)">
+</text><text class="terminal-2760651894-r1" x="0" y="190.8" textLength="427" clip-path="url(#terminal-2760651894-line-7)">TEX005&#160;&#160;Missing&#160;source&#160;dependencies</text><text class="terminal-2760651894-r4" x="427" y="190.8" textLength="219.6" clip-path="url(#terminal-2760651894-line-7)">&#160;&#160;[ERROR&#160;/&#160;failed]</text><text class="terminal-2760651894-r2" x="1073.6" y="190.8" textLength="12.2" clip-path="url(#terminal-2760651894-line-7)">
+</text><text class="terminal-2760651894-r5" x="24.4" y="215.2" textLength="85.4" clip-path="url(#terminal-2760651894-line-8)">Where:&#160;</text><text class="terminal-2760651894-r2" x="109.8" y="215.2" textLength="268.4" clip-path="url(#terminal-2760651894-line-8)">sections/results.tex:4</text><text class="terminal-2760651894-r2" x="1073.6" y="215.2" textLength="12.2" clip-path="url(#terminal-2760651894-line-8)">
+</text><text class="terminal-2760651894-r2" x="0" y="239.6" textLength="1000.4" clip-path="url(#terminal-2760651894-line-9)">&#160;&#160;\includegraphics&#160;names&#160;&#x27;figures/speed&#x27;,&#160;but&#160;the&#160;project&#160;has&#160;no&#160;such&#160;file.&#160;Fledge</text><text class="terminal-2760651894-r2" x="1073.6" y="239.6" textLength="12.2" clip-path="url(#terminal-2760651894-line-9)">
+</text><text class="terminal-2760651894-r2" x="0" y="264" textLength="1073.6" clip-path="url(#terminal-2760651894-line-10)">&#160;&#160;looked&#160;for&#160;figures/speed.pdf,&#160;figures/speed.png,&#160;figures/speed.jpg,&#160;figures/speed.mps,</text><text class="terminal-2760651894-r2" x="1073.6" y="264" textLength="12.2" clip-path="url(#terminal-2760651894-line-10)">
+</text><text class="terminal-2760651894-r2" x="0" y="288.4" textLength="390.4" clip-path="url(#terminal-2760651894-line-11)">&#160;&#160;figures/speed.jpeg&#160;(+11&#160;more).</text><text class="terminal-2760651894-r2" x="1073.6" y="288.4" textLength="12.2" clip-path="url(#terminal-2760651894-line-11)">
+</text><text class="terminal-2760651894-r5" x="24.4" y="312.8" textLength="73.2" clip-path="url(#terminal-2760651894-line-12)">Next:&#160;</text><text class="terminal-2760651894-r2" x="97.6" y="312.8" textLength="829.6" clip-path="url(#terminal-2760651894-line-12)">Add&#160;the&#160;file&#160;to&#160;the&#160;project&#160;or&#160;correct&#160;the&#160;name&#160;in&#160;\includegraphics.</text><text class="terminal-2760651894-r2" x="1073.6" y="312.8" textLength="12.2" clip-path="url(#terminal-2760651894-line-12)">
+</text><text class="terminal-2760651894-r2" x="1073.6" y="337.2" textLength="12.2" clip-path="url(#terminal-2760651894-line-13)">
+</text><text class="terminal-2760651894-r1" x="0" y="361.6" textLength="390.4" clip-path="url(#terminal-2760651894-line-14)">BIB101&#160;&#160;Source&#160;citation&#160;coverage</text><text class="terminal-2760651894-r4" x="390.4" y="361.6" textLength="219.6" clip-path="url(#terminal-2760651894-line-14)">&#160;&#160;[ERROR&#160;/&#160;failed]</text><text class="terminal-2760651894-r2" x="1073.6" y="361.6" textLength="12.2" clip-path="url(#terminal-2760651894-line-14)">
+</text><text class="terminal-2760651894-r5" x="24.4" y="386" textLength="85.4" clip-path="url(#terminal-2760651894-line-15)">Where:&#160;</text><text class="terminal-2760651894-r2" x="109.8" y="386" textLength="390.4" clip-path="url(#terminal-2760651894-line-15)">main.tex:&#160;sections/results.tex:2</text><text class="terminal-2760651894-r3" x="500.2" y="386" textLength="427" clip-path="url(#terminal-2760651894-line-15)">&#160;[bibliography&#160;coverage&#160;and&#160;fields]</text><text class="terminal-2760651894-r2" x="1073.6" y="386" textLength="12.2" clip-path="url(#terminal-2760651894-line-15)">
+</text><text class="terminal-2760651894-r2" x="0" y="410.4" textLength="658.8" clip-path="url(#terminal-2760651894-line-16)">&#160;&#160;Citation&#160;key&#160;&#x27;missing2025&#x27;&#160;has&#160;no&#160;entry&#160;in&#160;refs.bib.</text><text class="terminal-2760651894-r2" x="1073.6" y="410.4" textLength="12.2" clip-path="url(#terminal-2760651894-line-16)">
+</text><text class="terminal-2760651894-r5" x="24.4" y="434.8" textLength="73.2" clip-path="url(#terminal-2760651894-line-17)">Next:&#160;</text><text class="terminal-2760651894-r2" x="97.6" y="434.8" textLength="915" clip-path="url(#terminal-2760651894-line-17)">Correct&#160;the&#160;citation&#160;key,&#160;or&#160;add&#160;an&#160;entry&#160;with&#160;this&#160;key&#160;to&#160;the&#160;bibliography</text><text class="terminal-2760651894-r2" x="1073.6" y="434.8" textLength="12.2" clip-path="url(#terminal-2760651894-line-17)">
+</text><text class="terminal-2760651894-r2" x="0" y="459.2" textLength="85.4" clip-path="url(#terminal-2760651894-line-18)">&#160;&#160;file.</text><text class="terminal-2760651894-r2" x="1073.6" y="459.2" textLength="12.2" clip-path="url(#terminal-2760651894-line-18)">
+</text><text class="terminal-2760651894-r2" x="1073.6" y="483.6" textLength="12.2" clip-path="url(#terminal-2760651894-line-19)">
+</text><text class="terminal-2760651894-r6" x="0" y="508" textLength="378.2" clip-path="url(#terminal-2760651894-line-20)">TEX001&#160;&#160;Unfinished&#160;text&#160;markers</text><text class="terminal-2760651894-r7" x="378.2" y="508" textLength="244" clip-path="url(#terminal-2760651894-line-20)">&#160;&#160;[WARNING&#160;/&#160;failed]</text><text class="terminal-2760651894-r2" x="1073.6" y="508" textLength="12.2" clip-path="url(#terminal-2760651894-line-20)">
+</text><text class="terminal-2760651894-r5" x="24.4" y="532.4" textLength="85.4" clip-path="url(#terminal-2760651894-line-21)">Where:&#160;</text><text class="terminal-2760651894-r2" x="109.8" y="532.4" textLength="268.4" clip-path="url(#terminal-2760651894-line-21)">sections/results.tex:7</text><text class="terminal-2760651894-r2" x="1073.6" y="532.4" textLength="12.2" clip-path="url(#terminal-2760651894-line-21)">
+</text><text class="terminal-2760651894-r2" x="0" y="556.8" textLength="707.6" clip-path="url(#terminal-2760651894-line-22)">&#160;&#160;Possible&#160;unfinished&#160;editing&#160;or&#160;placeholder&#160;text:&#160;&#x27;TODO&#x27;.</text><text class="terminal-2760651894-r2" x="1073.6" y="556.8" textLength="12.2" clip-path="url(#terminal-2760651894-line-22)">
+</text><text class="terminal-2760651894-r5" x="24.4" y="581.2" textLength="73.2" clip-path="url(#terminal-2760651894-line-23)">Next:&#160;</text><text class="terminal-2760651894-r2" x="97.6" y="581.2" textLength="817.4" clip-path="url(#terminal-2760651894-line-23)">Finish&#160;or&#160;remove&#160;the&#160;marked&#160;draft&#160;text&#160;after&#160;reviewing&#160;its&#160;context.</text><text class="terminal-2760651894-r2" x="1073.6" y="581.2" textLength="12.2" clip-path="url(#terminal-2760651894-line-23)">
+</text><text class="terminal-2760651894-r2" x="1073.6" y="605.6" textLength="12.2" clip-path="url(#terminal-2760651894-line-24)">
+</text><text class="terminal-2760651894-r3" x="0" y="630" textLength="427" clip-path="url(#terminal-2760651894-line-25)">Explain&#160;a&#160;check:&#160;fledge&#160;rule&#160;TEX005</text><text class="terminal-2760651894-r2" x="1073.6" y="630" textLength="12.2" clip-path="url(#terminal-2760651894-line-25)">
+</text><text class="terminal-2760651894-r2" x="1073.6" y="654.4" textLength="12.2" clip-path="url(#terminal-2760651894-line-26)">
+</text><text class="terminal-2760651894-r1" x="0" y="678.8" textLength="963.8" clip-path="url(#terminal-2760651894-line-27)">Blocked:&#160;2&#160;problems&#160;to&#160;fix.&#160;Start&#160;with&#160;TEX005&#160;(Missing&#160;source&#160;dependencies)&#160;at&#160;</text><text class="terminal-2760651894-r2" x="1073.6" y="678.8" textLength="12.2" clip-path="url(#terminal-2760651894-line-27)">
+</text><text class="terminal-2760651894-r1" x="0" y="703.2" textLength="280.6" clip-path="url(#terminal-2760651894-line-28)">sections/results.tex:4.</text><text class="terminal-2760651894-r2" x="1073.6" y="703.2" textLength="12.2" clip-path="url(#terminal-2760651894-line-28)">
 </text>
     </g>
     </g>

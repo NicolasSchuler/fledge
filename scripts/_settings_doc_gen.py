@@ -142,6 +142,16 @@ def _summary_line(cls: type) -> str:
     return _clean_rst(first)
 
 
+def _lowercase_start(sentence: str) -> str:
+    """Lowercase the first letter of ``sentence`` so it can continue another one.
+
+    A first word in capitals, such as ``PDF``, keeps its case.
+    """
+    if sentence[1:2].isupper():
+        return sentence
+    return sentence[:1].lower() + sentence[1:]
+
+
 def _discover_nested_records(annotation: Any, found: dict[str, type]) -> None:
     """Recursively collect dataclass types referenced inside ``annotation``."""
     if isinstance(annotation, type) and dataclasses.is_dataclass(annotation):
@@ -420,7 +430,7 @@ def _render_table_sections(
             )
         for extra_group in sorted(shared_by_table.get(table_name, ())):
             extra_cls = OPTION_TYPES[extra_group]
-            notes.append(f"Also holds `{extra_group}` options: {_summary_line(extra_cls)}")
+            notes.append(f"This table also sets {_lowercase_start(_summary_line(extra_cls))}")
             rows.extend(
                 _setting_rows(
                     extra_cls,

@@ -70,6 +70,9 @@ CANCELLED_AFTER_PUBLICATION = (
 )
 
 _STATUS_LABELS = {"skipped": "not checked", "not_applicable": "not applicable"}
+# Outcome titles that differ from the identifier read aloud: a run with open warnings is
+# titled with the word its counts and verdict use. JSON keeps the identifier.
+_OUTCOME_TITLES = {Outcome.PASSED_WITH_ADVISORIES: "Passed with warnings"}
 
 
 # Findings that disclose what leaves the machine. They are passed notices, but a reader
@@ -172,11 +175,14 @@ def evidence_excerpt(finding: Finding) -> str:
     """Excerpt the recorded evidence of an unresolved finding, for display only.
 
     Only the first few items of the first populated list among a fixed set of
-    detail keys are summarized; the caller must sanitize the text for its medium.
+    detail keys are summarized; the caller must sanitize the text for its medium. An
+    excerpt that only repeats what the finding already says is left out: the files a
+    missing-file message says it looked for, or the one place the finding is at.
 
     Returns:
         The distinct item labels joined by commas, with a count of the items left out,
-        or an empty string for a passed finding or one without such evidence.
+        or an empty string for a passed finding, one without such evidence or one whose
+        message or place holds the same labels.
     """
     if finding.status == "passed":
         return ""
@@ -193,8 +199,11 @@ def evidence_excerpt(finding: Finding) -> str:
             :_EVIDENCE_ITEMS
         ]
         if shown:
+            listed = ", ".join(shown)
             hidden += sum(label not in shown for label in labels)
-            return ", ".join(shown) + (f" (+{hidden} more)" if hidden else "")
+            if listed in finding.message or (not hidden and listed == _place(finding)):
+                return ""
+            return listed + (f" (+{hidden} more)" if hidden else "")
     return ""
 
 
@@ -376,6 +385,11 @@ def _plural(count: int, noun: str) -> str:
     return f"{count} {noun}{'s' if count != 1 else ''}"
 
 
+def outcome_title(outcome: Outcome) -> str:
+    """Title an outcome as the terminal and HTML reports open: ``Passed with warnings``."""
+    return _OUTCOME_TITLES.get(outcome, outcome.replace("_", " ").capitalize())
+
+
 def _count_group(finding: Finding) -> str:
     """Name the one group of the result counts that ``finding`` belongs to."""
     if finding.status == "passed":
@@ -386,16 +400,18 @@ def _count_group(finding: Finding) -> str:
         return "not_applicable"
     if finding.status == "failed":
         return {"error": "error", "warning": "warning"}.get(finding.severity, "note")
-    return "incomplete"
+    return "inconclusive"
 
 
 def result_counts(report: RedactedReport) -> str:
     """Tally the results in one line, each in exactly one group.
 
-    Errors, warnings and notes are failed checks; incomplete results reached no decision,
-    whatever their severity; informational scope notes count as not applicable. Notes
-    and suggestions are named only when there are any. Identical copies from different
-    stages count once.
+    Errors, warnings and notes are failed checks; inconclusive results reached no
+    decision, whatever their severity; informational scope notes count as not applicable.
+    Notes and suggestions are named only when there are any. Identical copies from
+    different stages count once. The count is named like the status ``inconclusive``
+    that each such result shows, and not like the JSON field ``incomplete``, which also
+    marks failed results.
     """
     findings = [entry.finding for entry in merge_stage_copies(report.findings)]
     counts = Counter(_count_group(item) for item in findings)
@@ -403,7 +419,7 @@ def result_counts(report: RedactedReport) -> str:
     if counts["note"]:
         parts.append(_plural(counts["note"], "note"))
     parts += [
-        f"{counts['incomplete']} incomplete",
+        f"{counts['inconclusive']} inconclusive",
         f"{counts['not_applicable']} not applicable",
         _plural(counts["passed"], "passed result"),
     ]
@@ -874,6 +890,18 @@ def _problems(views: Sequence[FindingView]) -> list[FindingView]:
     return [view for view in views if not view.cause and view.finding.is_blocking]
 
 
+def first_problem(views: Sequence[FindingView]) -> FindingView | None:
+    """Pick the open blocking problem to start with, or ``None`` when there is none.
+
+    The most urgent wins and, among equally urgent ones, the first that names a file: a
+    missing citation at ``sections/results.tex:5`` before the build log's warning about it.
+    """
+    problems = _problems(views)
+    if not problems:
+        return None
+    return min(problems, key=lambda view: (_priority(view.finding), not view.finding.path))
+
+
 def _published(report: RedactedReport) -> str:
     """Describe the artifacts that this run actually wrote."""
     if report.submission_written:
@@ -909,9 +937,9 @@ def cancellation_line(report: RedactedReport) -> str:
 def _blocked_verdict(report: RedactedReport, views: Sequence[FindingView]) -> str:
     """Count the problems of a blocked run and name the one to start with."""
     problems = _problems(views)
-    if not problems:
+    first = first_problem(views)
+    if first is None:
         return f"Blocked: a required check did not pass.{_published(report)}"
-    first = problems[0]
     return (
         f"Blocked: {_plural(len(problems), 'problem')} to fix. Start with {first.code} "
         f"({first.title}) at {first.place}.{_published(report)}"

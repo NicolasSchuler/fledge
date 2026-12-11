@@ -92,6 +92,23 @@ def _load_resources(
     return load.documents, uncertainties
 
 
+def _resource_names(resources: list[str]) -> str:
+    """Name the bibliography files a document reads, for a message about a missing entry.
+
+    Args:
+        resources: The project paths of the files, in the order to name them.
+
+    Returns:
+        ``refs.bib``, ``a.bib or b.bib``, ``a.bib, b.bib or c.bib``, or ``the document``
+        when it reads no bibliography file.
+    """
+    if not resources:
+        return "the document"
+    if len(resources) == 1:
+        return resources[0]
+    return f"{', '.join(resources[:-1])} or {resources[-1]}"
+
+
 def _missing_citations(
     graph: CitationGraph, index: EntryIndex, uncertain: list[Uncertainty]
 ) -> list[Finding]:
@@ -107,6 +124,12 @@ def _missing_citations(
         One finding per unresolved citation.
     """
     details = uncertainty_messages(bounded_uncertainties(uncertain))
+    where = _resource_names(sorted(graph.resources))
+    doubt = (
+        " This is not certain: Fledge could not read every citation or bibliography entry."
+        if uncertain
+        else ""
+    )
     missing: list[Finding] = []
     for key, path, line in graph.citations:
         cancellation_point()
@@ -115,7 +138,7 @@ def _missing_citations(
         missing.append(
             Finding(
                 "bibliography.citation_coverage",
-                f"Citation key {key!r} has no entry in this root's inspected resources.",
+                f"Citation key {key!r} has no entry in {where}.{doubt}",
                 severity="warning" if uncertain else "error",
                 status="inconclusive" if uncertain else "failed",
                 path=path,
@@ -163,12 +186,19 @@ def _uncited_entries(
             for item in candidates
         ]
         listed = ", ".join(item.entry.key for item in candidates[:_MAX_LISTED_ENTRIES])
+        verb = "is" if len(candidates) == 1 else "are"
+        doubt = (
+            " This is not certain: Fledge could not follow every citation, filter or "
+            "cross-reference."
+            if uncertainties
+            else ""
+        )
         unused.append(
             Finding(
                 "bibliography.uncited_entries",
-                f"{len(candidates)} of {len(references)} entries have no scanned use: "
-                + listed
-                + more_suffix(len(candidates) - _MAX_LISTED_ENTRIES),
+                f"{len(candidates)} of {len(references)} bibliography entries {verb} not cited "
+                f"in the paper: {listed}{more_suffix(len(candidates) - _MAX_LISTED_ENTRIES)}."
+                f"{doubt}",
                 severity="warning",
                 status="inconclusive" if uncertainties else "failed",
                 path=candidates[0].document.path,

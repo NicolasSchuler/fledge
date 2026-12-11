@@ -508,7 +508,7 @@ Which source transformations to propose; all are off by default.
 
 ### `[structure_checks]`
 
-The PDF structure checks to run and the headings to expect. Also holds `author_records` options: The command that opens an author record and the commands each record must contain.
+The PDF structure checks to run and the headings to expect. This table also sets the command that opens an author record and the commands each record must contain.
 
 | Setting | Type | Default | Constraints | Checks | Description |
 | --- | --- | --- | --- | --- | --- |
@@ -523,7 +523,7 @@ The PDF structure checks to run and the headings to expect. Also holds `author_r
 
 ### `[submission_checks]`
 
-Which submission-bundle checks run, and the values they compare against. Also holds `bbl_checks` options: Which checks of the shipped .bbl run, and what the receiving service does itself.
+Which submission-bundle checks run, and the values they compare against. This table also sets which checks of the shipped .bbl run, and what the receiving service does itself.
 
 | Setting | Type | Default | Constraints | Checks | Description |
 | --- | --- | --- | --- | --- | --- |

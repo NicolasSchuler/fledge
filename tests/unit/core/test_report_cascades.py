@@ -338,7 +338,7 @@ class BibliographyCascadeTests(unittest.TestCase):
         main = CITING.replace("\\begin{document}\n", "\\begin{document}\n\\input{gone}\n")
         project = write_project(self.root / "paper", {"main.tex": main, "refs.bib": BIB})
         findings = check_bibliography_coverage_and_fields(project, "main.tex", self.options)
-        self.assert_one_note(findings, "Literal dependency 'gone' is missing")
+        self.assert_one_note(findings, "\\input names 'gone', but the project has no such file")
 
     def test_missing_figure_leaves_the_bibliography_checks_complete(self):
         """Check that a missing figure, which cannot hide a citation, leaves the checks complete.
@@ -581,7 +581,7 @@ def missing_figure_run() -> list[Finding]:
     return [
         Finding(
             "source.missing_dependency",
-            "Literal dependency 'figures/plot' is missing from the project.",
+            "\\includegraphics names 'figures/plot', but the project has no such file.",
             severity="error",
             path="sections/figs.tex",
             line=2,
@@ -679,7 +679,9 @@ class FollowOnTests(unittest.TestCase):
 
     def test_the_terminal_report_groups_follow_ons_and_ends_with_the_verdict(self):
         text = render_terminal(self.report())
-        self.assertIn("6 errors, 1 warning, 3 incomplete, 0 not applicable, 0 passed results", text)
+        self.assertIn(
+            "6 errors, 1 warning, 3 inconclusive, 0 not applicable, 0 passed results", text
+        )
         self.assertLess(text.index("TEX005  "), text.index("Follow-on results"))
         self.assertLess(text.index("Follow-on results"), text.index("BIB101  "))
         self.assertTrue(
@@ -698,8 +700,72 @@ class FollowOnTests(unittest.TestCase):
         self.assertTrue(compact[-1].startswith("verdict: Blocked: 2 problems to fix."))
         html = render_html(self.report())
         self.assertEqual(html.count('class="follow-on"'), 7)
-        self.assertIn('<p class="counts">6 errors, 1 warning, 3 incomplete', html)
+        self.assertIn('<p class="counts">6 errors, 1 warning, 3 inconclusive', html)
         self.assertIn('<p class="verdict">Blocked: 2 problems to fix.', html)
+
+    def test_the_verdict_starts_with_the_equally_urgent_problem_that_names_a_file(self):
+        # A misspelled citation key: the build log's undefined citation only names the
+        # project, while BIB101 names the file and line to fix.
+        findings = [
+            baseline(
+                "build.undefined_citation",
+                "LaTeX Warning: Citation `knuth1948' on page 1 undefined on input line 5.",
+            ),
+            baseline(
+                "build.undefined_reference", "LaTeX Warning: There were undefined references."
+            ),
+            Finding(
+                "bibliography.citation_coverage",
+                "Citation key 'knuth1948' has no entry in references/library.bib.",
+                severity="error",
+                path="sections/results.tex",
+                line=5,
+            ),
+            baseline(
+                "build.baseline", "Required baseline build did not succeed", status="inconclusive"
+            ),
+        ]
+        report = Report("prepare", outcome=Outcome.BLOCKED, findings=findings)
+        text = render_terminal(report)
+        self.assertIn("\nExplain a check: fledge rule BIB101\n", text)
+        self.assertTrue(
+            text.endswith(
+                "Blocked: 4 problems to fix. Start with BIB101 (Source citation coverage) at "
+                "sections/results.tex:5. Nothing was published."
+            ),
+            text,
+        )
+        self.assertTrue(
+            render_compact(report).endswith(
+                "Start with BIB101 (Source citation "
+                "coverage) at sections/results.tex:5. "
+                "Nothing was published."
+            )
+        )
+
+    def test_a_more_urgent_problem_without_a_file_still_comes_first(self):
+        # A confirmed failure at the project outranks a file whose check could not decide.
+        findings = [
+            Finding(
+                "bibliography.citation_coverage",
+                "Citation key 'knuth1948' has no entry in references/library.bib.",
+                severity="error",
+                status="inconclusive",
+                path="sections/results.tex",
+                line=5,
+            ),
+            baseline(
+                "build.undefined_reference", "LaTeX Warning: There were undefined references."
+            ),
+        ]
+        text = render_terminal(Report("check", outcome=Outcome.BLOCKED, findings=findings))
+        self.assertTrue(
+            text.endswith(
+                "Blocked: 2 problems to fix. Start with BLD002 (Undefined references in build log) "
+                "at project."
+            ),
+            text,
+        )
 
     def test_a_stopped_build_follows_its_cause_and_could_not_be_checked(self):
         findings = [

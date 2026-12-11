@@ -35,7 +35,9 @@ from .finding_view import (
     cancellation_line,
     change_summary,
     finding_views,
+    first_problem,
     not_run_summaries,
+    outcome_title,
     result_counts,
     selection_description,
     settings_description,
@@ -281,7 +283,7 @@ def _print_summary(
     # Only the outcome carries its color: the scope and the counts are read as text, and a
     # dimmed color is hard to read on dark and on light backgrounds alike.
     summary = Text()
-    summary.append(report.outcome.replace("_", " ").capitalize(), style=style)
+    summary.append(outcome_title(report.outcome), style=style)
     summary.append(f" — {one_line(report.scope)}")
     summary.append(f"\n{result_counts(report)}", style="dim")
     console.print(Panel(summary, border_style=style, padding=(0, 1), expand=False))
@@ -359,7 +361,7 @@ def _print_findings(
 ) -> None:
     """Print each finding with its follow-ons, then what could not run or finish.
 
-    A note that no issues were found follows when ``show_no_issues`` is true (computed
+    A note that no problems were found follows when ``show_no_issues`` is true (computed
     over the unpartitioned views so prose advisories never hide behind a clean message).
 
     Args:
@@ -379,7 +381,7 @@ def _print_findings(
         if follow_ons:
             _print_follow_ons(follow_ons, console)
     if show_no_issues:
-        console.print(Text("No issues found within this command's stated scope."))
+        console.print(Text("No problems found."))
     not_run = not_run_summaries(report)
     if not_run:
         console.print()
@@ -490,9 +492,15 @@ def _print_artifacts_and_hints(
         summary := not_checked_summary(records.not_checked, settings_file, records.preset)
     ):
         console.print(Text(f"\n{sanitize_terminal_text(summary)}", style="dim"))
-    coded = next(
-        (view.code for view in views if view.finding.code and view.finding.status != "passed"),
-        None,
+    # The check to explain is the one the verdict says to start with, when it has a code.
+    first = first_problem(views) if report.outcome is Outcome.BLOCKED else None
+    coded = (
+        first.code
+        if first is not None and first.finding.code
+        else next(
+            (view.code for view in views if view.finding.code and view.finding.status != "passed"),
+            None,
+        )
     )
     if coded:
         console.print(Text(f"\nExplain a check: fledge rule {one_line(coded)}", style="dim"))

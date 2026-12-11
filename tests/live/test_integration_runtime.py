@@ -495,7 +495,7 @@ class RuntimeIntegrationTests(LiveProjectTestCase):
 
         ``doctor --json`` passes on a complete setup and records each core tool's version.
 
-        Verifies docs/doctor.md: the outcome is passed or passed with advisories, with exit
+        Verifies docs/doctor.md: the outcome is passed or passed with warnings, with exit
         code 0 or 1 to match, and the JSON report records latexmk, pdflatex and pdfinfo as
         found on PATH, version verified under isolation and exercised by the built-in fixture.
         """

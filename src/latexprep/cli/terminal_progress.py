@@ -2,7 +2,7 @@
 
 A job reports its progress as short messages. A scheduled stage starts ("Starting
 baseline build"), ends ("baseline build: succeeded (4.1s)") or is cancelled ("Cancelled
-source checks"); every other message begins a phase ("Rebuilding archive sources").
+source checks"); every other message begins a phase ("Rebuilding the paper from the ZIP").
 Stages of one document of several carry its name first ("paper: Starting ...").
 
 On a terminal, one transient line shows the stage that has been running longest with

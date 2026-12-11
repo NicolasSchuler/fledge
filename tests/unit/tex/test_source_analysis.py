@@ -445,7 +445,7 @@ class SourceAnalysisTests(ProjectTestCase):
         }
         missing = by_reference["missing"]
         self.assertEqual(missing.rule, "source.missing_dependency")
-        self.assertIn("looked for missing.tex, missing", missing.message)
+        self.assertIn("looked for missing.tex, missing.", missing.message)
         assert missing.suggestion is not None
         self.assertIn("\\input", missing.suggestion)
         graphics = by_reference["figures/nothing"]

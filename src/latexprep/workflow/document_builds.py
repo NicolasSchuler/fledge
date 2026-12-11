@@ -25,20 +25,24 @@ from .task_reporting import TaskReporter
 
 @dataclass(frozen=True, slots=True)
 class BuildStage:
-    """A rebuild of the document: its name in reports, and its workspace directory.
+    """A rebuild of the document: its name in reports, its workspace and its progress line.
 
     Attributes:
         label: The stage name in reports.
         directory: The name of the workspace directory of the build.
+        progress: The progress message that starts the rebuild, in plain words.
     """
 
     label: str
     directory: str
+    progress: str
 
 
-TRANSFORMED = BuildStage("transformed", "transformed-build")
-PREPARED = BuildStage("prepared", "staged-build")
-ARCHIVE = BuildStage("archive", "archive-build")
+TRANSFORMED = BuildStage(
+    "transformed", "transformed-build", "Rebuilding the paper with the selected changes"
+)
+PREPARED = BuildStage("prepared", "staged-build", "Rebuilding the paper from the flattened files")
+ARCHIVE = BuildStage("archive", "archive-build", "Rebuilding the paper from the ZIP")
 
 
 class _TimedBuild(NamedTuple):
@@ -130,7 +134,7 @@ async def build_stage(
         The build result.
     """
     settings, report = context.settings, reporter.report
-    context.emit(f"Rebuilding {stage.label} sources")
+    context.emit(stage.progress)
     timed = await _leased_build(
         context,
         f"{stage.label} build",
@@ -209,7 +213,11 @@ async def repeat_baselines(
 
     async def attempt(number: int) -> _RepeatedBaseline:
         """Build repeat ``number`` and compare its PDF with the first one."""
-        stage = BuildStage(f"baseline repeat {number}", f"baseline-{number}")
+        stage = BuildStage(
+            f"baseline repeat {number}",
+            f"baseline-{number}",
+            f"Repeating the baseline build ({number})",
+        )
         timed = await _leased_build(
             context, f"repeat baseline {number}", source, main, stage.directory
         )

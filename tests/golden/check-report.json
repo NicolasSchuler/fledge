@@ -89,7 +89,7 @@
   },
   {
    "rule": "bibliography.uncited_entries",
-   "message": "1 of 2 entries have no scanned use: unused2020",
+   "message": "1 of 2 bibliography entries is not cited in the paper: unused2020.",
    "severity": "warning",
    "status": "failed",
    "path": "references.bib",
@@ -118,7 +118,7 @@
     "stage": "bibliography coverage and fields"
    },
    "code": "BIB102",
-   "next_step": "Review each candidate against all intended documents, filters and bibliography backend behavior before considering removal. This check never prunes a bibliography."
+   "next_step": "Before you remove an entry, check that no other document cites it and that no bibliography filter or cross-reference uses it. Fledge never removes entries."
   },
   {
    "rule": "submission.private_comment_markers",

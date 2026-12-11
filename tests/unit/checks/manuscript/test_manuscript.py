@@ -434,7 +434,7 @@ class ManuscriptTests(ProjectTestCase):
                 self.assertEqual(result.status, "inconclusive")
                 self.assertTrue(result.details["uncertainty"])
                 self.assertNotIn("..", result.message)
-                self.assertIn("is missing from the project", result.message)
+                self.assertIn("but the project has no such file", result.message)
                 self.assertTrue(result.message.endswith("."), result.message)
 
     def test_messages_state_values_limits_and_counts_in_plain_words(self) -> None:

@@ -25,7 +25,7 @@ from tests.support import ProjectTestCase, list_identity_terms
 AUTHOR = "Example Author"
 # The line of the example's main.tex that names the author.
 AUTHOR_LINE = 4
-# Exit codes of a run that passed, with or without advisories (docs/reports.md).
+# Exit codes of a run that passed, with or without warnings (docs/reports.md).
 PASSING_EXIT_CODES = frozenset({0, 1})
 BLOCKED_EXIT_CODE = 3
 

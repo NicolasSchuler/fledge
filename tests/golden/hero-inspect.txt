@@ -1,24 +1,22 @@
 ╭──────────────────────────────────────────────────────────────────────────────╮
 │ Blocked — source and bibliography checks; compilation and PDF checks not run │
-│ 2 errors, 1 warning, 0 incomplete, 3 not applicable, 2 passed results        │
+│ 2 errors, 1 warning, 0 inconclusive, 3 not applicable, 2 passed results      │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 Document: main.tex
 Settings: defaults (no settings file)
 
 TEX005  Missing source dependencies  [ERROR / failed]
   Where: sections/results.tex:4
-  Literal dependency 'figures/speed' is missing from the project; looked for
-  figures/speed.pdf, figures/speed.png, figures/speed.jpg, figures/speed.mps,
+  \includegraphics names 'figures/speed', but the project has no such file. Fledge
+  looked for figures/speed.pdf, figures/speed.png, figures/speed.jpg, figures/speed.mps,
   figures/speed.jpeg (+11 more).
-  Evidence: figures/speed.pdf, figures/speed.png, figures/speed.jpg (+13 more)
   Next: Add the file to the project or correct the name in \includegraphics.
 
 BIB101  Source citation coverage  [ERROR / failed]
   Where: main.tex: sections/results.tex:2 [bibliography coverage and fields]
-  Citation key 'missing2025' has no entry in this root's inspected resources.
-  Next: Correct the citation key or declared bibliography resource, then compile to
-  verify the rendered citations. Resolve reported source uncertainty before claiming
-  coverage.
+  Citation key 'missing2025' has no entry in refs.bib.
+  Next: Correct the citation key, or add an entry with this key to the bibliography
+  file.
 
 TEX001  Unfinished text markers  [WARNING / failed]
   Where: sections/results.tex:7

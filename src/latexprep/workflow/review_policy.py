@@ -252,7 +252,7 @@ def review_marker(finding: Finding) -> str:
     entries = finding.details.get(DetailKey.REVIEW)
     if not isinstance(entries, (list, tuple)):
         return ""
-    labels = {"suppressed": "Suppressed advisory", "accepted_exception": "Accepted exception"}
+    labels = {"suppressed": "Suppressed warning", "accepted_exception": "Accepted exception"}
     return "; ".join(
         f"{labels[entry['action']]}: {entry['reason']}"
         for entry in entries

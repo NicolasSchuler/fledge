@@ -216,7 +216,7 @@ class ExitCodeAndStreamTests(ProjectTestCase):
     def test_each_outcome_reaches_the_shell_as_its_documented_exit_code(self) -> None:
         """Check that each outcome reaches the shell as its documented exit code.
 
-        docs/reports.md, "Exit codes": 0 passed, 1 passed with advisories, 2 passed because of
+        docs/reports.md, "Exit codes": 0 passed, 1 passed with warnings, 2 passed because of
         accepted exceptions, 3 blocked (the paper needs a fix) and 4 error (Fledge could not
         check), with the JSON report still printed, and 64 for invalid syntax, with no report;
         ``rules --json`` and ``rule CODE --json`` print JSON and exit with 0.

@@ -63,7 +63,7 @@ async def check_bibliography(context: JobContext, report: Report) -> None:
     """
     settings = context.settings
     report.scope = "selected bibliography checks; no build or bundle verification"
-    context.emit("Importing a separate project snapshot")
+    context.emit("Copying your project")
     snapshot = (await import_input(context, report)).root
     # Without a main file the checks still cover every bibliography file of the project.
     main = report.main = (await resolve_main(context, snapshot)).main
@@ -150,7 +150,7 @@ async def check_formatting(context: JobContext, report: Report) -> None:
         report: The report that receives the scope, findings, tools, changes and outcome.
     """
     report.scope = "formatting check; no build or bundle verification"
-    context.emit("Importing a separate project snapshot")
+    context.emit("Copying your project")
     snapshot = (await import_input(context, report)).root
     formatted = await format_project(
         snapshot,

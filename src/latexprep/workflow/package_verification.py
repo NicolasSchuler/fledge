@@ -146,7 +146,7 @@ class PackageVerification:
             The archive, or ``None``.
         """
         context, settings, report = self.context, self.context.settings, self.reporter.report
-        context.emit("Packaging sources and rebuilding a fresh extraction of the exact ZIP")
+        context.emit("Writing the ZIP")
         archive = context.work / "submission.zip"
         await context.thread_operation("create archive", create_archive, shipped.root, archive)
         self.reporter.record_inventory("prepared", shipped.layout, archive)
