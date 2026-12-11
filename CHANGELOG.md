@@ -564,6 +564,17 @@ The version is defined once, as `__version__` in `src/latexprep/__init__.py`.
   Troubleshooting starts with a table by symptom, the FAQ gives short linked answers, and
   the exit codes are listed in full only in Read the report.
 
+- **Configure Fledge is a how-to.** It starts from the report's "Not checked (needs
+  your settings)" line: list the presets, write `fledge.toml` from one, fill in the
+  placeholders and check again. The example settings files open in place. A new page,
+  Choose what goes into the ZIP, is the one place for `[package] include`, generated
+  files, the `.bbl` question and separate packages for several documents. Limits and
+  tool isolation moved to Sandbox, limits and external tools, and renamed settings to
+  Upgrade Fledge; the old addresses keep a short section that links the new place. The
+  settings reference now says that a missing `.bbl` is a warning when the venue runs no
+  BibTeX or Biber, and that a document's `include` patterns narrow its files rather than
+  add any.
+
 ### Development
 
 - **`scripts/release_checks.py version --tag` guards the README.** It refuses a README

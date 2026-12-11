@@ -119,8 +119,11 @@ class DocumentOptions:
         main: The document's root ``.tex`` file, relative to ``source_directory``.
         source_directory: The directory that holds the document's sources; it may be
             ``.``.
-        include: Extra files or patterns to ship, without repeats, relative to
-            ``source_directory``.
+        include: Patterns, without repeats and relative to ``source_directory``, that
+            narrow which of its files the document's build may read and ship; empty
+            allows every file. Each pattern must match a file, and one must match the
+            main file. The build still decides what ships; ``[package] include`` adds
+            extra files.
         engine: The TeX engine that overrides the job's engine for this document.
         reference_pdf: The PDF the document's build is compared with.
     """

@@ -51,7 +51,7 @@ pages and text with the baseline. All of this happens in a {term}`snapshot`, so
 your project is never changed.
 
 To ship a file that the build never reads, list it under
-[`[package] include`](configuration.md#package-contents).
+[`[package] include`](packaging.md#ship-extra-files).
 
 ## 4. Read the result
 

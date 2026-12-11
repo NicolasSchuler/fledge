@@ -568,9 +568,9 @@ Which submission-bundle checks run, and the values they compare against. This ta
 | `template_references` | array of [string, string] pairs | `[]` | — | `PKG107` | Pairs of a project-relative path and the reference file to compare it with. |
 | `identity_term_matching` | `"word"` \| `"substring"` | `"word"` | — | `PRV001`, `PRV002`, `PRV008` | Whether identity terms match whole words or inside words. |
 | `check_bbl_coverage` | boolean | `false` | — | `BIB109` | Whether to compare the shipped .bbl's keys with the citations. |
-| `require_bbl` | boolean | `false` | — | `TEX009` | Whether a missing .bbl fails instead of being a scope note. |
+| `require_bbl` | boolean | `false` | — | `TEX009` | Whether a missing .bbl is a warning instead of a scope note. |
 | `biblatex_bbl_format_version` | string | *unset* | — | `BIB110` | The biblatex .bbl format version the target service expects, as on the second line of a biblatex .bbl; unset skips the format check. |
-| `venue_runs_bibliography_tools` | boolean | `true` | — | `TEX009` | Whether the receiving service runs BibTeX or Biber when no .bbl is uploaded. When it does not, preparation ships the .bbl its verified build generated and a missing .bbl fails as with `require_bbl`. |
+| `venue_runs_bibliography_tools` | boolean | `true` | — | `TEX009` | Whether the receiving service runs BibTeX or Biber when no .bbl is uploaded. When it does not, preparation ships the .bbl its verified build generated, and a missing .bbl is a warning, as with `require_bbl`. |
 | `venue_runs_index_tools` | boolean | `true` | — | `TEX012` | Whether the receiving service runs makeindex and makeglossaries. When it does not, as at arXiv, a missing generated index or glossary file is a warning; preparation ships the ones its build generated either way. |
 | `venue_engines` | array of `"pdflatex"` \| `"xelatex"` \| `"lualatex"` | `[]` | — | `TEX013` | The engines the receiving service compiles with; empty when not known. A document built with another engine gets a warning. |
 | `extra_editing_commands` | array of string | `[]` | — | `TEX002` | Additional project-specific editing macro names (without leading backslash) to flag under `TEX002`. |
@@ -613,7 +613,7 @@ One document of a multi-document job: where it lives, how to build it, what to s
 | `name` | string | *required* | — | The label of the document's stages and files in reports: 1 to 64 letters, digits, underscores or hyphens, starting with a letter or digit. |
 | `main` | string | *required* | — | The document's root `.tex` file, relative to `source_directory`. |
 | `source_directory` | string | `"."` | — | The directory that holds the document's sources; it may be `.`. |
-| `include` | array of string | `[]` | — | Extra files or patterns to ship, without repeats, relative to `source_directory`. |
+| `include` | array of string | `[]` | — | Patterns, without repeats and relative to `source_directory`, that narrow which of its files the document's build may read and ship; empty allows every file. Each pattern must match a file, and one must match the main file. The build still decides what ships; `[package] include` adds extra files. |
 | `engine` | `"pdflatex"` \| `"xelatex"` \| `"lualatex"` | *unset* | — | The TeX engine that overrides the job's engine for this document. |
 | `reference_pdf` | string | *unset* | — | The PDF the document's build is compared with. |
 

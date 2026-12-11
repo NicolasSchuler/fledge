@@ -46,13 +46,14 @@ class BblOptions:
 
     Attributes:
         check_bbl_coverage: Whether to compare the shipped .bbl's keys with the citations.
-        require_bbl: Whether a missing .bbl fails instead of being a scope note.
+        require_bbl: Whether a missing .bbl is a warning instead of a scope note.
         biblatex_bbl_format_version: The biblatex .bbl format version the target service
             expects, as on the second line of a biblatex .bbl; unset skips the format
             check.
         venue_runs_bibliography_tools: Whether the receiving service runs BibTeX or Biber
             when no .bbl is uploaded. When it does not, preparation ships the .bbl its
-            verified build generated and a missing .bbl fails as with ``require_bbl``.
+            verified build generated, and a missing .bbl is a warning, as with
+            ``require_bbl``.
         venue_runs_index_tools: Whether the receiving service runs makeindex and
             makeglossaries. When it does not, as at arXiv, a missing generated index or
             glossary file is a warning; preparation ships the ones its build generated
@@ -81,5 +82,5 @@ class BblOptions:
 
     @property
     def bbl_required(self) -> bool:
-        """Whether a missing .bbl fails: required explicitly, or the venue rebuilds none."""
+        """Whether a missing .bbl is a warning: required explicitly, or the venue rebuilds none."""
         return self.require_bbl or not self.venue_runs_bibliography_tools
