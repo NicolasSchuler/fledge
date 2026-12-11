@@ -28,7 +28,8 @@ lists the difference.
 
 A mark covers its whole line. Findings of the prose tools, which record the words they
 mean, cover those words. A finding without a line, such as a missing bibliography,
-is marked on the first line of the file you saved.
+is marked on the first line of the file you saved (or on the main source file when you
+save a valid settings file).
 
 ## Install the server
 
@@ -204,8 +205,8 @@ completion, hover or formatting.
 - **One check runs at a time.** Saving again while a check runs replaces it, and only
   the newest result is shown.
 - **A change to the settings file takes effect at the next check.** The VS Code
-  extension checks again when you save the settings file; in other editors, save a
-  LaTeX file.
+  extension checks again when you save `fledge.toml` or `.fledge.toml`; in other
+  editors, save a LaTeX file.
 - **A settings file that Fledge refuses to discover**, for example one that names a
   LanguageTool server, is reported as one mark; the server has no equivalent of
   `--config` to approve it.

@@ -331,6 +331,38 @@ class CheckProjectTests(AsyncProjectTestCase):
         self.assertEqual(open_findings(second, "source.missing_dependency"), [])
         self.assertEqual(calls, [["glyphtounicode.tex"]])
 
+    async def test_unshipped_settings_file_is_excluded_from_identity_term_scan(self):
+        project = self.write_project(
+            {
+                "fledge.toml": '[submission_checks]\nidentity_terms = ["Ada Lovelace"]\n',
+                "main.tex": ARTICLE,
+            }
+        )
+        check = await check_project(project, project / "fledge.toml", None)
+        self.assertEqual(check.report.outcome, "passed")
+        [finding] = [item for item in check.report.findings if item.code == "PRV001"]
+        self.assertEqual(finding.status, "passed")
+        self.assertIn(
+            "not searched for in the settings file that lists them (fledge.toml)",
+            str(finding.details.get("scope", "")),
+        )
+
+    async def test_shipped_settings_file_is_scanned_for_identity_terms(self):
+        project = self.write_project(
+            {
+                "fledge.toml": (
+                    '[package]\ninclude = ["fledge.toml"]\n\n'
+                    '[submission_checks]\nidentity_terms = ["Ada Lovelace"]\n'
+                ),
+                "main.tex": ARTICLE,
+            }
+        )
+        check = await check_project(project, project / "fledge.toml", None)
+        [found] = open_findings(check, "submission.identity_terms")
+        matches = found.details.get("matches")
+        self.assertIsInstance(matches, list)
+        self.assertEqual({item["path"] for item in matches}, {"fledge.toml"})
+
 
 class CancellationTests(AsyncProjectTestCase):
     """A run that is cancelled, as a newer save cancels the run before it."""

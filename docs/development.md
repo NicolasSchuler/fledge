@@ -399,15 +399,18 @@ runs on pushes to `main`, pull requests, manual dispatch and weekly. Every run:
 - lints `install.sh` with ShellCheck;
 - builds the source archive and wheel, installs the wheel into a fresh
   environment, runs `fledge --version` from another directory, inspects the
-  [sample paper](examples.md) with that installation, and runs
-  `tests/architecture/test_docs.py` and `tests/architecture/test_packaging.py` from the extracted source
-  archive, so a file missing from either distribution fails the pull request;
+  [sample paper](examples.md) with that installation, checks that `fledge lsp`
+  reports missing `pygls` cleanly, and runs `tests/architecture/test_docs.py`,
+  `tests/architecture/test_editor_extension.py` and `tests/architecture/test_packaging.py`
+  from the extracted source archive, so a file missing from either distribution fails
+  the pull request;
 - runs the unit tests on macOS and Ubuntu with Python 3.11 to 3.15 using floating
   dependencies: each cell installs the `dev` extra with pip, without the lockfile;
 - runs the unit tests on the oldest versions of the dependencies that `pyproject.toml`
-  declares (`lowest-dependencies`, Python 3.11, installed with
-  `uv pip install --resolution lowest-direct`), so a floor that no longer works fails
-  here. Click 8.1 fails 201 tests, because its test runner mixes standard error into
+  declares, including the `lsp` extra (`lowest-dependencies`, Python 3.11, installed
+  with `uv pip install --resolution lowest-direct -e '.[lsp]'`), so a floor that no
+  longer works fails here. Click 8.1 fails 201 tests, because its test runner mixes
+  standard error into
   standard output, and Click 8.2.2 gives an absent boolean flag the value `False`,
   which overrides the settings file; the floor is therefore `click>=8.2.0,!=8.2.2`.
 
@@ -564,9 +567,11 @@ in the project's publishing settings on PyPI.
    from the Actions tab when the release depends on them.
 4. Optional dry run: on the Release workflow page choose **Run workflow** on
    `main`. It builds the source archive and wheel, installs the wheel into a fresh
-   environment and checks `fledge --version`, the offline example and the packaged
-   presets (`python scripts/release_checks.py wheel dist`). It then unpacks the
-   source archive and runs `tests/architecture/test_docs.py` and `tests/architecture/test_packaging.py` from it
+   environment and checks `fledge --version`, the offline example, `fledge lsp` without
+   `pygls`, and the packaged presets (`python scripts/release_checks.py wheel dist`).
+   It then unpacks the source archive and runs `tests/architecture/test_docs.py`,
+   `tests/architecture/test_editor_extension.py` and
+   `tests/architecture/test_packaging.py` from it
    (`python scripts/release_checks.py sdist dist`). It uploads the files as the
    `python-distributions` artifact, but never publishes.
 5. Create a GitHub release: choose or create the tag `vX.Y.Z` on `main` and

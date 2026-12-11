@@ -194,7 +194,7 @@ The [language server](editor-integration.md) (`fledge lsp`) shows the findings o
 - **Online checks never run in an editor,** whatever the settings file says.
 - **A mark covers its whole line,** except for findings of the prose tools, which
   record the words they mean. A finding without a line is marked on the first line of
-  the saved file.
+  the saved file (or on the main source file when you save a valid settings file).
 - **No quick fixes, completion or hover.** The server publishes diagnostics only.
 - **Every check snapshots the project,** as every Fledge command does, so the size
   limits of an import apply. Snapshots use copy-on-write clones where the filesystem

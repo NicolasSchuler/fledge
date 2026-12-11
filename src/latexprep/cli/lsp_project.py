@@ -342,9 +342,14 @@ async def check_project(
             else None
         )
         job_started = True
-        public = await run_job(
-            JobRequest(JobCommand.INSPECT, root, settings), None, report, backends=backends
+        config_path = read_execution_records(report.execution).config_path
+        request = JobRequest(
+            JobCommand.INSPECT,
+            root,
+            settings,
+            settings_file=Path(config_path) if config_path is not None else None,
         )
+        public = await run_job(request, None, report, backends=backends)
     except Exception as error:  # noqa: BLE001 - recorded as a job failure with its cause
         record_job_failure(report, error, _failure_hint(report, root), job_started=job_started)
     if public is None:

@@ -68,13 +68,20 @@ The first release on PyPI: install it with `pipx install fledge-latex` or
   editor a diagnostic's code opens it when the check cites no page of its own.
 
 - **`fledge lsp` shows findings in an editor as you write.** The new language server
-  checks a paper whenever one of its LaTeX or bibliography files is opened or saved and
-  publishes the findings of `fledge inspect` as diagnostics of every project file, with
-  the code, the message and the next step. It uses the settings of the project's
-  settings file, never runs TeX and never goes online. It needs the `pygls` package,
-  which comes with the new optional `lsp` extra; every other command works without it.
-  The source includes a VS Code and Cursor extension (`editors/vscode`), and the
-  documentation shows the setup for Helix and Emacs.
+  checks a paper whenever one of its LaTeX (`.tex`, `.ltx`, `.latex`) or bibliography
+  files is opened or saved and publishes the findings of `fledge inspect` as diagnostics
+  of every project file, with the code, the message, evidence excerpts and the next step
+  (and internal defects reported as warnings). It uses the settings of the project's
+  settings file, never runs TeX and never goes online. It handles close and
+  workspace-folder changes, resolves project roots and checks off the event loop in
+  arrival order, caches `kpsewhich` installation lookups across saves, rejects `subfiles`
+  and split-preamble fragments as guessed mains, decodes non-UTF-8 line spans with
+  Windows-1252 fallback, and anchors project-wide findings on the main source file when
+  you save a valid settings file. It needs the `pygls` package, which comes with the new
+  optional `lsp` extra; every other command works without it. The source includes a VS
+  Code and Cursor extension (`editors/vscode`) that debounces configuration restarts,
+  trims `fledge.server.command`, and disposes clients cleanly on stop or deactivation;
+  the documentation shows the setup for Helix and Emacs.
 
 - **`TEX014` reports a package the build engine cannot run, before any build.** A
   document that loads fontspec, unicode-math, polyglossia, fontsetup or xltxtra needs
@@ -112,10 +119,10 @@ The first release on PyPI: install it with `pipx install fledge-latex` or
 
 - **`PRV001` no longer reports the settings file that lists the identity terms.** After
   you followed the anonymous-review guide and listed the authors in `identity_terms`,
-  `fledge inspect` and `fledge check` blocked on `fledge.toml` itself. The settings file
-  the run uses is now left out of the source identity-term scan while it lies in the
-  project and does not ship; a settings file that ships through `[package] include`,
-  `required_deliverables` or `template_references` is still searched.
+  `fledge inspect`, `fledge check` and `fledge lsp` blocked on `fledge.toml` itself. The
+  settings file the run uses is now left out of the source identity-term scan while it
+  lies in the project and does not ship; a settings file that ships through `[package]
+  include`, `required_deliverables` or `template_references` is still searched.
 
 - **`fledge rule` names tuning settings as a settings file writes them.** The Tuning
   line of eleven checks (TEX009, TEX012, FMT001, PDF101, PDF102, PDF103, PDF109, PDF114,
@@ -433,6 +440,12 @@ The first release on PyPI: install it with `pipx install fledge-latex` or
 
 ### Changed
 
+- **Faster project snapshots and report sanitization.** Folder snapshots now use
+  copy-on-write file cloning (`fclonefileat` on macOS, `FICLONE` on Linux) with a
+  streaming fallback on filesystems that do not support cloning, `fledge lsp` avoids
+  redacting a completed report twice, and `text_safety` takes a fast path for plain
+  ASCII strings.
+
 - **The first output reads in plain words.** A missing file (TEX005) says which command
   names it and where Fledge looked; a missing citation (BIB101) names the bibliography
   files searched; uncited entries (BIB102) say how many entries the paper does not cite.
@@ -651,10 +664,15 @@ The first release on PyPI: install it with `pipx install fledge-latex` or
 
 ### Development
 
-- **The Release workflow tests the source archive before it uploads.** Besides
-  installing the wheel into a fresh environment, it unpacks the source archive and runs
-  `tests/architecture/test_docs.py` and `tests/architecture/test_packaging.py` from it
-  (`python scripts/release_checks.py sdist dist`), as the Tests workflow does.
+- **The Release and Tests workflows test the source archive, the `lsp` extra and the
+  wheel smoke checks.** Besides installing the wheel into a fresh environment and
+  checking `fledge --version`, the offline example, the packaged presets and that
+  `fledge lsp` reports missing `pygls` cleanly (`python scripts/release_checks.py wheel
+  dist`), both workflows unpack the source archive and run
+  `tests/architecture/test_docs.py`, `tests/architecture/test_editor_extension.py` and
+  `tests/architecture/test_packaging.py` from it
+  (`python scripts/release_checks.py sdist dist`). The `lowest-dependencies` job also
+  installs `.[lsp]` to verify the `pygls` version floor.
 
 - **`scripts/release_checks.py version --tag` guards the README.** It refuses a README
   that installs from GitHub, says that Fledge is not on PyPI or that something comes in
