@@ -152,8 +152,10 @@ The [language server](editor-integration.md) (`fledge lsp`) shows the findings o
   record the words they mean. A finding without a line is marked on the first line of
   the saved file.
 - **No quick fixes, completion or hover.** The server publishes diagnostics only.
-- **Every check copies the project,** as every Fledge command does, so the size
-  limits of an import apply and a folder with large files is checked more slowly.
+- **Every check snapshots the project,** as every Fledge command does, so the size
+  limits of an import apply. Snapshots use copy-on-write clones where the filesystem
+  supports them (such as APFS on macOS); on other filesystems, a folder with large
+  files is copied on each check and runs more slowly.
 - **A folder without a settings file is checked as the editor opened it.** A
   repository root with a symbolic link in it, such as a `.venv`, is refused; put a
   `fledge.toml` beside the paper.

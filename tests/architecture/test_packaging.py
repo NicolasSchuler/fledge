@@ -167,7 +167,11 @@ class SourceArchiveCheckTests(unittest.TestCase):
         source = Path(install["command"][-2])
         self.assertEqual(source.name, "fledge_latex-1.2.3")
         self.assertEqual(install["command"][-1], "pytest>=9,<10")
-        test_files = ["tests/architecture/test_docs.py", "tests/architecture/test_packaging.py"]
+        test_files = [
+            "tests/architecture/test_docs.py",
+            "tests/architecture/test_editor_extension.py",
+            "tests/architecture/test_packaging.py",
+        ]
         self.assertEqual(
             tests["command"],
             [python, "-m", "pytest", *test_files, "-q", "-p", "no:cacheprovider"],

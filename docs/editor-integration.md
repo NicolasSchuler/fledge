@@ -62,7 +62,8 @@ The server checks one folder for each file you open, chosen in this order:
    `.fledge.toml` or `pyproject.toml` with a `[tool.fledge]` table, as
    [discovery](configuration.md#discovery-and-precedence) finds it.
 2. Otherwise the innermost folder open in the editor that contains the file.
-3. Otherwise, for a file that has a `\documentclass`, the folder of that file.
+3. Otherwise, for a standalone file that has a `\documentclass` (not a `subfiles`
+   chapter), the folder of that file.
 
 A file that matches none of these is not checked.
 
@@ -75,9 +76,9 @@ allows.
 
 The settings are those that `fledge inspect FOLDER` would use for that folder, with one
 difference: online checks stay off, whatever the settings file says. The main file is
-the `main` of the settings. Without one it is the file you saved, if that file has a
-`\documentclass`, and otherwise the main file of the previous check. Set `main` when a
-folder holds several papers.
+the `main` of the settings. Without one it is the file you saved, if that file has both
+a standalone `\documentclass` and `\begin{document}`, and otherwise the main file of the
+previous check. Set `main` when a folder holds several papers.
 
 Two options that are flags on the command line can be set by the editor instead:
 
@@ -115,7 +116,7 @@ other LaTeX extensions; it adds marks and changes nothing else.
 
 The two server settings can only be set in your user settings, not by a workspace, so
 that a folder you open cannot choose a program to run. The extension stays off in a
-workspace you have not trusted. Saving the settings file of the paper checks the
+workspace you have not trusted. Saving `fledge.toml` or `.fledge.toml` checks the
 paper again.
 
 ## Helix
@@ -173,18 +174,19 @@ in these modes. To set the options, extend the command:
 
 Any editor with a language client can use the server: the command is `fledge lsp`, it
 takes no options and it talks over standard input and output. The two options above are
-the `initializationOptions` of the protocol. The server asks for the open and save
-notifications only, and it publishes diagnostics; it offers no completion, hover or
-formatting.
+the `initializationOptions` of the protocol. The server handles open, save, close and
+workspace-folder notifications only, and it publishes diagnostics; it offers no
+completion, hover or formatting.
 
 ## What to expect
 
 - **Saved files are checked, not what you are typing.** A mark moves or disappears
   when you save.
-- **A check takes about as long as `fledge inspect`.** On two template papers from TeX
-  Live the marks arrived 0.3 and 0.6 seconds after a save. The prose tools of the
-  `academic-prose` preset add a second or two. Each check copies the project first,
-  figures included, so a folder with large files is slower.
+- **A check takes about as long as `fledge inspect`, and later saves are faster.**
+  The server reuses TeX installation lookups (`kpsewhich`) across saves, and project
+  snapshots use copy-on-write clones where the filesystem supports them (such as APFS
+  on macOS). On filesystems without copy-on-write cloning, large figures are copied
+  on each check. The prose tools of the `academic-prose` preset add a second or two.
 - **One check runs at a time.** Saving again while a check runs replaces it, and only
   the newest result is shown.
 - **A change to the settings file takes effect at the next check.** The VS Code

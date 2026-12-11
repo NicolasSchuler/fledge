@@ -16,6 +16,7 @@ from unittest.mock import patch
 
 from latexprep.build.tex_installation import (
     MAX_INSTALLATION_NAMES,
+    InstallationCache,
     ask_installation,
     identical_copies,
     installed_files,
@@ -487,6 +488,117 @@ class InstalledCopyTests(ProjectTestCase):
             if item.rule == "package.dependencies" and item.status == "inconclusive"
         ]
         self.assertEqual(inconclusive, [])
+
+
+class InstallationCacheTests(unittest.IsolatedAsyncioTestCase):
+    """Session-level caching of positive and negative TeX installation lookups."""
+
+    async def test_caches_positive_and_negative_answers_and_fetches_only_new_names(self) -> None:
+        calls: list[list[str]] = []
+
+        async def lookup(names, _work, _runner):
+            asked = list(names)
+            calls.append(asked)
+            found = {name: f"/texlive/{name}" for name in asked if name in {"a.tex", "c.tex"}}
+            return InstalledInputs(frozenset(asked), found)
+
+        cache = InstallationCache(lookup=lookup)
+        runner = KpsewhichRunner(0, "")
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            first = await cache(["a.tex", "missing.tex"], work, runner)
+            second = await cache(["a.tex", "missing.tex"], work, runner)
+            third = await cache(["a.tex", "missing.tex", "c.tex"], work, runner)
+        assert first is not None and second is not None and third is not None
+        self.assertEqual(first.found, {"a.tex": "/texlive/a.tex"})
+        self.assertEqual(second, first)
+        self.assertEqual(third.found, {"a.tex": "/texlive/a.tex", "c.tex": "/texlive/c.tex"})
+        self.assertEqual(calls, [["a.tex", "missing.tex"], ["c.tex"]])
+
+    async def test_unanswered_lookups_are_not_cached_and_entries_expire_and_evict(self) -> None:
+        now = [100.0]
+        calls: list[list[str]] = []
+        fail_next = [True]
+
+        async def lookup(names, _work, _runner):
+            asked = list(names)
+            calls.append(asked)
+            if fail_next[0]:
+                return InstalledInputs(frozenset(), {}, answered=False)
+            return InstalledInputs(frozenset(asked), {name: f"/texlive/{name}" for name in asked})
+
+        cache = InstallationCache(
+            max_entries=2, ttl_seconds=10.0, lookup=lookup, clock=lambda: now[0]
+        )
+        runner = KpsewhichRunner(0, "")
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            failed = await cache(["a.tex"], work, runner)
+            assert failed is not None
+            self.assertFalse(failed.answered)
+            fail_next[0] = False
+            ok = await cache(["a.tex"], work, runner)
+            assert ok is not None
+            self.assertTrue(ok.answered)
+            # Eviction: adding b.tex and c.tex pushes a.tex out (max_entries=2).
+            await cache(["b.tex", "c.tex"], work, runner)
+            await cache(["a.tex"], work, runner)
+            # Expiry: advancing past ttl_seconds forces a refresh of a.tex.
+            now[0] += 15.0
+            await cache(["a.tex"], work, runner)
+        self.assertEqual(calls, [["a.tex"], ["a.tex"], ["b.tex", "c.tex"], ["a.tex"], ["a.tex"]])
+
+    async def test_cache_handles_empty_names_clear_none_lookup_partial_asked_and_cap(self) -> None:
+        calls: list[list[str]] = []
+        mode = ["normal"]
+
+        async def lookup(names, _work, _runner):
+            asked = list(names)
+            calls.append(asked)
+            if mode[0] == "none":
+                return None
+            if mode[0] == "partial":
+                subset = frozenset(asked[:1])
+                return InstalledInputs(subset, {name: f"/texlive/{name}" for name in subset})
+            return InstalledInputs(
+                frozenset(asked), {name: f"/texlive/{name}" for name in asked if name == "a.tex"}
+            )
+
+        cache = InstallationCache(lookup=lookup)
+        runner = KpsewhichRunner(0, "")
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            self.assertIsNone(await cache([], work, runner))
+            first = await cache(["a.tex"], work, runner)
+            assert first is not None
+            # Underlying lookup returning None must not claim uncached names were asked.
+            mode[0] = "none"
+            only_cached = await cache(["a.tex", "b.tex"], work, runner)
+            assert only_cached is not None
+            self.assertEqual(only_cached.asked, frozenset({"a.tex"}))
+            self.assertEqual(only_cached.found, {"a.tex": "/texlive/a.tex"})
+            self.assertIsNone(await cache(["b.tex"], work, runner))
+            # Partial fresh.asked must preserve exact asked names.
+            mode[0] = "partial"
+            partial = await cache(["a.tex", "b.tex", "c.tex"], work, runner)
+            assert partial is not None
+            self.assertEqual(partial.asked, frozenset({"a.tex", "b.tex"}))
+            self.assertEqual(partial.found, {"a.tex": "/texlive/a.tex", "b.tex": "/texlive/b.tex"})
+            # clear() discards cached entries so a.tex is queried again.
+            mode[0] = "normal"
+            cache.clear()
+            refetched = await cache(["a.tex"], work, runner)
+            assert refetched is not None
+            self.assertEqual(refetched.found, {"a.tex": "/texlive/a.tex"})
+            # Exceeding MAX_INSTALLATION_NAMES logs a warning and caps the lookup.
+            many = [f"f{index}.tex" for index in range(MAX_INSTALLATION_NAMES + 3)]
+            with self.assertLogs("latexprep.build.tex_installation", level="WARNING") as logged:
+                capped = await cache(many, work, runner)
+            assert capped is not None
+            self.assertEqual(len(capped.asked), MAX_INSTALLATION_NAMES)
+            self.assertIn("the rest are reported missing", logged.output[0])
+        self.assertEqual(calls[0], ["a.tex"])
+        self.assertEqual(calls[4], ["a.tex"])
 
 
 if __name__ == "__main__":

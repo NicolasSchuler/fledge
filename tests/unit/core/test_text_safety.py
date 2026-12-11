@@ -108,6 +108,19 @@ class SingleLineTests(unittest.TestCase):
     def test_ordinary_text_is_unchanged(self) -> None:
         self.assertEqual(escape_single_line_text("Résumé 漢字 😀"), "Résumé 漢字 😀")
 
+    def test_ascii_fast_path_matches_character_classification_for_every_ascii_byte(self) -> None:
+        for code in range(128):
+            char = chr(code)
+            with self.subTest(code=code):
+                if char in {"\n", "\t"} or 0x20 <= code <= 0x7E:
+                    self.assertEqual(sanitize_terminal_text(char), char)
+                else:
+                    self.assertEqual(sanitize_terminal_text(char), "")
+                if 0x20 <= code <= 0x7E:
+                    self.assertEqual(escape_single_line_text(char), char)
+                else:
+                    self.assertEqual(escape_single_line_text(char), visible_escape(char))
+
 
 if __name__ == "__main__":
     unittest.main()

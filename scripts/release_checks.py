@@ -70,7 +70,11 @@ DEMO_TIMEOUT_SECONDS = 300
 # How many trailing lines of the inspection's stdout and stderr a failure shows.
 OUTPUT_TAIL_LINES = 20
 # The tests that run from the extracted source archive; they read files outside the package.
-SDIST_TESTS = ("tests/architecture/test_docs.py", "tests/architecture/test_packaging.py")
+SDIST_TESTS = (
+    "tests/architecture/test_docs.py",
+    "tests/architecture/test_editor_extension.py",
+    "tests/architecture/test_packaging.py",
+)
 SDIST_TEST_REQUIREMENT = "pytest>=9,<10"
 
 
@@ -167,6 +171,8 @@ def check_wheel(dist: Path) -> int:
         fledge = [str(environment / "bin" / "fledge")]
         if inspect_offline_demo(fledge, Path(temporary) / "offline-example") != 0:
             return 1
+        if check_lsp_without_extra(fledge, Path(temporary)) != 0:
+            return 1
         script = Path(__file__).resolve()
         installed = [str(python), "-I", str(script), "installed", version]
         return subprocess.run(installed, cwd=temporary, check=False).returncode
@@ -258,6 +264,40 @@ def inspect_offline_demo(fledge: Sequence[str], directory: Path) -> int:
         print(f"  {line}")
     if not report:
         _print_tail("stdout", completed.stdout)
+    _print_tail("stderr", completed.stderr)
+    return 1
+
+
+def check_lsp_without_extra(fledge: Sequence[str], directory: Path) -> int:
+    """Verify ``fledge lsp`` fails cleanly with install guidance when ``pygls`` is absent."""
+    try:
+        completed = subprocess.run(
+            [*fledge, "lsp"],
+            stdin=subprocess.DEVNULL,
+            cwd=directory,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=DEMO_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as expired:
+        print(
+            "::error::fledge lsp without the lsp extra did not finish within "
+            f"{DEMO_TIMEOUT_SECONDS} seconds"
+        )
+        _print_tail("stdout", expired.stdout)
+        _print_tail("stderr", expired.stderr)
+        return 1
+    if completed.returncode == 4 and not completed.stdout and "pygls" in completed.stderr:
+        print("fledge lsp reported missing pygls cleanly (exit code 4).", flush=True)
+        return 0
+    print(
+        f"::error::fledge lsp without the lsp extra exited with {completed.returncode}; "
+        "expected exit code 4, empty stdout and a message naming pygls"
+    )
+    _print_tail("stdout", completed.stdout)
     _print_tail("stderr", completed.stderr)
     return 1
 

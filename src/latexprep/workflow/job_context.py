@@ -6,7 +6,7 @@ Report bookkeeping lives in ``job_report`` and choosing the main file in
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from pathlib import Path
@@ -14,6 +14,12 @@ from typing import ParamSpec, Protocol, TypeVar, Unpack
 
 from ..build.build_result import BuildResult
 from ..build.latexmk_build import BuildOptions, build_project
+from ..build.tex_installation import (
+    InstallationCache as InstallationCache,
+)
+from ..build.tex_installation import (
+    ask_installation,
+)
 from ..checks.pdf.comparison import compare_pdfs
 from ..checks.pdf.inventory import PdfInspectionOptions, inspect_pdf_inventory
 from ..checks.pdf.job_sessions import PdfJobSessions
@@ -163,24 +169,41 @@ class PdfComparator(Protocol):
         ...
 
 
+class InstallationLookup(Protocol):
+    """Asks the TeX installation which bare input and package names it holds."""
+
+    def __call__(
+        self,
+        names: Sequence[str],
+        work: Path,
+        runner: CommandRunner,
+    ) -> Awaitable[InstalledInputs | None]:
+        """Resolve ``names`` against the TeX installation using ``work`` and ``runner``."""
+        ...
+
+
 @dataclass(frozen=True, slots=True)
 class DocumentBackends:
     """The tool-driven operations a document's tasks call; the defaults run the real tools.
 
-    This is the injection point for the three slow operations of a document job: building
-    a document, inspecting a PDF and comparing two PDFs. Each takes and returns what the
-    function it defaults to does, so a controlled replacement needs no patching of module
-    globals. ``run_job`` accepts one and hands it to every stage and document of the job.
+    This is the injection point for the slow tool-driven operations of a document job:
+    building a document, inspecting a PDF, comparing two PDFs and querying the TeX
+    installation. Each takes and returns what the function it defaults to does, so a
+    controlled replacement needs no patching of module globals. ``run_job`` accepts one
+    and hands it to every stage and document of the job.
 
     Attributes:
         build: Builds a document; defaults to :func:`build_project`.
         inspect_pdf: Inspects a built PDF; defaults to :func:`inspect_pdf_inventory`.
         compare_pdfs: Compares two PDFs; defaults to :func:`compare_pdfs`.
+        ask_installation: Queries the TeX installation for bare inputs and packages;
+            defaults to :func:`ask_installation`.
     """
 
     build: BuildBackend = build_project
     inspect_pdf: PdfInspector = inspect_pdf_inventory
     compare_pdfs: PdfComparator = compare_pdfs
+    ask_installation: InstallationLookup = ask_installation
 
 
 @dataclass(frozen=True, slots=True)

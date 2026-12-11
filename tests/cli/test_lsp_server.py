@@ -166,6 +166,17 @@ class ProjectRunsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.published, [])
         self.assertEqual(self.defects, [])
 
+    async def test_live_tasks_keep_strong_references_while_a_replaced_check_unwinds(self):
+        self.checks.gate.clear()
+        self.runs.request(self.paper, self.paper / "main.tex")
+        await self.checks.started(1)
+        first_task = self.runs._tasks[self.paper]
+        self.runs.request(self.paper, self.paper / "method.tex")
+        self.assertIn(first_task, self.runs._live_tasks)
+        self.checks.gate.set()
+        await settled()
+        self.assertEqual(self.runs._live_tasks, set())
+
 
 class RecordingServer(FledgeLanguageServer):
     """A server without an editor: it records what it would send.
@@ -178,12 +189,12 @@ class RecordingServer(FledgeLanguageServer):
         logged: The messages written to the editor's log.
     """
 
-    def __init__(self, folders: list[Path]) -> None:
+    def __init__(self, folders: list[Path], *, root_uri: str | None = None) -> None:
         super().__init__()
         self.sent: list[types.PublishDiagnosticsParams] = []
         self.logged: list[types.LogMessageParams] = []
         self._folders = Workspace(
-            None,
+            root_uri,
             workspace_folders=[
                 types.WorkspaceFolder(uri=folder.as_uri(), name=folder.name) for folder in folders
             ],
@@ -334,3 +345,320 @@ class ServerTests(AsyncProjectTestCase):
         self.assertTrue(server.shut_down)
         self.assertEqual(server.sent, [])
         self.assertEqual(server.logged, [])
+
+    async def test_adding_and_removing_settings_file_clears_diagnostics_from_previous_root(self):
+        repo = self.write_project(
+            {"paper/main.tex": WITH_SECTION, "paper/sections/method.tex": MARKED_SECTION},
+            name="repo",
+        )
+        main = repo / "paper" / "main.tex"
+        section = repo / "paper" / "sections" / "method.tex"
+        settings = repo / "paper" / "fledge.toml"
+        server = RecordingServer([repo])
+        # First check runs under ``repo`` (no settings file yet) and marks sections/method.tex.
+        await self.changed(server, main)
+        self.assertEqual([f.code for f in server.diagnostics()[section.as_uri()]], ["TEX001"])
+        # Adding paper/fledge.toml narrows root to ``repo/paper``; fixing method.tex clears it.
+        settings.write_text('main = "main.tex"\n', encoding="utf-8")
+        section.write_text(SECTION, encoding="utf-8")
+        await self.changed(server, main)
+        self.assertEqual(server.diagnostics()[section.as_uri()], [])
+        # Breaking fledge.toml puts a diagnostic on fledge.toml under ``repo/paper``.
+        settings.write_text("max_pages = 'ten'\n", encoding="utf-8")
+        await self.changed(server, settings)
+        self.assertEqual(len(server.diagnostics()[settings.as_uri()]), 1)
+        # Removing fledge.toml widens root back to ``repo`` and clears the old fledge.toml mark.
+        settings.unlink()
+        await self.changed(server, main)
+        self.assertEqual(server.diagnostics()[settings.as_uri()], [])
+
+    async def test_removing_workspace_folder_does_not_resurrect_legacy_root_path(self):
+        project = self.write_project({"main.tex": MARKED})
+        folder = types.WorkspaceFolder(uri=project.as_uri(), name="project")
+        server = RecordingServer([project], root_uri=project.as_uri())
+        server.initialize_client(
+            types.InitializeParams(
+                capabilities=types.ClientCapabilities(),
+                root_uri=project.as_uri(),
+                workspace_folders=[folder],
+            )
+        )
+        await self.changed(server, project / "main.tex")
+        self.assertEqual(len(server.diagnostics()[(project / "main.tex").as_uri()]), 1)
+        server.workspace.remove_folder(project.as_uri())
+        server.workspace_folders_changed(
+            types.DidChangeWorkspaceFoldersParams(
+                event=types.WorkspaceFoldersChangeEvent(added=[], removed=[folder])
+            )
+        )
+        self.assertEqual(server._open_folders(), [])
+        self.assertEqual(server.diagnostics()[(project / "main.tex").as_uri()], [])
+
+    async def test_closing_a_standalone_document_clears_its_diagnostics_and_prunes_state(self):
+        project = self.write_project({"main.tex": MARKED})
+        main = project / "main.tex"
+        server = RecordingServer([])
+        server.document_opened(main.as_uri())
+        await settled()
+        self.assertEqual(len(server.diagnostics()[main.as_uri()]), 1)
+        server.document_closed(main.as_uri())
+        self.assertEqual(server.diagnostics()[main.as_uri()], [])
+        self.assertEqual(server._marked, {})
+        self.assertEqual(server._addresses, {})
+
+    async def test_saving_a_valid_settings_file_anchors_project_wide_findings_on_main(self):
+        project = self.write_project(
+            {
+                "fledge.toml": 'main = "main.tex"\nexpected_document_class = "report"\n',
+                "main.tex": ARTICLE,
+            }
+        )
+        settings = project / "fledge.toml"
+        main = project / "main.tex"
+        server = RecordingServer([])
+        await self.changed(server, settings)
+        shown = server.diagnostics()
+        self.assertEqual(shown[settings.as_uri()], [])
+        self.assertTrue(shown[main.as_uri()])
+
+    async def test_rapid_document_changes_preserve_arrival_order_off_loop(self):
+        project = self.write_project(
+            {"main.tex": ARTICLE, "a.tex": SECTION, "b.tex": SECTION, "c.tex": SECTION}
+        )
+        server = RecordingServer([project])
+        seen: list[Path] = []
+        original_request = server.runs.request
+
+        def record_request(root: Path, document: Path) -> None:
+            seen.append(document)
+            original_request(root, document)
+
+        server.runs.request = record_request  # type: ignore[method-assign]
+        for name in ("a.tex", "b.tex", "c.tex"):
+            server.document_changed((project / name).as_uri())
+        await settled()
+        self.assertEqual([path.name for path in seen], ["a.tex", "b.tex", "c.tex"])
+
+    async def test_closing_a_standalone_document_during_root_resolution_schedules_nothing(self):
+        project = self.write_project({"main.tex": MARKED})
+        main = project / "main.tex"
+        server = RecordingServer([])
+        entered = asyncio.Event()
+        release = asyncio.Event()
+        loop = asyncio.get_running_loop()
+
+        def slow_root(document: Path, folders: tuple[Path, ...]) -> Path | None:
+            loop.call_soon_threadsafe(entered.set)
+            asyncio.run_coroutine_threadsafe(release.wait(), loop).result(timeout=5)
+            return project
+
+        with patch("latexprep.cli.lsp_server.project_root", side_effect=slow_root):
+            server.document_opened(main.as_uri())
+            await entered.wait()
+            server.document_closed(main.as_uri())
+            release.set()
+            await settled()
+        self.assertEqual(server.sent, [])
+        self.assertEqual(server._marked, {})
+        self.assertEqual(server._document_roots, {})
+        self.assertEqual(server._closed_at, {})
+
+    async def test_removing_workspace_folder_cancels_in_flight_check_before_first_publish(self):
+        project = self.write_project({"main.tex": MARKED})
+        main = project / "main.tex"
+        folder = types.WorkspaceFolder(uri=project.as_uri(), name="project")
+        server = RecordingServer([project])
+        server.initialize_client(
+            types.InitializeParams(
+                capabilities=types.ClientCapabilities(),
+                workspace_folders=[folder],
+            )
+        )
+        started = asyncio.Event()
+        gate = asyncio.Event()
+
+        async def blocked_check(root: Path, document: Path, remembered: str | None) -> ProjectCheck:
+            started.set()
+            await gate.wait()
+            return ProjectCheck(redact_report(Report("inspect")))
+
+        server.runs = ProjectRuns(blocked_check, server._publish, server._report_defect, delay=0)
+        server.document_opened(main.as_uri())
+        await started.wait()
+        server.document_closed(main.as_uri())
+        server.workspace.remove_folder(project.as_uri())
+        server.workspace_folders_changed(
+            types.DidChangeWorkspaceFoldersParams(
+                event=types.WorkspaceFoldersChangeEvent(added=[], removed=[folder])
+            )
+        )
+        gate.set()
+        await settled()
+        self.assertEqual(server.sent, [])
+        self.assertEqual(server.runs.active_roots(), set())
+
+    async def test_removing_workspace_folder_during_root_resolution_retries_with_new_folders(self):
+        project = self.write_project({"sections/method.tex": MARKED_SECTION})
+        section = project / "sections" / "method.tex"
+        folder = types.WorkspaceFolder(uri=project.as_uri(), name="project")
+        server = RecordingServer([project])
+        server.initialize_client(
+            types.InitializeParams(
+                capabilities=types.ClientCapabilities(),
+                workspace_folders=[folder],
+            )
+        )
+        entered = asyncio.Event()
+        release = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        calls: list[tuple[Path, ...]] = []
+
+        def tracked_root(document: Path, folders: tuple[Path, ...]) -> Path | None:
+            calls.append(folders)
+            if len(calls) == 1:
+                loop.call_soon_threadsafe(entered.set)
+                asyncio.run_coroutine_threadsafe(release.wait(), loop).result(timeout=5)
+                return project
+            return None
+
+        with patch("latexprep.cli.lsp_server.project_root", side_effect=tracked_root):
+            server.document_changed(section.as_uri())
+            await entered.wait()
+            server.workspace.remove_folder(project.as_uri())
+            server.workspace_folders_changed(
+                types.DidChangeWorkspaceFoldersParams(
+                    event=types.WorkspaceFoldersChangeEvent(added=[], removed=[folder])
+                )
+            )
+            release.set()
+            await settled()
+        self.assertEqual(calls, [(project,), ()])
+        self.assertEqual(server.sent, [])
+
+    async def test_symlinked_workspace_folder_survives_close_and_clears_on_removal(self):
+        project = self.write_project(
+            {"main.tex": WITH_SECTION, "sections/method.tex": MARKED_SECTION}
+        )
+        link = self.root / "workspace-link"
+        link.symlink_to(project, target_is_directory=True)
+        section = project / "sections" / "method.tex"
+        folder = types.WorkspaceFolder(uri=link.as_uri(), name="project")
+        server = RecordingServer([link])
+        server.initialize_client(
+            types.InitializeParams(
+                capabilities=types.ClientCapabilities(),
+                workspace_folders=[folder],
+            )
+        )
+        server.document_opened(section.as_uri())
+        await settled()
+        self.assertEqual([f.code for f in server.diagnostics()[section.as_uri()]], ["TEX001"])
+        # Closing the file keeps diagnostics while its symlinked workspace folder stays open.
+        server.document_closed(section.as_uri())
+        self.assertEqual([f.code for f in server.diagnostics()[section.as_uri()]], ["TEX001"])
+        # Removing the symlinked folder clears diagnostics recorded under the resolved root.
+        server.workspace.remove_folder(link.as_uri())
+        server.workspace_folders_changed(
+            types.DidChangeWorkspaceFoldersParams(
+                event=types.WorkspaceFoldersChangeEvent(added=[], removed=[folder])
+            )
+        )
+        self.assertEqual(server.diagnostics()[section.as_uri()], [])
+
+    async def test_closing_document_before_new_root_publishes_clears_previous_root_marks(self):
+        repo = self.write_project(
+            {"fledge.toml": "", "paper/main.tex": MARKED},
+            name="repo",
+        )
+        main = repo / "paper" / "main.tex"
+        inner_settings = repo / "paper" / "fledge.toml"
+        server = RecordingServer([])
+        server.document_opened(main.as_uri())
+        await settled()
+        self.assertEqual(len(server.diagnostics()[main.as_uri()]), 1)
+        # Adding paper/fledge.toml moves main.tex to ``repo/paper``; close before it publishes.
+        inner_settings.write_text('main = "main.tex"\n', encoding="utf-8")
+        started = asyncio.Event()
+        gate = asyncio.Event()
+
+        async def blocked_check(root: Path, document: Path, remembered: str | None) -> ProjectCheck:
+            started.set()
+            await gate.wait()
+            return ProjectCheck(redact_report(Report("inspect")))
+
+        server.runs = ProjectRuns(blocked_check, server._publish, server._report_defect, delay=0)
+        server.document_changed(main.as_uri())
+        await started.wait()
+        server.document_closed(main.as_uri())
+        gate.set()
+        await settled()
+        self.assertEqual(server.diagnostics()[main.as_uri()], [])
+        self.assertEqual(server._marked, {})
+        self.assertEqual(server._stale_roots, {})
+
+    async def test_anchor_rejects_a_symlinked_main_file(self):
+        project = self.write_project({"fledge.toml": 'main = "main.tex"\n'})
+        outside = self.write("outside.tex", ARTICLE)
+        (project / "main.tex").symlink_to(outside)
+        server = RecordingServer([])
+        report = Report("inspect")
+        report.main = "main.tex"
+        check = ProjectCheck(redact_report(report))
+        self.assertEqual(
+            server._anchor(project, project / "fledge.toml", check), project / "fledge.toml"
+        )
+
+    async def test_narrowing_root_with_another_open_doc_reclaims_only_child_marks(self):
+        repo = self.write_project(
+            {
+                "paper/main.tex": ARTICLE.replace("Text.", "TODO: fix.\n\\input{../other/note}"),
+                "other/main.tex": ARTICLE,
+                "other/note.tex": MARKED_SECTION,
+            },
+            name="repo",
+        )
+        paper_main = repo / "paper" / "main.tex"
+        other_main = repo / "other" / "main.tex"
+        other_note = repo / "other" / "note.tex"
+        server = RecordingServer([repo])
+        server.document_opened(other_main.as_uri())
+        await settled()
+        server.document_opened(paper_main.as_uri())
+        await settled()
+        shown = server.diagnostics()
+        self.assertEqual(len(shown[paper_main.as_uri()]), 1)
+        self.assertEqual(len(shown[other_note.as_uri()]), 1)
+        # Adding paper/fledge.toml narrows paper/main.tex while other/main.tex stays on repo.
+        (repo / "paper" / "fledge.toml").write_text('main = "main.tex"\n', encoding="utf-8")
+        paper_main.write_text(ARTICLE, encoding="utf-8")
+        await self.changed(server, paper_main)
+        shown = server.diagnostics()
+        self.assertEqual(shown[paper_main.as_uri()], [])
+        self.assertEqual(len(shown[other_note.as_uri()]), 1)
+        self.assertEqual(server._marked, {repo: {other_note.as_uri()}})
+        # When repo only had marks inside paper/, reclaiming deletes the empty repo entry.
+        server._marked[repo] = {paper_main.as_uri()}
+        server._marked_paths[paper_main.as_uri()] = paper_main
+        server._stale_roots[repo / "paper"] = {repo}
+        await self.changed(server, paper_main)
+        self.assertNotIn(repo, server._marked)
+
+    async def test_resolver_defect_is_logged_and_remaining_queued_changes_still_run(self):
+        project = self.write_project({"main.tex": MARKED, "other.tex": SECTION})
+        server = RecordingServer([project])
+        calls = 0
+
+        def flaky_root(document: Path, folders: tuple[Path, ...]) -> Path | None:
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise RuntimeError("root failure")
+            return project
+
+        with patch("latexprep.cli.lsp_server.project_root", side_effect=flaky_root):
+            server.document_changed((project / "other.tex").as_uri())
+            server.document_changed((project / "main.tex").as_uri())
+            await settled()
+        self.assertEqual(len(server.logged), 1)
+        self.assertIn("RuntimeError: root failure", server.logged[0].message)
+        self.assertEqual(len(server.diagnostics()[(project / "main.tex").as_uri()]), 1)

@@ -20,6 +20,8 @@ from latexprep.core.execution_records import read_execution_records
 from latexprep.core.findings import Finding
 from latexprep.core.options.workflow_options import DocumentOptions
 from latexprep.core.settings import Settings
+from latexprep.tex.source_resolution import InstalledInputs
+from latexprep.workflow import InstallationCache
 from tests.support import AsyncProjectTestCase, ProjectTestCase
 
 ARTICLE = "\\documentclass{article}\n\\begin{document}\nText.\n\\end{document}\n"
@@ -71,6 +73,30 @@ class ProjectRootTests(ProjectTestCase):
     def test_a_settings_search_that_fails_falls_back_to_the_open_folder(self):
         project = self.write_project({"pyproject.toml": "[tool.fledge", "main.tex": ARTICLE})
         self.assertEqual(project_root(project / "main.tex", [project]), project)
+
+    def test_ltx_and_latex_documents_are_recognized_outside_open_folders(self):
+        project = self.write_project({"paper.ltx": ARTICLE, "draft.latex": ARTICLE})
+        for name in ("paper.ltx", "draft.latex"):
+            with self.subTest(document=name):
+                self.assertEqual(project_root(project / name, []), project)
+
+    def test_body_only_and_subfiles_fragments_are_not_standalone_projects(self):
+        subfile = "\\documentclass[../main.tex]{subfiles}\n\\begin{document}\nHi\n\\end{document}\n"
+        project = self.write_project(
+            {"body.tex": "\\begin{document}\nText.\n\\end{document}\n", "ch1.tex": subfile}
+        )
+        for name in ("body.tex", "ch1.tex"):
+            with self.subTest(document=name):
+                self.assertIsNone(project_root(project / name, []))
+
+    def test_symlinked_open_folder_matches_resolved_document_and_keeps_spelling(self):
+        project = self.write_project({"sections/method.tex": SECTION})
+        link = self.root / "workspace-link"
+        link.symlink_to(project, target_is_directory=True)
+        # Open folder via symlink, document via resolved path -> keeps document's spelling.
+        self.assertEqual(project_root(project / "sections" / "method.tex", [link]), project)
+        # Open folder resolved, document via symlink -> keeps document's spelling.
+        self.assertEqual(project_root(link / "sections" / "method.tex", [project]), link)
 
 
 class ServerOptionsTests(ProjectTestCase):
@@ -137,6 +163,31 @@ class GuessedMainTests(ProjectTestCase):
         ):
             with self.subTest(settings=name):
                 self.assertIsNone(self.guess(settings, "supplement.tex", "supplement.tex"))
+
+    def test_ltx_and_latex_documents_can_be_guessed_as_main(self):
+        self.write("project/paper.ltx", ARTICLE)
+        self.write("project/draft.latex", ARTICLE)
+        self.assertEqual(self.guess(Settings(), "paper.ltx", "paper.tex"), "paper.ltx")
+        self.assertEqual(self.guess(Settings(), "draft.latex", "paper.tex"), "draft.latex")
+
+    def test_body_header_and_subfiles_fragments_do_not_hijack_guessed_main(self):
+        self.write("project/body.tex", "\\begin{document}\nText.\n\\end{document}\n")
+        self.write("project/header.tex", "\\documentclass{article}\n\\usepackage{amsmath}\n")
+        self.write(
+            "project/sections/ch1.tex",
+            "\\documentclass[../paper.tex]{subfiles}\n\\begin{document}\nCh1\n\\end{document}\n",
+        )
+        for name in ("body.tex", "header.tex", "sections/ch1.tex"):
+            with self.subTest(document=name):
+                self.assertEqual(self.guess(Settings(), name, "paper.tex"), "paper.tex")
+
+    def test_symlinked_document_path_resolves_relative_to_root(self):
+        link = self.root / "project-link"
+        link.symlink_to(self.project, target_is_directory=True)
+        self.assertEqual(
+            guessed_main(Settings(), self.project, link / "supplement.tex", "paper.tex"),
+            "supplement.tex",
+        )
 
 
 class CheckProjectTests(AsyncProjectTestCase):
@@ -249,6 +300,36 @@ class CheckProjectTests(AsyncProjectTestCase):
             check = await check_project(project, project / "main.tex", None)
         [defect] = open_findings(check, "execution.internal")
         self.assertIn("RuntimeError", defect.message)
+
+    async def test_a_successful_check_does_not_redact_the_report_twice(self):
+        project = self.write_project({"main.tex": ARTICLE})
+        with patch("latexprep.cli.lsp_project.redact_report") as redundant_redact:
+            check = await check_project(project, project / "main.tex", None)
+        self.assertEqual(check.report.outcome, "passed")
+        redundant_redact.assert_not_called()
+
+    async def test_installation_cache_reuses_lookup_answers_across_checks(self):
+        source = (
+            "\\documentclass{article}\n\\begin{document}\n"
+            "\\input{glyphtounicode}\nText.\n\\end{document}\n"
+        )
+        project = self.write_project({"main.tex": source})
+        calls: list[list[str]] = []
+
+        async def fake_lookup(names, _work, _runner):
+            asked = list(names)
+            calls.append(asked)
+            return InstalledInputs(
+                frozenset(asked),
+                {"glyphtounicode.tex": "/texlive/tex/generic/pdftex/glyphtounicode.tex"},
+            )
+
+        cache = InstallationCache(lookup=fake_lookup)
+        first = await check_project(project, project / "main.tex", None, installation_cache=cache)
+        second = await check_project(project, project / "main.tex", None, installation_cache=cache)
+        self.assertEqual(open_findings(first, "source.missing_dependency"), [])
+        self.assertEqual(open_findings(second, "source.missing_dependency"), [])
+        self.assertEqual(calls, [["glyphtounicode.tex"]])
 
 
 class CancellationTests(AsyncProjectTestCase):

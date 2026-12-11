@@ -21,9 +21,9 @@ from typing import Literal, NamedTuple
 
 from ..core.documentation_links import DOCUMENTATION_URL
 from ..core.file_safety import read_regular_file
-from ..core.findings import DetailKey, Finding
+from ..core.findings import INTERNAL_ERROR_RULE, DetailKey, Finding
 from ..core.limits import MAX_SOURCE_BYTES
-from ..core.path_safety import is_contained, is_relative_posix_path
+from ..core.path_safety import is_relative_posix_path
 from ..core.report import RedactedReport
 from ..core.rules.rules import BY_NAME
 from ..core.text_safety import sanitize_terminal_text
@@ -37,9 +37,13 @@ CHECKS_PAGE = f"{DOCUMENTATION_URL}checks.html"
 # The most places of one finding that become marks of their own; a finding that covers
 # more is still reported in full by its message.
 MAX_PLACES_PER_FINDING = 50
-# The details key under which a check lists the places of a finding that covers several.
-_MATCHES = "matches"
+# The details keys under which a check lists the places of a finding that covers several.
+_PLACE_LIST_KEYS = ("matches", DetailKey.VIOLATIONS)
 _MATCHED_TEXT = "matched_text"
+# Same Windows-1252 fallback table ``source_loading`` uses for non-UTF-8 LaTeX sources.
+_FOREIGN_BYTE_TEXT = {
+    0xDC00 + byte: bytes([byte]).decode("cp1252", "replace") for byte in range(0x80, 0x100)
+}
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -122,7 +126,10 @@ def _read_lines(path: Path) -> tuple[str, ...]:
         raw = read_regular_file(path, MAX_SOURCE_BYTES)
     except OSError:
         return ()
-    text = raw.decode("utf-8-sig", "replace")
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = raw.decode("utf-8-sig", "surrogateescape").translate(_FOREIGN_BYTE_TEXT)
     return tuple(line.removesuffix("\r") for line in text.split("\n"))
 
 
@@ -131,7 +138,8 @@ def _severity(view: FindingView) -> DiagnosticSeverity:
 
     A result under review is a hint. A result that follows from another one, a
     suggestion and a prose remark are information. An error is an error only when the
-    paper is at fault: one that says Fledge could not check is a warning.
+    paper is at fault: one that says Fledge could not check (including an internal
+    defect in Fledge) is a warning.
     """
     finding = view.finding
     if view.review:
@@ -144,13 +152,17 @@ def _severity(view: FindingView) -> DiagnosticSeverity:
     ):
         return "information"
     if finding.severity == "error":
-        return "warning" if finding.prevents_checking else "error"
+        if finding.prevents_checking or finding.rule == INTERNAL_ERROR_RULE:
+            return "warning"
+        return "error"
     return "warning" if finding.severity == "warning" else "information"
 
 
 def _message(view: FindingView) -> str:
-    """Compose the text of a mark: the message, the next step, a review and the cause."""
+    """Compose the text of a mark: message, evidence, next step, review and cause."""
     parts = [view.message]
+    if view.evidence:
+        parts.append(f"Evidence: {view.evidence}")
     if view.next_step:
         parts.append(f"Next: {view.next_step}")
     if view.review:
@@ -169,21 +181,50 @@ def _href(finding: Finding) -> str | None:
     return rule.reference_url or CHECKS_PAGE
 
 
-def _project_file(base: Path, relative: object) -> Path | None:
-    """Return the regular file inside ``base`` that a finding's path names, if it names one.
+class _ProjectFiles:
+    """Resolves and validates project-relative finding paths once per report."""
 
-    Args:
-        base: The folder the path is relative to.
-        relative: The path as the finding records it.
+    def __init__(self) -> None:
+        self._resolved_bases: dict[Path, Path | None] = {}
+        self._files: dict[tuple[Path, str], Path | None] = {}
 
-    Returns:
-        The file, or ``None`` when the value is not a safe relative path or names no
-        regular file inside ``base``.
-    """
-    if not isinstance(relative, str) or not is_relative_posix_path(relative):
-        return None
-    path = base.joinpath(*PurePosixPath(relative).parts)
-    return path if is_contained(base, path, regular_file=True) else None
+    def _resolved_base(self, base: Path) -> Path | None:
+        if base in self._resolved_bases:
+            return self._resolved_bases[base]
+        try:
+            resolved = base.resolve()
+        except OSError:
+            resolved = None
+        self._resolved_bases[base] = resolved
+        return resolved
+
+    def resolve(self, base: Path, relative: object) -> Path | None:
+        """Return the regular file inside ``base`` that ``relative`` names, if any.
+
+        Returns ``None`` when ``relative`` is unsafe, missing, a link, outside ``base``,
+        or cannot be inspected due to an ``OSError``.
+        """
+        if not isinstance(relative, str) or not is_relative_posix_path(relative):
+            return None
+        key = (base, relative)
+        if key in self._files:
+            return self._files[key]
+        resolved_base = self._resolved_base(base)
+        if resolved_base is None:
+            self._files[key] = None
+            return None
+        path = base.joinpath(*PurePosixPath(relative).parts)
+        try:
+            contained = (
+                not path.is_symlink()
+                and path.is_file()
+                and path.resolve().is_relative_to(resolved_base)
+            )
+        except OSError:
+            contained = False
+        result = path if contained else None
+        self._files[key] = result
+        return result
 
 
 def _line_index(line: object) -> int:
@@ -191,44 +232,60 @@ def _line_index(line: object) -> int:
     return line - 1 if type(line) is int and line > 0 else 0
 
 
-def _matched_words(finding: Finding) -> _Words | None:
-    """Return the words a check matched on the finding's line, when it recorded them."""
-    column = finding.details.get(DetailKey.COLUMN)
-    text = finding.details.get(_MATCHED_TEXT)
+def _words_from(mapping: Mapping[str, object]) -> _Words | None:
+    """Return the matched words recorded in ``mapping``, when column and text are present."""
+    column = mapping.get(DetailKey.COLUMN)
+    text = mapping.get(_MATCHED_TEXT)
     if type(column) is int and column > 0 and isinstance(text, str) and text:
         return _Words(column, text)
     return None
 
 
-def _listed_places(finding: Finding, base: Path) -> Iterator[_Place]:
-    """Yield the places a finding without a place of its own lists in its details."""
-    matches = finding.details.get(_MATCHES)
-    if not isinstance(matches, (list, tuple)):
-        return
-    for match in matches[:MAX_PLACES_PER_FINDING]:
-        if not isinstance(match, Mapping):
+def _matched_words(finding: Finding) -> _Words | None:
+    """Return the words a check matched on the finding's line, when it recorded them."""
+    return _words_from(finding.details)
+
+
+def _listed_places(finding: Finding, base: Path, files: _ProjectFiles) -> Iterator[_Place]:
+    """Yield the distinct places a finding without a place of its own lists in its details."""
+    seen: set[_Place] = set()
+    for key in _PLACE_LIST_KEYS:
+        items = finding.details.get(key)
+        if not isinstance(items, (list, tuple)) or not items:
             continue
-        path = _project_file(base, match.get(DetailKey.PATH))
-        if path is not None:
-            yield _Place(path, _line_index(match.get(DetailKey.LINE)))
+        for item in items[:MAX_PLACES_PER_FINDING]:
+            if not isinstance(item, Mapping):
+                continue
+            relative = item.get(DetailKey.PATH)
+            if not isinstance(relative, str):
+                relative = item.get("file")
+            path = files.resolve(base, relative)
+            if path is not None:
+                place = _Place(path, _line_index(item.get(DetailKey.LINE)), _words_from(item))
+                if place not in seen:
+                    seen.add(place)
+                    yield place
+        if seen:
+            return
 
 
-def _places(finding: Finding, base: Path, anchor: Path) -> list[_Place]:
+def _places(finding: Finding, base: Path, anchor: Path, files: _ProjectFiles) -> list[_Place]:
     """Return where the marks of a finding go.
 
     Args:
         finding: The finding.
         base: The folder the finding's paths are relative to.
         anchor: The file that receives a finding without a usable place.
+        files: Cache of validated project files.
 
     Returns:
         The finding's own place; else the places it lists; else the first line of
         ``anchor``.
     """
-    own = _project_file(base, finding.path)
+    own = files.resolve(base, finding.path)
     if own is not None:
         return [_Place(own, _line_index(finding.line), _matched_words(finding))]
-    return list(_listed_places(finding, base)) or [_Place(anchor, 0)]
+    return list(_listed_places(finding, base, files)) or [_Place(anchor, 0)]
 
 
 def _span(text: str, words: _Words | None) -> tuple[int, int]:
@@ -283,6 +340,7 @@ def report_diagnostics(
         The marks of each file that has any, in line order.
     """
     lines = _SavedLines()
+    files = _ProjectFiles()
     marks: dict[Path, list[FileDiagnostic]] = {}
     views = [
         *finding_views(report, show_hidden=False),
@@ -291,7 +349,7 @@ def report_diagnostics(
     for view in views:
         finding = view.finding
         severity, message, href = _severity(view), _message(view), _href(finding)
-        for place in _places(finding, _base(root, finding, documents), anchor):
+        for place in _places(finding, _base(root, finding, documents), anchor, files):
             text = lines.line(place.path, place.line)
             start, end = _span(text, place.words)
             marks.setdefault(place.path, []).append(

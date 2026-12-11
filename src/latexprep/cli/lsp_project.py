@@ -22,11 +22,11 @@ from ..core.errors import PreparationError, RequestError
 from ..core.execution_records import read_execution_records
 from ..core.file_safety import read_regular_file
 from ..core.limits import MAX_SOURCE_BYTES
+from ..core.path_safety import ROOT_SUFFIXES, contained_relative_name
 from ..core.report import UNFINISHED_SCOPE, RedactedReport, Report, redact_report
 from ..core.settings import Settings
-from ..tex.source_loading import is_document_root
 from ..tex.tex_lexer import ParseLimitExceeded, scan_source_commands
-from ..workflow import JobCommand, JobRequest, run_job
+from ..workflow import DocumentBackends, InstallationCache, JobCommand, JobRequest, run_job
 from ..workspace.config_discovery import resolve_config_path
 from .command_options import record_job_failure
 from .command_settings import CommandOptions, load_command_settings
@@ -123,18 +123,47 @@ def parse_server_options(raw: object) -> ServerOptions:
     return ServerOptions(presets=tuple(presets), suggest=suggest)
 
 
-def _declares_document(path: Path) -> bool:
-    """Return whether a TeX file declares a document class or opens the document.
+def _declares_document(path: Path, *, require_body: bool = False) -> bool:
+    r"""Return whether a TeX file declares a standalone document class.
 
-    A file that cannot be read or scanned declares none.
+    ``subfiles`` chapters (``\documentclass[...]{subfiles}``) are excluded because they
+    belong to a parent document. When ``require_body`` is set, ``\begin{document}`` is
+    also required so split preamble files such as ``header.tex`` do not override the
+    project's main file. A file that cannot be read or scanned declares none.
     """
-    if path.suffix.lower() != ".tex":
+    if path.suffix.lower() not in ROOT_SUFFIXES:
         return False
     try:
         raw = read_regular_file(path, MAX_SOURCE_BYTES)
-        return is_document_root(scan_source_commands(raw.decode("utf-8-sig", "replace")))
+        # Fast byte filter avoids decoding and lexing ordinary fragments and body files.
+        if b"\\documentclass" not in raw:
+            return False
+        commands = scan_source_commands(raw.decode("utf-8-sig", "replace"))
     except (OSError, ParseLimitExceeded):
         return False
+    has_class = False
+    has_body = False
+    for command in commands:
+        if command.name == "documentclass":
+            document_class = command.arguments[0].value.strip() if command.arguments else ""
+            if document_class != "subfiles":
+                has_class = True
+        elif command.begins("document"):
+            has_body = True
+        if has_class and (has_body or not require_body):
+            return True
+    return False
+
+
+def _spelled_parent(document: Path, resolved_target: Path) -> Path:
+    """Return the parent of ``document`` resolving to ``resolved_target``, else the target."""
+    for parent in document.parents:
+        try:
+            if parent.resolve() == resolved_target:
+                return parent
+        except OSError:
+            continue
+    return resolved_target
 
 
 def _settings_folder(document: Path) -> Path | None:
@@ -157,13 +186,37 @@ def _settings_folder(document: Path) -> Path | None:
         return None
     if found is None:
         return None
-    for parent in document.parents:
+    return _spelled_parent(document, found.parent)
+
+
+def _holding_folder(document: Path, folders: Sequence[Path]) -> Path | None:
+    """Return the innermost folder of ``folders`` that holds ``document``, keeping its spelling.
+
+    Matches lexically first; if none matches lexically (for example when one side went
+    through a symlink such as ``/tmp`` vs ``/private/tmp``), resolves both sides and maps
+    the deepest match back to the corresponding parent of ``document``.
+    """
+    holding = [folder for folder in folders if document.is_relative_to(folder)]
+    if holding:
+        return max(holding, key=lambda folder: len(folder.parts))
+    if not folders:
+        return None
+    try:
+        resolved_document = document.resolve()
+    except OSError:
+        return None
+    resolved_holding: list[Path] = []
+    for folder in folders:
         try:
-            if parent.resolve() == found.parent:
-                return parent
+            resolved_folder = folder.resolve()
         except OSError:
             continue
-    return found.parent
+        if resolved_document.is_relative_to(resolved_folder):
+            resolved_holding.append(resolved_folder)
+    if not resolved_holding:
+        return None
+    deepest = max(resolved_holding, key=lambda folder: len(folder.parts))
+    return _spelled_parent(document, deepest)
 
 
 def project_root(document: Path, folders: Sequence[Path]) -> Path | None:
@@ -181,10 +234,20 @@ def project_root(document: Path, folders: Sequence[Path]) -> Path | None:
     settings_folder = _settings_folder(document)
     if settings_folder is not None:
         return settings_folder
-    holding = [folder for folder in folders if document.is_relative_to(folder)]
-    if holding:
-        return max(holding, key=lambda folder: len(folder.parts))
+    holding = _holding_folder(document, folders)
+    if holding is not None:
+        return holding
     return document.parent if _declares_document(document) else None
+
+
+def _relative_in_project(root: Path, document: Path) -> str | None:
+    """Return the POSIX path of ``document`` relative to ``root``, resolving links on fallback."""
+    if document.is_relative_to(root):
+        return document.relative_to(root).as_posix()
+    try:
+        return contained_relative_name(root, document)
+    except OSError:
+        return None
 
 
 def guessed_main(
@@ -200,21 +263,50 @@ def guessed_main(
 
     Returns:
         ``None`` when the settings name a main file or documents, which always win.
-        Otherwise the document, if it is a document of its own; else the remembered main
-        file, if it still exists; else ``None``, and the job chooses the only document
-        of the project or reports that there are several.
+        Otherwise the document, if it is a complete document of its own; else the
+        remembered main file, if it still exists; else ``None``, and the job chooses
+        the only document of the project or reports that there are several.
     """
     if settings.main is not None or settings.workflow.documents:
         return None
-    if document.is_relative_to(root) and _declares_document(document):
-        return document.relative_to(root).as_posix()
+    relative = _relative_in_project(root, document)
+    if relative is not None and _declares_document(document, require_body=True):
+        return relative
     if remembered is not None and (root / remembered).is_file():
         return remembered
     return None
 
 
+def _prepare_settings(
+    root: Path,
+    document: Path,
+    chosen: ServerOptions,
+    remembered: str | None,
+    report: Report,
+) -> tuple[Settings, str | None, dict[str, str]]:
+    """Load project settings and choose a guessed main file on a worker thread."""
+    command = CommandOptions(
+        command=JobCommand.INSPECT,
+        source=root,
+        preset=chosen.presets or None,
+        suggest=chosen.suggest,
+        online=False,
+    )
+    settings = load_command_settings(command, report)
+    main = guessed_main(settings, root, document, remembered)
+    if main is not None:
+        settings = replace(settings, main=main)
+    documents = {item.name: item.source_directory for item in settings.workflow.documents}
+    return settings, main, documents
+
+
 async def check_project(
-    root: Path, document: Path, options: object, remembered: str | None = None
+    root: Path,
+    document: Path,
+    options: object,
+    remembered: str | None = None,
+    *,
+    installation_cache: InstallationCache | None = None,
 ) -> ProjectCheck:
     """Run the source checks on a project and return their report.
 
@@ -229,6 +321,7 @@ async def check_project(
         document: The file that was opened or saved.
         options: The options the editor sent when it started the server, unparsed.
         remembered: The main file an earlier run of the project guessed, if any.
+        installation_cache: Optional per-server cache of TeX installation lookups.
 
     Returns:
         The report with the main file the run guessed and the configured documents.
@@ -237,22 +330,23 @@ async def check_project(
     main: str | None = None
     documents: dict[str, str] = {}
     job_started = False
+    public: RedactedReport | None = None
     try:
         chosen = parse_server_options(options)
-        command = CommandOptions(
-            command=JobCommand.INSPECT,
-            source=root,
-            preset=chosen.presets or None,
-            suggest=chosen.suggest,
-            online=False,
+        settings, main, documents = await asyncio.to_thread(
+            _prepare_settings, root, document, chosen, remembered, report
         )
-        settings = await asyncio.to_thread(load_command_settings, command, report)
-        main = guessed_main(settings, root, document, remembered)
-        if main is not None:
-            settings = replace(settings, main=main)
-        documents = {item.name: item.source_directory for item in settings.workflow.documents}
+        backends = (
+            DocumentBackends(ask_installation=installation_cache)
+            if installation_cache is not None
+            else None
+        )
         job_started = True
-        await run_job(JobRequest(JobCommand.INSPECT, root, settings), None, report)
+        public = await run_job(
+            JobRequest(JobCommand.INSPECT, root, settings), None, report, backends=backends
+        )
     except Exception as error:  # noqa: BLE001 - recorded as a job failure with its cause
         record_job_failure(report, error, _failure_hint(report, root), job_started=job_started)
-    return ProjectCheck(redact_report(report), main, documents)
+    if public is None:
+        public = await asyncio.to_thread(redact_report, report)
+    return ProjectCheck(public, main, documents)

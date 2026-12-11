@@ -15,8 +15,9 @@ from __future__ import annotations
 
 import asyncio
 import sys
+from collections import deque
 from collections.abc import Awaitable, Callable
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from lsprotocol import types
 from pygls import uris
@@ -24,6 +25,9 @@ from pygls.lsp.server import LanguageServer
 
 from .. import __version__
 from ..core.defects import summarize_traceback
+from ..core.path_safety import is_contained, is_relative_posix_path
+from ..workflow import InstallationCache
+from ..workspace.config_discovery import CONFIG_FILENAMES
 from .lsp_diagnostics import DiagnosticSeverity, FileDiagnostic, report_diagnostics
 from .lsp_project import ProjectCheck, check_project, project_root
 
@@ -32,6 +36,8 @@ from .lsp_project import ProjectCheck, check_project, project_root
 DEBOUNCE_SECONDS = 0.2
 # The name editors show beside a diagnostic.
 DIAGNOSTIC_SOURCE = "fledge"
+# Settings file names whose save should anchor project-wide findings on the selected main file.
+_SETTINGS_ANCHOR_NAMES = frozenset({*CONFIG_FILENAMES, "pyproject.toml"})
 
 Check = Callable[[Path, Path, str | None], Awaitable[ProjectCheck]]
 Publish = Callable[[Path, Path, ProjectCheck], None]
@@ -73,8 +79,11 @@ class ProjectRuns:
         self._report_defect = report_defect
         self._delay = delay
         self._lock = asyncio.Lock()
-        # The event loop keeps only weak references to tasks; these keep each one alive.
+        # The event loop keeps only weak references to tasks; ``_live_tasks`` keeps every
+        # active or cancelling task alive until it finishes, while ``_tasks`` holds the
+        # latest scheduled task per project.
         self._tasks: dict[Path, asyncio.Task[None]] = {}
+        self._live_tasks: set[asyncio.Task[None]] = set()
         self._mains: dict[Path, str] = {}
 
     def request(self, root: Path, document: Path) -> None:
@@ -92,11 +101,27 @@ class ProjectRuns:
         # A fresh task per check: a job refuses to run in a task that was once cancelled.
         task = asyncio.get_running_loop().create_task(self._run(root, document))
         self._tasks[root] = task
+        self._live_tasks.add(task)
         task.add_done_callback(lambda finished: self._finished(root, finished))
 
+    def cancel(self, root: Path) -> None:
+        """Cancel the latest waiting or running check for ``root``, if any."""
+        task = self._tasks.pop(root, None)
+        if task is not None:
+            task.cancel()
+
+    def forget(self, root: Path) -> None:
+        """Cancel any pending check for ``root`` and discard its remembered main file."""
+        self.cancel(root)
+        self._mains.pop(root, None)
+
+    def active_roots(self) -> set[Path]:
+        """Return every project root with a pending check or remembered main file."""
+        return set(self._tasks) | set(self._mains)
+
     def cancel_all(self) -> None:
-        """Cancel every check that is waiting or running."""
-        for task in self._tasks.values():
+        """Cancel every check that is waiting, running or unwinding."""
+        for task in list(self._live_tasks):
             task.cancel()
 
     async def _run(self, root: Path, document: Path) -> None:
@@ -110,10 +135,21 @@ class ProjectRuns:
 
     def _finished(self, root: Path, task: asyncio.Task[None]) -> None:
         """Forget a finished check and report the error of one that failed."""
+        self._live_tasks.discard(task)
         if self._tasks.get(root) is task:
             del self._tasks[root]
         if not task.cancelled() and (error := task.exception()) is not None:
             self._report_defect(error)
+
+
+def _path_within(path: Path, parent: Path) -> bool:
+    """Return whether ``path`` lies inside ``parent``, resolving links on fallback."""
+    if path.is_relative_to(parent):
+        return True
+    try:
+        return path.resolve().is_relative_to(parent.resolve())
+    except OSError:
+        return False
 
 
 def _protocol_diagnostic(mark: FileDiagnostic) -> types.Diagnostic:
@@ -151,15 +187,61 @@ class FledgeLanguageServer(LanguageServer):
         self.options: object = None
         self.shut_down = False
         self.runs = ProjectRuns(self._check, self._publish, self._report_defect)
+        self._installation_cache = InstallationCache()
+        # True once the client declares workspaceFolders (even empty) or sends folder changes,
+        # so a removed folder is not resurrected through the legacy rootUri/rootPath field.
+        self._uses_workspace_folders = False
         # The address of each document as the editor wrote it, by path.
         self._addresses: dict[Path, str] = {}
         # The addresses that hold diagnostics of each project's last check.
         self._marked: dict[Path, set[str]] = {}
+        # Reverse index from published URI to its filesystem path for cross-root cleanup.
+        self._marked_paths: dict[str, Path] = {}
+        # Open documents tracked via didOpen/didClose, and each document's resolved root.
+        self._open_documents: set[Path] = set()
+        self._document_roots: dict[Path, Path] = {}
+        # Previous roots whose diagnostics must be cleared when a document moves to a new root.
+        self._stale_roots: dict[Path, set[Path]] = {}
+        # Diagnostics computed off the event loop in ``_check``, consumed by ``_publish``.
+        self._prepared: tuple[ProjectCheck, dict[Path, list[FileDiagnostic]]] | None = None
+        # FIFO queue of pending document notifications whose project root is resolved off-loop.
+        self._pending_changes: deque[tuple[Path, str, int]] = deque()
+        self._resolver: asyncio.Task[None] | None = None
+        # Monotonic notification counter and per-document close watermarks for race safety.
+        self._event_seq = 0
+        self._closed_at: dict[Path, int] = {}
+        self._folders_version = 0
+
+    def _next_seq(self) -> int:
+        """Return the next monotonic notification sequence number."""
+        self._event_seq += 1
+        return self._event_seq
+
+    def _ensure_resolver(self) -> None:
+        """Start the off-loop root-resolution worker when it is not already running."""
+        if self._resolver is None or self._resolver.done():
+            self._resolver = asyncio.get_running_loop().create_task(self._drain_changes())
+            self._resolver.add_done_callback(self._resolver_finished)
+
+    def initialize_client(self, params: types.InitializeParams) -> None:
+        """Record the editor's initialization options and workspace-folder mode."""
+        self.options = params.initialization_options
+        self._uses_workspace_folders = params.workspace_folders is not None
+
+    def document_opened(self, uri: str) -> None:
+        """Record an opened document and schedule a check of its project."""
+        path = uris.to_fs_path(uri)
+        if self.shut_down or path is None:
+            return
+        self._open_documents.add(Path(path))
+        self.document_changed(uri)
 
     def document_changed(self, uri: str) -> None:
         """Ask for a check of the project of a document that was opened or saved.
 
         A document that is not a file, and one that belongs to no project, is ignored.
+        Root discovery runs off the event loop in arrival order so notifications never
+        block JSON-RPC handling or race with each other.
 
         Args:
             uri: The address of the document, as the editor wrote it.
@@ -168,28 +250,276 @@ class FledgeLanguageServer(LanguageServer):
         if self.shut_down or path is None:
             return
         document = Path(path)
-        root = project_root(document, self._open_folders())
-        if root is not None:
-            self._addresses[document] = uri
-            self.runs.request(root, document)
+        self._pending_changes.append((document, uri, self._next_seq()))
+        self._ensure_resolver()
+
+    def document_closed(self, uri: str) -> None:
+        """Release state for a closed document and clear standalone-project diagnostics."""
+        path = uris.to_fs_path(uri)
+        if path is None:
+            return
+        document = Path(path)
+        seq = self._next_seq()
+        if self._resolver is not None and not self._resolver.done():
+            self._closed_at[document] = seq
+        if self._pending_changes:
+            self._pending_changes = deque(
+                item for item in self._pending_changes if item[0] != document
+            )
+        self._open_documents.discard(document)
+        root = self._document_roots.pop(document, None)
+        if (
+            root is not None
+            and not self._has_open_documents(root)
+            and not self._in_open_folders(root)
+        ):
+            self._clear_root(root)
+        self._prune_unmarked_address(document)
+
+    def workspace_folders_changed(self, params: types.DidChangeWorkspaceFoldersParams) -> None:
+        """Clear diagnostics and state for removed workspace folders without open documents."""
+        self._uses_workspace_folders = True
+        self._folders_version += 1
+        removed = params.event.removed or []
+        for folder in removed:
+            path = uris.to_fs_path(folder.uri)
+            if path is None:
+                continue
+            removed_root = Path(path)
+            known_roots = set(self._marked) | self.runs.active_roots()
+            candidates = [
+                root
+                for root in known_roots
+                if _path_within(root, removed_root)
+                and not self._has_open_documents(root)
+                and not self._in_open_folders(root)
+            ]
+            for root in candidates:
+                self._clear_root(root)
 
     def shutdown_requested(self) -> None:
         """Stop checking: the editor asked the server to shut down."""
         self.shut_down = True
+        self._pending_changes.clear()
+        self._closed_at.clear()
+        if self._resolver is not None and not self._resolver.done():
+            self._resolver.cancel()
+        self._prepared = None
+        self._installation_cache.clear()
         self.runs.cancel_all()
 
+    async def _resolve_document_root(self, document: Path, seq: int) -> Path | None:
+        """Resolve ``document``'s project root off-loop, retrying if workspace folders change."""
+        while not self.shut_down:
+            folders_version = self._folders_version
+            folders = tuple(self._open_folders())
+            root = await asyncio.to_thread(project_root, document, folders)
+            if self.shut_down or self._closed_at.get(document, 0) > seq:
+                return None
+            if self._folders_version == folders_version:
+                return root
+        return None
+
+    def _apply_resolved_change(self, document: Path, uri: str, root: Path | None) -> None:
+        """Update document-root state and schedule or clear checks after root resolution."""
+        if root is None:
+            previous_root = self._document_roots.pop(document, None)
+            if (
+                previous_root is not None
+                and not self._has_open_documents(previous_root)
+                and not self._in_open_folders(previous_root)
+            ):
+                self._clear_root(previous_root)
+            self._prune_unmarked_address(document)
+            return
+        self._addresses[document] = uri
+        previous_root = self._document_roots.get(document)
+        self._document_roots[document] = root
+        if previous_root is not None and previous_root != root:
+            self._stale_roots.setdefault(root, set()).add(previous_root)
+            if not self._has_open_documents(previous_root) or _path_within(previous_root, root):
+                self.runs.cancel(previous_root)
+        self.runs.request(root, document)
+
+    async def _drain_changes(self) -> None:
+        """Resolve project roots for queued notifications off the event loop in FIFO order."""
+        try:
+            while self._pending_changes and not self.shut_down:
+                document, uri, seq = self._pending_changes.popleft()
+                if self._closed_at.get(document, 0) > seq:
+                    continue
+                root = await self._resolve_document_root(document, seq)
+                if self.shut_down or self._closed_at.get(document, 0) > seq:
+                    continue
+                self._apply_resolved_change(document, uri, root)
+        finally:
+            if not self._pending_changes or self.shut_down:
+                self._closed_at.clear()
+
+    def _resolver_finished(self, task: asyncio.Task[None]) -> None:
+        """Report an unexpected defect in root resolution and restart if more items arrived."""
+        if not task.cancelled() and (error := task.exception()) is not None:
+            self._report_defect(error)
+        if self._pending_changes and not self.shut_down:
+            self._ensure_resolver()
+
     def _open_folders(self) -> list[Path]:
-        """Return the folders open in the editor."""
-        folders = [uris.to_fs_path(folder.uri) for folder in self.workspace.folders.values()]
-        return [Path(folder) for folder in (*folders, self.workspace.root_path) if folder]
+        """Return the folders currently open in the editor."""
+        folders = [
+            Path(path)
+            for folder in self.workspace.folders.values()
+            if (path := uris.to_fs_path(folder.uri))
+        ]
+        if folders or self._uses_workspace_folders:
+            return folders
+        if self.workspace.root_path:
+            return [Path(self.workspace.root_path)]
+        return []
+
+    def _has_open_documents(self, root: Path) -> bool:
+        """Return whether any currently open document resolves to ``root``."""
+        return any(self._document_roots.get(doc) == root for doc in self._open_documents)
+
+    def _in_open_folders(self, root: Path) -> bool:
+        """Return whether ``root`` lies inside any currently open workspace folder."""
+        return any(_path_within(root, folder) for folder in self._open_folders())
+
+    def _still_marked_addresses(self, *, exclude: Path | None = None) -> set[str]:
+        """Return every URI currently holding diagnostics, optionally excluding one root."""
+        groups = [uris for root, uris in self._marked.items() if root != exclude]
+        return set().union(*groups) if groups else set()
+
+    def _clear_root(self, root: Path) -> None:
+        """Clear all diagnostics recorded for ``root`` and drop its per-project state."""
+        self.runs.forget(root)
+        pending_stale = self._stale_roots.pop(root, set())
+        stale = self._marked.pop(root, set())
+        if stale and not self.shut_down:
+            still_marked = self._still_marked_addresses()
+            for address in stale - still_marked:
+                self.text_document_publish_diagnostics(
+                    types.PublishDiagnosticsParams(uri=address, diagnostics=[])
+                )
+                path = self._marked_paths.pop(address, None)
+                if path is not None:
+                    self._prune_unmarked_address(path)
+        for old_root in pending_stale:
+            if (
+                old_root != root
+                and not self._has_open_documents(old_root)
+                and not self._in_open_folders(old_root)
+            ):
+                self._clear_root(old_root)
+
+    def _prune_unmarked_address(self, path: Path) -> None:
+        """Drop ``path`` from ``_addresses`` when it is neither open nor holding diagnostics."""
+        if path in self._open_documents:
+            return
+        address = self._addresses.get(path)
+        if address is not None and address not in self._marked_paths:
+            self._addresses.pop(path, None)
+
+    def _anchor(self, root: Path, document: Path, check: ProjectCheck) -> Path:
+        """Choose the anchor file for project-wide findings without a file of their own.
+
+        When a valid settings file triggered the check and a main source file was
+        selected, project-wide findings stay on the main source file instead of jumping
+        onto the settings file; an invalid settings file has no selected main file and
+        receives its own error directly.
+        """
+        if document.name in _SETTINGS_ANCHOR_NAMES and check.report.main:
+            main = check.report.main
+            if is_relative_posix_path(main):
+                candidate = root.joinpath(*PurePosixPath(main).parts)
+                try:
+                    if is_contained(root, candidate, regular_file=True):
+                        return candidate
+                except OSError:
+                    pass
+        return document
 
     async def _check(self, root: Path, document: Path, remembered: str | None) -> ProjectCheck:
-        """Check a project with the options the editor sent."""
-        return await check_project(root, document, self.options, remembered)
+        """Check a project with the editor's options and compute its diagnostics off-loop."""
+        self._prepared = None
+        check = await check_project(
+            root,
+            document,
+            self.options,
+            remembered,
+            installation_cache=self._installation_cache,
+        )
+        anchor = await asyncio.to_thread(self._anchor, root, document, check)
+        marks = await asyncio.to_thread(
+            report_diagnostics,
+            check.report,
+            root=root,
+            anchor=anchor,
+            documents=check.documents,
+            count_units=self.workspace.position_codec.client_num_units,
+        )
+        self._prepared = (check, marks)
+        return check
 
     def _address(self, path: Path) -> str | None:
         """Return the address of a file: the editor's own spelling when it opened the file."""
         return self._addresses.get(path) or uris.from_fs_path(str(path))
+
+    def _reclaim_inside(self, other_root: Path, root: Path) -> set[str]:
+        """Remove and return marked URIs of ``other_root`` whose paths now lie inside ``root``."""
+        reclaimed = {
+            address
+            for address in self._marked[other_root]
+            if (marked_path := self._marked_paths.get(address)) is not None
+            and _path_within(marked_path, root)
+        }
+        if reclaimed:
+            self._marked[other_root] -= reclaimed
+            if not self._marked[other_root]:
+                del self._marked[other_root]
+        return reclaimed
+
+    def _collect_stale_addresses(self, root: Path, document: Path) -> set[str]:
+        """Collect previously marked URIs for ``root`` and any superseded parent/child roots."""
+        stale = set(self._marked.get(root, set()))
+        for old_root in self._stale_roots.pop(root, set()):
+            if old_root == root or old_root not in self._marked:
+                continue
+            if not self._has_open_documents(old_root):
+                stale.update(self._marked.pop(old_root, set()))
+                self.runs.forget(old_root)
+            else:
+                stale.update(self._reclaim_inside(old_root, root))
+        for other_root in list(self._marked):
+            if other_root == root:
+                continue
+            if _path_within(root, other_root):
+                stale.update(self._reclaim_inside(other_root, root))
+            elif _path_within(other_root, root) and _path_within(document, other_root):
+                stale.update(self._marked.pop(other_root, set()))
+                self.runs.forget(other_root)
+        return stale
+
+    def _record_marked(
+        self,
+        root: Path,
+        current: dict[str, list[types.Diagnostic]],
+        paths_by_address: dict[str, Path],
+        stale: set[str],
+    ) -> None:
+        """Update the marked-URI index for ``root`` and prune addresses that are now clear."""
+        active = {address for address, found in current.items() if found}
+        if active:
+            self._marked[root] = active
+        else:
+            self._marked.pop(root, None)
+        for address in active:
+            if address in paths_by_address:
+                self._marked_paths[address] = paths_by_address[address]
+        still_marked = self._still_marked_addresses()
+        for address in (stale | set(current)) - still_marked:
+            old_path = self._marked_paths.pop(address, None)
+            if old_path is not None:
+                self._prune_unmarked_address(old_path)
 
     def _publish(self, root: Path, document: Path, check: ProjectCheck) -> None:
         """Publish the diagnostics of a check, and clear those of the check before it.
@@ -197,25 +527,35 @@ class FledgeLanguageServer(LanguageServer):
         The document that started the check always receives its diagnostics, even when it
         has none, so the editor learns that the check finished.
         """
-        marks = report_diagnostics(
-            check.report,
-            root=root,
-            anchor=document,
-            documents=check.documents,
-            count_units=self.workspace.position_codec.client_num_units,
-        )
+        prepared, self._prepared = self._prepared, None
+        if self.shut_down:
+            return
+        marks = prepared[1] if prepared is not None and prepared[0] is check else None
+        if marks is None:
+            anchor = self._anchor(root, document, check)
+            marks = report_diagnostics(
+                check.report,
+                root=root,
+                anchor=anchor,
+                documents=check.documents,
+                count_units=self.workspace.position_codec.client_num_units,
+            )
         current: dict[str, list[types.Diagnostic]] = {}
+        paths_by_address: dict[str, Path] = {}
         for path in (document, *marks):
             address = self._address(path)
             if address is not None:
                 current[address] = [_protocol_diagnostic(mark) for mark in marks.get(path, ())]
-        for address in self._marked.get(root, set()) - set(current):
+                paths_by_address[address] = path
+        stale = self._collect_stale_addresses(root, document)
+        other_marked = self._still_marked_addresses(exclude=root)
+        for address in stale - set(current) - other_marked:
             current[address] = []
         for address, diagnostics in current.items():
             self.text_document_publish_diagnostics(
                 types.PublishDiagnosticsParams(uri=address, diagnostics=diagnostics)
             )
-        self._marked[root] = {address for address, found in current.items() if found}
+        self._record_marked(root, current, paths_by_address, stale)
 
     def _report_defect(self, error: BaseException) -> None:
         """Tell the editor's log that a check failed unexpectedly; the server keeps running."""
@@ -230,18 +570,30 @@ class FledgeLanguageServer(LanguageServer):
 
 
 def _initialize(ls: FledgeLanguageServer, params: types.InitializeParams) -> None:
-    """Keep the options the editor sent."""
-    ls.options = params.initialization_options
+    """Keep the options the editor sent and record whether it manages workspace folders."""
+    ls.initialize_client(params)
 
 
 def _did_open(ls: FledgeLanguageServer, params: types.DidOpenTextDocumentParams) -> None:
     """Check the project of a document that was opened."""
-    ls.document_changed(params.text_document.uri)
+    ls.document_opened(params.text_document.uri)
 
 
 def _did_save(ls: FledgeLanguageServer, params: types.DidSaveTextDocumentParams) -> None:
     """Check the project of a document that was saved."""
     ls.document_changed(params.text_document.uri)
+
+
+def _did_close(ls: FledgeLanguageServer, params: types.DidCloseTextDocumentParams) -> None:
+    """Release state when a document is closed."""
+    ls.document_closed(params.text_document.uri)
+
+
+def _workspace_folders_changed(
+    ls: FledgeLanguageServer, params: types.DidChangeWorkspaceFoldersParams
+) -> None:
+    """Clear state for workspace folders removed by the editor."""
+    ls.workspace_folders_changed(params)
 
 
 def _configuration_changed(
@@ -274,6 +626,8 @@ def create_server() -> FledgeLanguageServer:
     server.feature(types.INITIALIZE)(_initialize)
     server.feature(types.TEXT_DOCUMENT_DID_OPEN)(_did_open)
     server.feature(types.TEXT_DOCUMENT_DID_SAVE)(_did_save)
+    server.feature(types.TEXT_DOCUMENT_DID_CLOSE)(_did_close)
+    server.feature(types.WORKSPACE_DID_CHANGE_WORKSPACE_FOLDERS)(_workspace_folders_changed)
     server.feature(types.WORKSPACE_DID_CHANGE_CONFIGURATION)(_configuration_changed)
     server.feature(types.SHUTDOWN)(_shutdown)
     return server

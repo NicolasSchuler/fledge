@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
+from unittest.mock import patch
 
 from latexprep.cli.lsp_diagnostics import (
     CHECKS_PAGE,
@@ -164,6 +165,17 @@ class MatchedWordsTests(DiagnosticsTestCase):
         )
         self.assertEqual((mark.start, mark.end), (3, 6))
 
+    def test_windows_1252_matched_words_are_marked(self):
+        finding = Finding(
+            "style.prose_typos",
+            "typos: caf\u00e9.",
+            path="main.tex",
+            line=1,
+            details={"column": 3, "matched_text": "caf\u00e9"},
+        )
+        mark = self.only_mark([finding], files={"main.tex": b"a caf\xe9 b\n"})
+        self.assertEqual((mark.start, mark.end), (2, 6))
+
 
 class SeverityTests(DiagnosticsTestCase):
     """How prominently each kind of finding is shown, and which are not shown."""
@@ -193,6 +205,16 @@ class SeverityTests(DiagnosticsTestCase):
                 "prose remark",
                 Finding("style.prose_typos", "typos: teh.", path="main.tex", line=2),
                 "information",
+            ),
+            (
+                "internal defect in Fledge",
+                Finding(
+                    "execution.internal",
+                    "Internal error (RuntimeError).",
+                    severity="error",
+                    status="inconclusive",
+                ),
+                "warning",
             ),
         )
         for name, finding, severity in cases:
@@ -306,6 +328,60 @@ class LocationTests(DiagnosticsTestCase):
         [mark] = marks[project / "supplement" / "extra.tex"]
         self.assertEqual((mark.line, mark.start, mark.end), (1, 1, 5))
 
+    def test_listed_violations_and_file_key_places_are_marked(self):
+        files = {"main.tex": MAIN, "a.tex": "one\na teh b\n"}
+        violation = {"file": "a.tex", "line": 2, "column": 3, "matched_text": "teh"}
+        listed = marker(path=None, line=None, details={"violations": [violation]})
+        project, marks = self.marks([listed], files)
+        self.assertEqual(list(marks), [project / "a.tex"])
+        [mark] = marks[project / "a.tex"]
+        self.assertEqual((mark.line, mark.start, mark.end), (1, 2, 5))
+
+    def test_oserror_while_resolving_a_finding_path_falls_back_to_the_anchor(self):
+        files = {"main.tex": MAIN, "sections/a.tex": "one\nTODO\n"}
+        project = self.write_project(files)
+        report = Report("inspect")
+        report.findings.append(marker(path="sections/a.tex", line=2))
+        original_resolve = Path.resolve
+
+        def failing_resolve(self_path: Path, *args: object, **kwargs: object) -> Path:
+            if self_path.name == "a.tex":
+                raise OSError("symlink loop")
+            return original_resolve(self_path, *args, **kwargs)  # type: ignore[arg-type]
+
+        with patch.object(Path, "resolve", failing_resolve):
+            marks = report_diagnostics(
+                redact_report(report),
+                root=project,
+                anchor=project / "main.tex",
+                documents={},
+                count_units=len,
+            )
+        self.assertEqual(list(marks), [project / "main.tex"])
+        self.assertEqual(marks[project / "main.tex"][0].line, 0)
+
+    def test_duplicate_listed_places_are_deduplicated_and_base_resolve_error_falls_back(self):
+        files = {"main.tex": MAIN, "a.tex": "one\ntwo\n"}
+        listed = marker(
+            path=None,
+            line=None,
+            details={"matches": [{"path": "a.tex", "line": 2}, {"path": "a.tex", "line": 2}]},
+        )
+        project, marks = self.marks([listed], files)
+        self.assertEqual(len(marks[project / "a.tex"]), 1)
+        report = Report("inspect")
+        report.findings.append(marker(path="a.tex", line=2))
+        with patch.object(Path, "resolve", side_effect=OSError("unreadable root")):
+            fallback = report_diagnostics(
+                redact_report(report),
+                root=project,
+                anchor=project / "main.tex",
+                documents={},
+                count_units=len,
+            )
+        self.assertEqual(list(fallback), [project / "main.tex"])
+        self.assertEqual(fallback[project / "main.tex"][0].line, 0)
+
 
 class TextTests(DiagnosticsTestCase):
     """The message, code and link of a mark."""
@@ -339,3 +415,17 @@ class TextTests(DiagnosticsTestCase):
         self.assertEqual(
             (mark.code, mark.href, mark.severity), ("execution.request", None, "warning")
         )
+
+    def test_evidence_excerpt_is_included_in_the_diagnostic_message(self):
+        violations = [{"path": "main.tex", "line": 4}, {"path": "main.tex", "line": 8}]
+        finding = Finding(
+            "manuscript.author_records",
+            "Author records are incomplete.",
+            severity="error",
+            status="failed",
+            path="main.tex",
+            line=1,
+            details={"violations": violations},
+        )
+        mark = self.only_mark([finding])
+        self.assertIn("Evidence: main.tex:4, main.tex:8", mark.message)

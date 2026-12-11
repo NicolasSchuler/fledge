@@ -9,6 +9,8 @@ and proposes only build debris.
 
 from __future__ import annotations
 
+import ctypes
+import errno
 import io
 import os
 import stat
@@ -830,6 +832,90 @@ class ProjectTests(unittest.TestCase):
             ImportLimits.from_settings(settings, max_ratio=4096), ImportLimits(7, 4096, 3, 4096)
         )
         self.assertEqual(ImportLimits.from_settings(Settings()), ImportLimits())
+
+    def test_large_folder_files_import_as_isolated_writable_snapshots_within_limits(self) -> None:
+        payload = b"%PDF-1.4\n" + (b"0123456789abcdef" * 8192)
+        large = self.write_file("figures/plot.pdf", payload)
+        large.chmod(0o444)
+        self.addCleanup(large.chmod, 0o644)
+        imported = import_project(self.source, self.base / "large-snapshot")
+        copied = imported.root / "figures" / "plot.pdf"
+        self.assertEqual(copied.read_bytes(), payload)
+        # Snapshot must be writable and copy-on-write isolated from the original.
+        copied.write_bytes(b"mutated snapshot")
+        self.assertEqual(large.read_bytes(), payload)
+        large.chmod(0o644)
+        large.write_bytes(b"mutated original")
+        self.assertEqual(copied.read_bytes(), b"mutated snapshot")
+        # Byte limits still reject oversized large files before cloning.
+        self.write_file("figures/plot.pdf", payload)
+        with self.assertRaisesRegex(PreparationError, "size|limit|bytes"):
+            import_project(
+                self.source,
+                self.base / "too-large",
+                ImportLimits(max_bytes=len(payload) - 1),
+            )
+
+    def test_clone_fallbacks_cover_darwin_errors_and_linux_ficlone(self) -> None:
+        payload = b"%PDF-1.4\n" + (b"0123456789abcdef" * 8192)
+        self.write_file("figures/a.pdf", payload)
+        self.write_file("figures/b.pdf", payload)
+
+        # Darwin: unavailable fclonefileat disables cloning and falls back to streaming copies.
+        with (
+            patch("latexprep.workspace.project.sys.platform", "darwin"),
+            patch("latexprep.workspace.project._darwin_fclonefileat", return_value=None) as lookup,
+        ):
+            imported = import_project(self.source, self.base / "darwin-none")
+            self.assertEqual(lookup.call_count, 1)
+            self.assertEqual((imported.root / "figures/a.pdf").read_bytes(), payload)
+            self.assertEqual((imported.root / "figures/b.pdf").read_bytes(), payload)
+
+        # Darwin: unsupported errno (EXDEV) falls back and disables cloning for subsequent files.
+        darwin_calls = 0
+
+        def fail_exdev(_src_fd: int, _dir_fd: int, _name: bytes, _flags: int) -> int:
+            nonlocal darwin_calls
+            darwin_calls += 1
+            ctypes.set_errno(errno.EXDEV)
+            return -1
+
+        with (
+            patch("latexprep.workspace.project.sys.platform", "darwin"),
+            patch("latexprep.workspace.project._darwin_fclonefileat", return_value=fail_exdev),
+        ):
+            imported = import_project(self.source, self.base / "darwin-exdev")
+            self.assertEqual(darwin_calls, 1)
+            self.assertEqual((imported.root / "figures/a.pdf").read_bytes(), payload)
+            self.assertEqual((imported.root / "figures/b.pdf").read_bytes(), payload)
+
+        # Linux: FICLONE success writes via ioctl and charges actual cloned bytes.
+        def fake_ficlone(dst_fd: int, _request: int, src_fd: int) -> int:
+            os.lseek(src_fd, 0, os.SEEK_SET)
+            os.write(dst_fd, os.read(src_fd, len(payload) + 1))
+            return 0
+
+        with (
+            patch("latexprep.workspace.project.sys.platform", "linux"),
+            patch("latexprep.workspace.project.fcntl.ioctl", side_effect=fake_ficlone) as ioctl,
+        ):
+            imported = import_project(self.source, self.base / "linux-ok")
+            self.assertEqual(ioctl.call_count, 2)
+            self.assertEqual((imported.root / "figures/a.pdf").read_bytes(), payload)
+            self.assertEqual((imported.root / "figures/b.pdf").read_bytes(), payload)
+
+        # Linux: ENOTTY disables FICLONE after the first file and copies both cleanly.
+        with (
+            patch("latexprep.workspace.project.sys.platform", "linux"),
+            patch(
+                "latexprep.workspace.project.fcntl.ioctl",
+                side_effect=OSError(errno.ENOTTY, "unsupported ioctl"),
+            ) as ioctl,
+        ):
+            imported = import_project(self.source, self.base / "linux-enotty")
+            self.assertEqual(ioctl.call_count, 1)
+            self.assertEqual((imported.root / "figures/a.pdf").read_bytes(), payload)
+            self.assertEqual((imported.root / "figures/b.pdf").read_bytes(), payload)
 
 
 if __name__ == "__main__":

@@ -34,6 +34,9 @@ import unicodedata
 _OPERATING_SYSTEM_COMMAND = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
 _CONTROL_SEQUENCE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 _NEWLINE_AND_TAB = "\n\t"
+# Ordinary ASCII text that needs neither escape-sequence stripping nor visible escaping.
+_SAFE_TERMINAL_TEXT = re.compile(r"[\t\n\x20-\x7e]*")
+_SAFE_SINGLE_LINE_TEXT = re.compile(r"[\x20-\x7e]*")
 
 
 def is_unsafe_character(char: str) -> bool:
@@ -67,6 +70,10 @@ def _show_unsafe(value: str, keep: str = "") -> str:
     Returns:
         The text with those characters replaced by their visible escapes.
     """
+    if keep == _NEWLINE_AND_TAB and _SAFE_TERMINAL_TEXT.fullmatch(value):
+        return value
+    if not keep and _SAFE_SINGLE_LINE_TEXT.fullmatch(value):
+        return value
     return "".join(
         visible_escape(char) if is_unsafe_character(char) and char not in keep else char
         for char in value
@@ -80,6 +87,8 @@ def sanitize_terminal_text(value: str) -> str:
     displayed path, or a lone surrogate that no terminal encoding can print) are
     shown as ``\uXXXX`` escapes.
     """
+    if _SAFE_TERMINAL_TEXT.fullmatch(value):
+        return value
     # File names and diagnostics are untrusted text, never terminal escape commands.
     value = _OPERATING_SYSTEM_COMMAND.sub("", value)
     value = _CONTROL_SEQUENCE.sub("", value)

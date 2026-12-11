@@ -26,6 +26,7 @@ from contextlib import redirect_stdout
 from itertools import pairwise
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 from tests import SOURCE_ROOT
 from tests.support import (
@@ -563,6 +564,37 @@ class LanguageServerTests(AsyncProjectTestCase):
         self.assertEqual(self.exit_status, 1, self.standard_error.decode(errors="replace"))
         self.assertNotIn(b"Traceback", self.standard_error)
 
+    async def test_workspace_folder_removal_and_document_close_clear_diagnostics(self) -> None:
+        types = self.types
+        self.editor.text_document_did_open(
+            types.DidOpenTextDocumentParams(
+                text_document=types.TextDocumentItem(
+                    uri=self.document, language_id="latex", version=1, text=UNFINISHED_ARTICLE
+                )
+            )
+        )
+        self.assertEqual(len(await self.diagnostics()), 1)
+        self.editor.text_document_did_close(
+            types.DidCloseTextDocumentParams(
+                text_document=types.TextDocumentIdentifier(uri=self.document)
+            )
+        )
+        self.editor.workspace_did_change_workspace_folders(
+            types.DidChangeWorkspaceFoldersParams(
+                event=types.WorkspaceFoldersChangeEvent(
+                    added=[],
+                    removed=[types.WorkspaceFolder(uri=self.project.as_uri(), name="project")],
+                )
+            )
+        )
+        self.assertEqual(await self.diagnostics(), [])
+        await asyncio.wait_for(self.editor.shutdown_async(None), TIMEOUT_SECONDS)
+        self.editor.exit(None)
+        await asyncio.wait_for(self.editor.stop(), TIMEOUT_SECONDS)
+        self.assertEqual(self.exit_status, 0, self.standard_error.decode(errors="replace"))
+        self.assertNotIn(b"Traceback", self.standard_error)
+        self.assertNotIn(b"unknown method", self.standard_error)
+
 
 @unittest.skipUnless(importlib.util.find_spec("pygls"), "needs pygls from the lsp extra")
 class LanguageServerWithoutEditorTests(ProjectTestCase):
@@ -695,6 +727,53 @@ class WheelCheckTests(unittest.TestCase):
                     self.assertEqual(result, 1)
                     self.assertIn("stdout: not a report", printed.getvalue())
                     self.assertIn("stderr: child warning", printed.getvalue())
+
+    def test_the_lsp_wheel_check_requires_exit_code_4_empty_stdout_and_pygls_message(self) -> None:
+        checks = release_checks()
+        cases = (
+            (
+                "missing pygls",
+                "import sys; print('needs pygls', file=sys.stderr); sys.exit(4)",
+                0,
+            ),
+            (
+                "wrong exit code",
+                "import sys; print('needs pygls', file=sys.stderr); sys.exit(1)",
+                1,
+            ),
+            (
+                "unexpected stdout",
+                "import sys; print('junk'); print('pygls', file=sys.stderr); sys.exit(4)",
+                1,
+            ),
+            (
+                "missing message",
+                "import sys; print('failed', file=sys.stderr); sys.exit(4)",
+                1,
+            ),
+        )
+        with tempfile.TemporaryDirectory(prefix="fledge-lsp-wheel-check-") as temporary:
+            for name, script, expected in cases:
+                with self.subTest(name):
+                    with redirect_stdout(io.StringIO()):
+                        result = checks.check_lsp_without_extra(
+                            [sys.executable, "-c", script], Path(temporary).resolve()
+                        )
+                    self.assertEqual(result, expected)
+            with self.subTest("timeout"):
+                printed = io.StringIO()
+                with (
+                    patch.object(checks, "DEMO_TIMEOUT_SECONDS", 0.2),
+                    redirect_stdout(printed),
+                ):
+                    result = checks.check_lsp_without_extra(
+                        [sys.executable, "-c", "import time; time.sleep(5)"],
+                        Path(temporary).resolve(),
+                    )
+                self.assertEqual(result, 1)
+                self.assertIn(
+                    "::error::fledge lsp without the lsp extra did not finish", printed.getvalue()
+                )
 
 
 if __name__ == "__main__":

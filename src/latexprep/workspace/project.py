@@ -15,17 +15,21 @@ The same walk serves ``project_archive`` (writing a reproducible submission ZIP)
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import errno
+import fcntl
 import os
 import shutil
 import stat
+import sys
 import zipfile
 import zlib
 from collections.abc import Callable, Generator
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field, replace
+from functools import cache
 from pathlib import Path
-from typing import IO, BinaryIO, NamedTuple
+from typing import IO, Any, BinaryIO, NamedTuple
 
 from ..core.cancellation import cancellation_point
 from ..core.errors import PreparationError
@@ -45,6 +49,15 @@ from .zip_validation import check_zip_directory, zip_entries
 DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 _FILE_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 _DEFAULT_IMPORT_LIMITS = ImportLimits()
+# Copy-on-write cloning pays off once a file exceeds one streaming read chunk (figures, PDFs).
+_CLONE_MIN_BYTES = IO_CHUNK_BYTES
+# Linux FICLONE ioctl request number (``_IOW(0x94, 9, int)``); macOS CLONE_NOOWNERCOPY.
+_LINUX_FICLONE = 0x40049409
+_DARWIN_CLONE_NOOWNERCOPY = 0x0002
+# Errnos indicating the destination filesystem does not support copy-on-write cloning.
+_CLONE_UNSUPPORTED_ERRNOS = frozenset(
+    {errno.ENOTSUP, errno.EOPNOTSUPP, errno.EXDEV, errno.EINVAL, errno.ENOTTY, errno.ENOSYS}
+)
 
 
 @dataclass(slots=True)
@@ -443,11 +456,85 @@ def import_project(
         raise PreparationError(f"Could not import project: {plain_reason(error)}") from error
 
 
+@cache
+def _darwin_fclonefileat() -> Any:
+    """Return ``fclonefileat`` from ``libc`` on macOS, or ``None`` when unavailable."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        libc = ctypes.CDLL(None, use_errno=True)
+        clone = libc.fclonefileat
+        clone.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint32]
+        clone.restype = ctypes.c_int
+    except (AttributeError, OSError):
+        return None
+    return clone
+
+
+def _try_clone_regular(
+    reader: IO[bytes], output: Path, path: str, budget: ImportBudget
+) -> tuple[bool, bool]:
+    """Try a copy-on-write clone of an open regular file into the new path ``output``.
+
+    The file was already opened without following links and verified regular. Only files
+    at least ``_CLONE_MIN_BYTES`` large and within the remaining byte budget are cloned;
+    BSD file flags (such as ``UF_IMMUTABLE``) disqualify a file so the temporary snapshot
+    stays removable, and permissions are normalized to writable ``0o644``.
+
+    Returns:
+        ``(cloned, supported)``: ``cloned`` is ``True`` when ``output`` was created and
+        charged to ``budget``; ``supported`` becomes ``False`` when the filesystem refuses
+        cloning so remaining entries skip the syscall.
+    """
+    try:
+        src_fd = reader.fileno()
+        metadata = os.fstat(src_fd)
+    except (OSError, ValueError):
+        return False, True
+    if (
+        not stat.S_ISREG(metadata.st_mode)
+        or metadata.st_size < _CLONE_MIN_BYTES
+        or metadata.st_size > budget.limits.max_bytes - budget.total_bytes
+        or getattr(metadata, "st_flags", 0) != 0
+    ):
+        return False, True
+    if sys.platform == "darwin":
+        clone = _darwin_fclonefileat()
+        if clone is None:
+            return False, False
+        dst_dir_fd = os.open(output.parent, DIRECTORY_FLAGS)
+        try:
+            ctypes.set_errno(0)
+            rc = clone(src_fd, dst_dir_fd, os.fsencode(output.name), _DARWIN_CLONE_NOOWNERCOPY)
+            err = ctypes.get_errno() if rc != 0 else 0
+        finally:
+            os.close(dst_dir_fd)
+        if rc != 0:
+            return False, err not in _CLONE_UNSUPPORTED_ERRNOS
+        cloned_stat = output.lstat()
+        if stat.S_IMODE(cloned_stat.st_mode) != 0o644:
+            output.chmod(0o644)
+        budget.add_bytes(cloned_stat.st_size, path)
+        return True, True
+    if sys.platform == "linux":
+        with output.open("xb") as writer:
+            try:
+                fcntl.ioctl(writer.fileno(), _LINUX_FICLONE, src_fd)
+            except OSError as error:
+                _copy_bytes(reader, writer, path, budget, None)
+                return True, error.errno not in _CLONE_UNSUPPORTED_ERRNOS
+            budget.add_bytes(os.fstat(writer.fileno()).st_size, path)
+            return True, True
+    return False, False
+
+
 def _write_tree(
     target: Path,
     entries: list[ProjectEntry],
     budget: ImportBudget,
     open_reader: Callable[[ProjectEntry], AbstractContextManager[IO[bytes]]],
+    *,
+    allow_clone: bool = False,
 ) -> ImportedProject:
     """Create the folders and files of ``entries`` under the new ``target``.
 
@@ -458,11 +545,14 @@ def _write_tree(
         entries: The entries to write.
         budget: The import budget.
         open_reader: Opens the contents of a file entry.
+        allow_clone: Whether regular-file entries may use copy-on-write cloning before
+            falling back to streaming copies.
 
     Returns:
         The imported project with its portability warnings and no changes yet.
     """
     target.mkdir(mode=0o700)
+    can_clone = allow_clone
     with discard_on_failure(target):
         for entry in entries:
             output = target / entry.path
@@ -471,8 +561,13 @@ def _write_tree(
                 continue
             output.parent.mkdir(parents=True, exist_ok=True)
             compressed = entry.zip_info.compress_size if entry.zip_info else None
-            with open_reader(entry) as reader, output.open("xb") as writer:
-                _copy_bytes(reader, writer, entry.path, budget, compressed)
+            with open_reader(entry) as reader:
+                if can_clone and compressed is None:
+                    cloned, can_clone = _try_clone_regular(reader, output, entry.path, budget)
+                    if cloned:
+                        continue
+                with output.open("xb") as writer:
+                    _copy_bytes(reader, writer, entry.path, budget, compressed)
         findings = portability_findings([(entry.path, entry.is_dir) for entry in entries])
         budget.check_time()
     files = sorted(entry.path for entry in entries if not entry.is_dir)
@@ -502,6 +597,7 @@ def _import_folder(
             selection.entries,
             budget,
             lambda entry: open_regular(directory_fd, entry.path),
+            allow_clone=True,
         )
     finally:
         os.close(directory_fd)

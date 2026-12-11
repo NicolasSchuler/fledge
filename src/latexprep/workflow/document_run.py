@@ -226,7 +226,7 @@ class DocumentRun:
             f"{len(query.packages)} class or package file(s) in the TeX installation"
         )
         work = self.context.work / "installation-lookup"
-        answer = await ask_installation(
+        answer = await self.context.backends.ask_installation(
             [*query.candidates, *query.packages], work, self.context.runner
         )
         if answer is None or not answer.answered or not query.packages:
@@ -281,7 +281,8 @@ class DocumentRun:
         if (
             self.command is JobCommand.INSPECT
             or self.main is None
-            or self.context.backends != DocumentBackends()
+            or replace(self.context.backends, ask_installation=ask_installation)
+            != DocumentBackends()
         ):
             return
         sessions = self.context.pdf_sessions

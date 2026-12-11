@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     )
     from .coverage_hints import not_checked_summary
     from .doctor import run_doctor
-    from .job_context import DocumentBackends, JobCommand, JobRequest
+    from .job_context import DocumentBackends, InstallationCache, JobCommand, JobRequest
     from .job_runner import run_job
     from .main_selection import candidate_mains
     from .publication import validate_destination
@@ -46,6 +46,7 @@ __all__ = [
     "SUGGESTION",
     "TASK_DETAIL",
     "DocumentBackends",
+    "InstallationCache",
     "JobCommand",
     "JobRequest",
     "RuleActivation",
@@ -75,6 +76,7 @@ _PUBLIC_EXPORTS: dict[str, tuple[str, str]] = {
     "SUGGESTION": ("latexprep.workflow.rule_catalogue", "SUGGESTION"),
     "TASK_DETAIL": ("latexprep.workflow.task_findings", "TASK_DETAIL"),
     "DocumentBackends": ("latexprep.workflow.job_context", "DocumentBackends"),
+    "InstallationCache": ("latexprep.workflow.job_context", "InstallationCache"),
     "JobCommand": ("latexprep.workflow.job_context", "JobCommand"),
     "JobRequest": ("latexprep.workflow.job_context", "JobRequest"),
     "RuleActivation": ("latexprep.workflow.rule_catalogue", "RuleActivation"),
