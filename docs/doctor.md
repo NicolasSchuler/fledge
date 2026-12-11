@@ -65,9 +65,11 @@ are `latexmk`, the selected engine and Poppler's `pdfinfo`, `pdftotext`,
 
 A project selects settings, not source files to test. When several documents
 select different engines, each engine is tested; `--engine` tests only the one it
-names. The doctor does not read the main file, so a `% !TEX program` comment there
-does not choose its engine: with the default `engine = "auto"` it tests pdfLaTeX,
-and `fledge doctor --engine xelatex` tests the engine such a comment names.
+names.
+
+The doctor does not read the main file, so a `% !TEX program` comment there does
+not choose its engine: with the default `engine = "auto"` it tests pdfLaTeX, and
+`fledge doctor --engine xelatex` tests the engine such a comment names.
 
 Page limits, required metadata and other acceptance rules from your settings do
 not apply to the built-in document. If formatting is enabled, the built-in source
@@ -76,16 +78,19 @@ is formatted with `tex-fmt`.
 With the default automatic bibliography strategy, the doctor also compiles a tiny
 cited document through BibTeX and another through biblatex and Biber, each when
 its tool is installed. Choosing BibTeX or Biber explicitly makes that tool
-required, and the built-in document then cites a reference through it. The Biber
-test takes longest, often 15 to 35 seconds on macOS, where Biber first needs a
-prepared copy (see [Biber on macOS](workflow-reference.md#biber-on-macos)).
+required, and the built-in document then cites a reference through it.
+
+The Biber test takes longest, often 15 to 35 seconds on macOS, where Biber first
+needs a prepared copy (see [Biber on macOS](workflow-reference.md#biber-on-macos)).
 
 Optional tools are probed only when a check or source change that uses them is
 enabled. The [optional tools](workflow-reference.md#optional-tools) table lists
-each tool, its checks and whether the doctor probes it. For the Java tools
-(`verapdf`, `languagetool`), the doctor finds the real OpenJDK runtime, not
-macOS's `/usr/bin/java` stub. A probe confirms that a tool is installed and its
-version; it does not run the measurement or prove that it supports your PDF.
+each tool, its checks and whether the doctor probes it. A probe confirms that a
+tool is installed and its version; it does not run the measurement or prove that
+it supports your PDF.
+
+For the Java tools (`verapdf`, `languagetool`), the doctor finds the real OpenJDK
+runtime, not macOS's `/usr/bin/java` stub.
 
 The JSON report tells apart a tool found on `PATH`, a version confirmed inside the
 sandbox and a tool that the built-in document used. A program that is present may

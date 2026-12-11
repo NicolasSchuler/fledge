@@ -224,8 +224,9 @@ uv tool install --force "fledge-latex[lsp] @ git+https://github.com/NicolasSchul
 ::::
 
 `--force` replaces an installed release. `main` is tested but not released, so it
-changes between releases: run the command again to get the newest changes. To go
-back to a release, use the command of [Install with pipx or uv](#install-with-pipx-or-uv)
+changes between releases: run the command again to get the newest changes.
+
+To go back to a release, use the command of [Install with pipx or uv](#install-with-pipx-or-uv)
 with `--force`. For the [macOS installer](#macos-installer), first
 [uninstall](upgrade.md#upgrade-macos-installer) a release you installed with it,
 then clone without `--branch v0.4.0`, which checks out `main`. Then
