@@ -3,7 +3,9 @@
 A job reports its progress as short messages. A scheduled stage starts ("Starting
 baseline build"), ends ("baseline build: succeeded (4.1s)") or is cancelled ("Cancelled
 source checks"); every other message begins a phase ("Rebuilding the paper from the ZIP").
-Stages of one document of several carry its name first ("paper: Starting ...").
+A rebuild ends like a stage, in the words of its phase ("Rebuilding the paper from the
+ZIP: succeeded (3.9s)"). Stages of one document of several carry its name first
+("paper: Starting ...").
 
 On a terminal, one transient line shows the stage that has been running longest with
 its own elapsed time, and how many more are running, so a long build stays visible while
@@ -38,9 +40,10 @@ _FINISHED = re.compile(
     r"(?P<stage>.+): (?P<status>succeeded|failed|done)(?P<counts>(?:, [^()]+)?)"
     r" \((?P<seconds>\d+(?:\.\d+)?)s\)"
 )
-# The stages that build a PDF end like this ("baseline build", "archive build"); they are
-# the long steps a log should show even when only phases are printed.
-_BUILD_SUFFIX = " build"
+# The stages that build a PDF: the scheduled build ends in "build" ("baseline build") and
+# a rebuild is named by its phase ("Rebuilding the paper from the ZIP"). They are the long
+# steps a log should show even when only phases are printed.
+_BUILD_STAGE = re.compile(rf"{_DOCUMENT}(?:Rebuilding .+|.+ build)")
 _STATUS_WORDS = {"succeeded": "done", "done": "done", "failed": "failed"}
 
 
@@ -67,7 +70,7 @@ class ProgressEvent(NamedTuple):
         """Whether the event belongs in a log that shows phases only."""
         if self.kind in {"phase", "cancelled"} or not self.clean:
             return True
-        return self.stage.endswith(_BUILD_SUFFIX)
+        return _BUILD_STAGE.fullmatch(self.stage) is not None
 
 
 def read_progress_message(message: str) -> ProgressEvent:

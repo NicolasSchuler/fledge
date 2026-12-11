@@ -30,12 +30,14 @@ class BuildStage:
     Attributes:
         label: The stage name in reports.
         directory: The name of the workspace directory of the build.
-        progress: The progress message that starts the rebuild, in plain words.
+        progress: The progress message that starts the rebuild, in plain words; the
+            message that ends it repeats these words. A repeat of the baseline build
+            reports no progress of its own and leaves it empty.
     """
 
     label: str
     directory: str
-    progress: str
+    progress: str = ""
 
 
 TRANSFORMED = BuildStage(
@@ -153,7 +155,7 @@ async def build_stage(
         source_root=tree,
     )
     context.emit(
-        f"{stage.label} build: {'succeeded' if built else 'failed'} ({timed.elapsed_seconds:.1f}s)"
+        f"{stage.progress}: {'succeeded' if built else 'failed'} ({timed.elapsed_seconds:.1f}s)"
     )
     if result.success and result.submission_inputs is None:
         dependencies = result.tools.submission_dependencies
@@ -213,11 +215,7 @@ async def repeat_baselines(
 
     async def attempt(number: int) -> _RepeatedBaseline:
         """Build repeat ``number`` and compare its PDF with the first one."""
-        stage = BuildStage(
-            f"baseline repeat {number}",
-            f"baseline-{number}",
-            f"Repeating the baseline build ({number})",
-        )
+        stage = BuildStage(f"baseline repeat {number}", f"baseline-{number}")
         timed = await _leased_build(
             context, f"repeat baseline {number}", source, main, stage.directory
         )

@@ -44,7 +44,9 @@ RULES = (
         ),
         fix=(
             "Before you remove an entry, check that no other document cites it and that no "
-            "bibliography filter or cross-reference uses it. Fledge never removes entries."
+            "bibliography filter or cross-reference uses it. This check removes nothing; to "
+            "leave uncited entries out of the submission, set "
+            "bibliography_transform.cited_only = true."
         ),
         reviewable=True,
         triggers=(

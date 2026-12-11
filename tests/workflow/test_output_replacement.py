@@ -341,7 +341,7 @@ class TransactionTests(ProjectTestCase):
             transaction.create(second)
         self.assertEqual(raised.exception.errno, errno.EIO)
         self.assertEqual(getattr(raised.exception, "__notes__", []), [])
-        self.assertEqual(messages, ["Publication failed; removing the partial output"])
+        self.assertEqual(messages, ["Writing failed; removing the partial output"])
         self.assertFalse(first.exists())
         self.assertFalse(second.exists())
         self.assertEqual(leftovers(self.root), [])

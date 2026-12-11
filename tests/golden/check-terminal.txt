@@ -8,7 +8,8 @@ BIB102  Apparently uncited bibliography entries  [WARNING / failed]
   Where: references.bib:2 [bibliography coverage and fields]
   1 of 2 bibliography entries is not cited in the paper: unused2020.
   Next: Before you remove an entry, check that no other document cites it and that no bibliography
-  filter or cross-reference uses it. Fledge never removes entries.
+  filter or cross-reference uses it. This check removes nothing; to leave uncited entries out of the
+  submission, set bibliography_transform.cited_only = true.
 
 BLD105  Local TeX distribution release  [INFO / inconclusive]
   Where: project [baseline]

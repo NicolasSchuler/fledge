@@ -430,7 +430,7 @@ class OutputTransactionTests(unittest.TestCase):
                 transaction.create(created)
                 raise RuntimeError("publication failed")
             self.assertFalse(created.exists())
-        self.assertEqual(messages, ["Publication failed; removing the partial output"])
+        self.assertEqual(messages, ["Writing failed; removing the partial output"])
 
     def test_successful_transaction_keeps_what_it_created(self):
         with tempfile.TemporaryDirectory() as directory:

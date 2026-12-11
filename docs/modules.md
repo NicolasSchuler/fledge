@@ -410,6 +410,7 @@ The `fledge` CLI entry points, exit codes, option helpers, terminal/compact/HTML
 | `cli.diagnostic_logging` | Opt-in diagnostic log lines on stderr, for people reporting or investigating a problem |
 | `cli.doctor_command` | CLI adapter for bounded local setup diagnostics |
 | `cli.exit_codes` | Process exit codes for CLI commands and job outcomes |
+| `cli.finding_evidence` | The place of a finding and the evidence excerpt reports show for it |
 | `cli.finding_view` | One display view per finding, shared by every report renderer |
 | `cli.html_report` | The offline HTML report: escaped evidence and no executable or remote resources |
 | `cli.init_command` | `fledge init`: write a starter or preset fledge.toml without prompting |

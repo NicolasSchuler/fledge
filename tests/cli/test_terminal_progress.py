@@ -49,7 +49,7 @@ CHECK_RUN = (
     "Starting baseline PDF inspection",
     "baseline PDF inspection: failed (0.3s)",
     "Rebuilding the paper from the ZIP",
-    "archive build: succeeded (3.9s)",
+    "Rebuilding the paper from the ZIP: succeeded (3.9s)",
     "Writing the verified submission",
 )
 
@@ -97,6 +97,12 @@ class ProgressMessageTests(unittest.TestCase):
                 "Rebuilding the paper from the ZIP",
                 None,
             ),
+            (
+                "paper: Rebuilding the paper from the ZIP: failed (3.9s)",
+                "finished",
+                "paper: Rebuilding the paper from the ZIP",
+                None,
+            ),
         )
         for message, kind, stage, text in cases:
             with self.subTest(message=message):
@@ -112,7 +118,9 @@ class ProgressMessageTests(unittest.TestCase):
             "source checks: succeeded (0.0s)": False,
             "source checks: done, 1 error (0.0s)": True,
             "baseline PDF inspection: failed (0.3s)": True,
-            "archive build: succeeded (3.9s)": True,
+            "Rebuilding the paper from the ZIP: succeeded (3.9s)": True,
+            "paper: Rebuilding the paper from the ZIP: succeeded (3.9s)": True,
+            "paper: baseline build: succeeded (2.0s)": True,
             "Cancelled source checks": True,
         }
         for message, phase_level in expected.items():
@@ -138,7 +146,7 @@ class RedirectedProgressTests(unittest.TestCase):
                 "baseline build: done (4.7s)",
                 "baseline PDF inspection: failed (0.3s)",
                 "Rebuilding the paper from the ZIP",
-                "archive build: done (3.9s)",
+                "Rebuilding the paper from the ZIP: done (3.9s)",
                 "Writing the verified submission",
             ],
         )

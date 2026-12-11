@@ -705,7 +705,8 @@ class FollowOnTests(unittest.TestCase):
 
     def test_the_verdict_starts_with_the_equally_urgent_problem_that_names_a_file(self):
         # A misspelled citation key: the build log's undefined citation only names the
-        # project, while BIB101 names the file and line to fix.
+        # project, while BIB101 names the file and line to fix. Like in a real run, BIB101
+        # belongs to a later stage, so it is listed after the baseline build's results.
         findings = [
             baseline(
                 "build.undefined_citation",
@@ -720,6 +721,7 @@ class FollowOnTests(unittest.TestCase):
                 severity="error",
                 path="sections/results.tex",
                 line=5,
+                details={"document": "main.tex", "stage": "bibliography coverage and fields"},
             ),
             baseline(
                 "build.baseline", "Required baseline build did not succeed", status="inconclusive"
@@ -753,6 +755,7 @@ class FollowOnTests(unittest.TestCase):
                 status="inconclusive",
                 path="sections/results.tex",
                 line=5,
+                details={"document": "main.tex", "stage": "bibliography coverage and fields"},
             ),
             baseline(
                 "build.undefined_reference", "LaTeX Warning: There were undefined references."
