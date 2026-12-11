@@ -395,6 +395,11 @@ The version is defined once, as `__version__` in `src/latexprep/__init__.py`.
   a misspelled citation key points to BIB101 at its line instead of the build log's
   BLD001 "at project".
 
+- **A finding's location names its document only when it differs from the report's.**
+  The header already says `Document: main.tex`, so a citation finding reads `Where:
+  sections/results.tex:2` instead of `Where: main.tex: sections/results.tex:2`. In a run
+  over several documents, a finding of another document still starts with its name.
+
 - **Reports use one word per concept.** A run with open warnings is titled "Passed with
   warnings" in the terminal and HTML reports, and the counts say "inconclusive", like
   each result's status. The JSON outcome `passed_with_advisories` and the JSON
@@ -538,6 +543,27 @@ The version is defined once, as `__version__` in `src/latexprep/__init__.py`.
   place of "advisory" and "incomplete"; the settings reference no longer names internal
   option groups.
 
+- **Install Fledge reaches `fledge doctor` quickly on every route.** Each route (macOS
+  installer, pipx or uv, Linux, Windows through WSL 2, the development version) is short
+  and ends with the doctor check and its expected result; installer options sit in a
+  dropdown, and shell completion moved here from How Fledge works. The optional-tools
+  table moved to the technical reference. A new Upgrade Fledge page covers upgrading,
+  uninstalling and moving from `latex-prep`, and Check your setup is cut to running
+  `fledge doctor`, what it tests and what to do if it fails.
+
+- **Try Fledge on a sample paper is a break-and-fix tutorial** that needs no TeX: write a
+  small paper, see `inspect` pass, misspell a citation key and leave a TODO, read the
+  blocked report and `fledge rule BIB101`, fix it and pass again. Your first submission
+  takes your own paper through `inspect`, `check` and `prepare` in three commands, shows
+  the README's blocked run and says what to upload. The glossary defines sandbox,
+  snapshot, not applicable, opt-in and venue, and the Get started pages link the terms.
+
+- **Fix or accept a finding** is a new guide: how to read a finding, what to fix first,
+  `fledge rule`, exit codes 3 and 4, and the ways to disagree (an ignore comment,
+  `--ignore`, a suppression, `[checks] advisory`, an accepted exception).
+  Troubleshooting starts with a table by symptom, the FAQ gives short linked answers, and
+  the exit codes are listed in full only in Read the report.
+
 ### Development
 
 - **`scripts/release_checks.py version --tag` guards the README.** It refuses a README
@@ -546,6 +572,19 @@ The version is defined once, as `__version__` in `src/latexprep/__init__.py`.
   the README, the docs and the agent skill at the current version, and another keeps the
   tagline equal in the package description, the README, the landing page and `fledge
   --help`.
+
+- **A bug report form and a CONTRIBUTING pointer.** New issues ask for `fledge
+  --version`, the operating system, the command, what happened and, optionally, the
+  `--diagnostics` ZIP, with a note to read it before attaching it to a public issue.
+
+- **The sample-paper tutorial runs as a test.** The test writes the paper, applies the
+  page's edits in order, runs every `fledge` command, compares each quoted output with the
+  real one and checks the exit codes and the codes of the blocked findings. Its `check`
+  and `prepare` steps run in the live macOS job.
+
+- **The unit jobs pass on Linux and under coverage again.** A seatbelt profile test runs
+  on macOS only, and two tests that compared a scan with a fixed number of seconds now
+  compare it with a scan of a quarter of the input.
 
 ## [0.4.0] - 2026-11-13
 

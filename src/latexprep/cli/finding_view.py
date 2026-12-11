@@ -114,7 +114,9 @@ def _title(finding: Finding) -> str:
     return finding.rule.replace("_", " ").replace(".", " / ")
 
 
-def _location(finding: Finding, stages: tuple[str, ...], project: str = "project") -> str:
+def _location(
+    finding: Finding, stages: tuple[str, ...], project: str = "project", main: str | None = None
+) -> str:
     """Describe where a finding is: document, file and line or input line, page and stages.
 
     Args:
@@ -123,12 +125,14 @@ def _location(finding: Finding, stages: tuple[str, ...], project: str = "project
             own stage is named.
         project: What a finding without a path is in; empty when the run examined no
             project, as setup diagnostics without one do.
+        main: The run's main document, which the report header names; a finding of that
+            document is not prefixed with it again.
 
     Returns:
         The location text, empty for a finding of no project without a stage.
     """
     location = finding.path or project
-    if document := finding.document:
+    if (document := finding.document) and document != main:
         location = f"{document}: {location}"
     if finding.line is not None:
         location += f":{finding.line}"
@@ -411,7 +415,11 @@ class FindingView:
 
     @classmethod
     def from_finding(
-        cls, finding: Finding, stages: tuple[str, ...] = (), project: str = "project"
+        cls,
+        finding: Finding,
+        stages: tuple[str, ...] = (),
+        project: str = "project",
+        main: str | None = None,
     ) -> FindingView:
         """Derive the display text of ``finding``, whose identical copies came from ``stages``.
 
@@ -419,6 +427,7 @@ class FindingView:
             finding: The finding to show.
             stages: The stages its identical copies came from.
             project: What a finding without a path is in, as :func:`_location` takes it.
+            main: The run's main document, as :func:`_location` takes it.
 
         Returns:
             The view.
@@ -427,7 +436,7 @@ class FindingView:
             finding=finding,
             code=finding.code or finding.rule,
             title=_title(finding),
-            location=_location(finding, stages, project),
+            location=_location(finding, stages, project, main),
             message=finding.message,
             evidence=evidence_excerpt(finding),
             next_step=finding.next_step or "",
@@ -682,17 +691,22 @@ def follow_on_causes(findings: Sequence[Finding]) -> dict[int, int]:
     return resolved
 
 
-def _views_with_causes(entries: Sequence[StagedFinding], project: str) -> list[FindingView]:
+def _views_with_causes(
+    entries: Sequence[StagedFinding], project: str, main: str | None
+) -> list[FindingView]:
     """Build the views in display order, each cause followed by the results it explains.
 
     Args:
         entries: The distinct findings, in display order.
         project: What a finding without a path is in, as :func:`_location` takes it.
+        main: The run's main document, as :func:`_location` takes it.
 
     Returns:
         The views, with each follow-on moved behind its cause.
     """
-    views = [FindingView.from_finding(entry.finding, entry.stages, project) for entry in entries]
+    views = [
+        FindingView.from_finding(entry.finding, entry.stages, project, main) for entry in entries
+    ]
     causes = follow_on_causes([entry.finding for entry in entries])
     ordered = []
     for index, view in enumerate(views):
@@ -747,6 +761,7 @@ def finding_views(report: RedactedReport, *, show_hidden: bool) -> list[FindingV
             ),
         ),
         _project_label(report),
+        report.main,
     )
 
 
@@ -771,7 +786,10 @@ def suggestion_views(report: RedactedReport, *, show_hidden: bool) -> list[Findi
         ),
     )
     project = _project_label(report)
-    return [FindingView.from_finding(entry.finding, entry.stages, project) for entry in entries]
+    return [
+        FindingView.from_finding(entry.finding, entry.stages, project, report.main)
+        for entry in entries
+    ]
 
 
 def _problems(views: Sequence[FindingView]) -> list[FindingView]:

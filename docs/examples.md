@@ -111,7 +111,7 @@ Document: main.tex
 Settings: defaults (no settings file)
 
 BIB101  Source citation coverage  [ERROR / failed]
-  Where: main.tex: main.tex:11 [bibliography coverage and fields]
+  Where: main.tex:11 [bibliography coverage and fields]
   Citation key 'knuth1948' has no entry in references.bib.
   Next: Correct the citation key, or add an entry with this key to the bibliography
   file.

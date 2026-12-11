@@ -275,6 +275,31 @@ class TerminalPresentationTests(unittest.TestCase):
         self.assertEqual(styles[follow_on], {"red"})
         self.assertFalse([piece for piece in styles if "failed verification" in piece])
 
+    def test_a_location_names_its_document_only_when_the_header_does_not(self):
+        def problem(document: str, line: int) -> Finding:
+            return Finding(
+                "build.tex_error",
+                "Undefined control sequence.",
+                severity="error",
+                path="shared.tex",
+                line=line,
+                details={"document": document, "stage": "baseline"},
+            )
+
+        report = Report(
+            "check",
+            outcome=Outcome.BLOCKED,
+            main="main.tex",
+            findings=[problem("main.tex", 3), problem("supplement.tex", 5)],
+        )
+        plain = render(report, 100)
+        # The header names main.tex, so its own finding does not repeat it; a finding of
+        # another document still says which one.
+        self.assertIn("Document: main.tex", plain)
+        self.assertIn("Where: shared.tex:3 [baseline]", plain)
+        self.assertIn("Where: supplement.tex: shared.tex:5 [baseline]", plain)
+        self.assertNotIn("main.tex: shared.tex", plain)
+
     def test_a_diff_marks_removed_and_added_lines_and_changes_are_labelled(self):
         diff = "--- main.tex\n+++ main.tex\n@@ -1,2 +1,2 @@\n \\title{A}\n-% note\n+%\n"
         report = Report(

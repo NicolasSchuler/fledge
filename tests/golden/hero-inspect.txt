@@ -13,7 +13,7 @@ TEX005  Missing source dependencies  [ERROR / failed]
   Next: Add the file to the project or correct the name in \includegraphics.
 
 BIB101  Source citation coverage  [ERROR / failed]
-  Where: main.tex: sections/results.tex:2 [bibliography coverage and fields]
+  Where: sections/results.tex:2 [bibliography coverage and fields]
   Citation key 'missing2025' has no entry in refs.bib.
   Next: Correct the citation key, or add an entry with this key to the bibliography
   file.

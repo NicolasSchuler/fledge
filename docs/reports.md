@@ -86,13 +86,13 @@ TEX005  Missing source dependencies  [ERROR / failed]
   Next: Add the file to the project or correct the name in \includegraphics.
   Follow-on results, which usually clear once this is fixed:
     BLD009  TeX errors in build log  [ERROR / failed]
-      main.tex: sections/figs.tex:2 [baseline]: ./sections/figs.tex:2: LaTeX Error: File `figures/plot' not found.
+      sections/figs.tex:2 [baseline]: ./sections/figs.tex:2: LaTeX Error: File `figures/plot' not found.
     build.failed  Build failed  [ERROR / failed]
       main.tex [baseline]: Build tool exited with status 12.
     ...
 
 BIB101  Source citation coverage  [ERROR / failed]
-  Where: main.tex: sections/results.tex:5 [bibliography coverage and fields]
+  Where: sections/results.tex:5 [bibliography coverage and fields]
   Citation key 'knuth1948' has no entry in references/library.bib.
 ...
 Blocked: 2 problems to fix. Start with TEX005 (Missing source dependencies) at sections/figs.tex:2.
