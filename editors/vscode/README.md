@@ -6,9 +6,9 @@ LaTeX and BibTeX sources. Whenever you open or save a file, Fledge checks the pa
 the editor and in the Problems panel.
 
 The extension only starts the language server that ships with Fledge. It needs Fledge
-installed with its `lsp` extra; see
-[see findings in your editor](https://nicolasschuler.github.io/fledge/editor-integration.html)
-for the installation, for which folder is checked and for what the server does not do.
+installed with its `lsp` extra.
+[See findings in your editor](https://nicolasschuler.github.io/fledge/editor-integration.html)
+covers the installation, which folder is checked and what the server does not do.
 
 ## Build and install
 

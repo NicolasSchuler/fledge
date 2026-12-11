@@ -1,0 +1,125 @@
+# Fix or accept a finding
+
+A {term}`finding` is one result of a check, usually with a file, a line and what
+to change there. This page shows how to read one, what to fix first and what to
+do when you disagree.
+
+## Read a finding
+
+This finding comes from the demo paper shown on the [home page](index.md):
+
+```{literalinclude} ../tests/golden/hero-inspect.txt
+:language: text
+:start-at: TEX005
+:end-before: BIB101
+```
+
+The first line holds the code, the title and `[SEVERITY / status]`. An *error*
+blocks the run, a *warning* needs your review but does not block, and a
+*suggestion* is optional advice that never changes the result. `Where:` names the
+file and line, the next lines say what Fledge saw, and `Next:` says what to do.
+
+## Fix the findings that name a file first
+
+One mistake often causes several findings: a missing figure also makes the build
+fail. The report lists such results under the finding that caused them, and its
+last line names the finding to start with, preferring one with a file and line.
+Fix it, run the command again, and repeat.
+
+## Ask Fledge about a check
+
+```sh
+fledge rule TEX005
+```
+
+This prints what the check looks for and how to fix what it finds. Two of its
+lines matter when you disagree: `Runs:` says whether `--ignore` can turn the
+check off, and `Reviewable:` says whether a written decision can accept it. The
+[check catalogue](checks.md) has the same text for every code.
+
+## Exit codes 3 and 4
+
+Exit code 3 means the run is blocked: the paper needs a fix. Exit code 4 means
+Fledge could not check the paper, for example because a tool is missing, a time
+limit stopped the build or a setting is invalid. Then fix the setup, not the
+paper; see [tool unavailable](troubleshooting.md#tool-unavailable).
+The report guide lists [every exit code](reports.md#exit-codes).
+
+## When you disagree
+
+Choose the narrowest way that fits.
+
+### Silence one suggestion
+
+Put a TeX comment with the code at the end of the suggestion's line, or alone on
+the line before it:
+
+```latex
+Birds say "tweet" often. % fledge: ignore STY304
+```
+
+This works for suggestions only. Decisions about warnings and errors go into the
+settings file, `fledge.toml`.
+
+### Turn a check off
+
+Pass `--ignore` for one run, or list the code in the settings file:
+
+```sh
+fledge inspect paper --ignore TEX001
+```
+
+```toml
+[checks]
+ignore = ["TEX001"]
+```
+
+A check whose `Runs:` line says *always* stays on.
+
+### Mark a warning as reviewed
+
+A suppression records why a warning at one place is fine:
+
+```toml
+[[reporting.suppressions]]
+code = "TEX001"
+path = "sections/results.tex"
+line_start = 7
+reason = "The ablation table follows in the camera-ready version."
+```
+
+The warning stays in the report with your reason beside it, and the run still
+ends with exit code 1.
+
+### Report a check as a warning
+
+```{note}
+New after Fledge 0.4.0: `[checks] advisory`. [Install the development version](installation.md#install-development-version)
+to use it before the next release.
+```
+
+A check that you switch on, such as `require_float_labels`, blocks the run when
+it fails. List its code under `advisory`, and it is reported as a warning
+instead:
+
+```toml
+[checks]
+advisory = ["MAN012"]
+
+[manuscript_checks]
+require_float_labels = true
+```
+
+[Configure Fledge](configuration.md#report-a-check-without-letting-it-block)
+explains which checks this applies to.
+
+### Accept an error
+
+A failure of a reviewable check, such as an intended visual change that `CMP003`
+finds, can be accepted with a written reason under
+`[[reporting.accepted_exceptions]]`. The failure stays in the report, and the run
+ends with exit code 2. Incomplete evidence and build failures cannot be accepted.
+See
+[preservation and explicit exceptions](preparation-options.md#preservation-and-explicit-exceptions).
+
+Next: [read the report](reports.md).

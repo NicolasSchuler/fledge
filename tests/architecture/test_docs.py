@@ -58,6 +58,7 @@ PUBLISHED_TEXT_FILES = (
     "install.sh",
     "requirements.md",
     "architecture.md",
+    "CONTRIBUTING.md",
 )
 FROZEN_PUBLISHED_PATHS = (
     "",
@@ -208,13 +209,13 @@ class DocumentationTests(unittest.TestCase):
         collected from the string literals and f-strings in src/, with the module constants
         that hold an address filled in (DOCUMENTATION_URL, INSTALLATION_GUIDE, CHECKS_PAGE and
         the like), and from README.md, the editor extension's README.md and package.json,
-        skills/fledge/SKILL.md, the report schema, install.sh, requirements.md, architecture.md
-        and the docs pages. The address of every registered check, from ``check_url``, is
-        checked too, because a finding's code links to it. A page ``<name>.html`` must exist
-        as docs/<name>.md, any other path must exist under docs/, and an anchor must be an
-        explicit MyST label ``(anchor)=`` in its page, so that rewording the heading cannot
-        move it, or an inline attribute on a code span, as `TEX005`{#tex005} is in the
-        check catalogue.
+        skills/fledge/SKILL.md, the report schema, install.sh, requirements.md, architecture.md,
+        CONTRIBUTING.md and the docs pages. The address of every registered check, from
+        ``check_url``, is checked too, because a finding's code links to it. A page
+        ``<name>.html`` must exist as docs/<name>.md, any other path must exist under docs/, and
+        an anchor must be an explicit MyST label ``(anchor)=`` in its page, so that rewording
+        the heading cannot move it, or an inline attribute on a code span, as `TEX005`{#tex005}
+        is in the check catalogue.
 
         These addresses are frozen and checked even when nothing links them any more: the root,
         installation.html, quickstart.html, configuration.html,
