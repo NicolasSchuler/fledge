@@ -86,11 +86,15 @@ def unified_diff_text(path: str, before: str, after: str, *, destination: str | 
     Returns:
         The diff as one string; it is empty when the texts are equal.
     """
-    return "".join(
-        difflib.unified_diff(
-            before.splitlines(keepends=True),
-            after.splitlines(keepends=True),
-            fromfile=path,
-            tofile=destination or path,
-        )
-    )
+    lines: list[str] = []
+    for line in difflib.unified_diff(
+        before.splitlines(keepends=True),
+        after.splitlines(keepends=True),
+        fromfile=path,
+        tofile=destination or path,
+    ):
+        if line.endswith("\n"):
+            lines.append(line)
+        else:
+            lines.append(line + "\n\\ No newline at end of file\n")
+    return "".join(lines)

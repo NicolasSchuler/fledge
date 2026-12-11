@@ -1,0 +1,39 @@
+Usage: fledge twin sync [OPTIONS] INPUT
+
+  Reconcile an edited twin back to verified LaTeX diffs (read-only unless --apply).
+
+Examples:
+  fledge twin sync paper --diff                     Preview LaTeX patches without editing any file.
+  fledge twin sync paper --apply                    Apply verified edits atomically with backups.
+  fledge twin sync paper --twin ~/Downloads/main.twin.docx --diff
+                                                    Reconcile a Grammarly Web .docx download.
+
+Options:
+  -m, --main FILE                 Main .tex file of the document, relative to INPUT; needed when
+                                  INPUT holds several documents.
+  --twin FILE                     Edited twin file (.txt, .md or Grammarly Web .docx); auto-
+                                  discovered by default.
+  --manifest FILE                 Explicit sidecar manifest path.
+  --diff                          Print unified diffs of planned edits.
+  --patch-out FILE                Write combined unified diff to FILE.
+  --apply                         Apply verified edits atomically in place (creates backups under
+                                  .fledge-twin/).
+  -o, --output DIRECTORY          Write a complete patched copy to DIR outside INPUT instead of
+                                  editing in place.
+  --skip-conflicts                Apply clean Tier-2/Tier-3 blocks while leaving Tier-4 conflict
+                                  blocks untouched.
+  --comment-policy [conflict|hoist]
+                                  How Tier-3 full-block rewrites handle inline % comments.
+                                  [default: conflict]
+  --verify-build                  Run 'fledge check' on a staged patched copy before committing
+                                  edits.
+  --output-format [terminal|compact|json]
+                                  Report format printed on stdout.
+  --json                          Print the sync report as JSON.
+  --force                         Replace an existing --output folder or --patch-out.
+  -q, --quiet                     Suppress progress messages on stderr; the final report is still
+                                  printed.
+  --config PATH                   Use this TOML settings file instead of discovering project
+                                  configuration.
+  --isolated                      Ignore discovered configuration and use defaults.
+  -h, --help                      Show this message and exit.

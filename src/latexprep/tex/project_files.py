@@ -13,6 +13,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from ..core.errors import PreparationError
+from ..core.twin_model import TWIN_SIDECAR_DIR
 from .tex_commands import TEX_SOURCE_SUFFIXES
 
 # Every TeX-like input is parsed; the generated bibliography is read as TeX as well.
@@ -43,7 +44,8 @@ def project_files(root: Path) -> dict[str, Path]:
             root.rglob("*"),
             key=lambda path: (path_comparison_key(path.as_posix()), path.as_posix()),
         )
-        if path.is_file() or path.is_symlink()
+        if (path.is_file() or path.is_symlink())
+        and TWIN_SIDECAR_DIR not in path.relative_to(root).parts
     }
 
 

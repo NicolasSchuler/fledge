@@ -20,6 +20,7 @@ Commands:
   pdf              Check a PDF without its source project.
   fmt              Check tex-fmt formatting without changing any file.
   submission-text  Preview title, abstract and keywords for a submission form.
+  twin             Export and sync an editable prose twin for external writing tools.
   rules            List the checks with their codes, titles and when they run.
   rule             Explain one check by its code.
   doctor           Test that your TeX setup works.

@@ -1,0 +1,37 @@
+Usage: fledge twin export [OPTIONS] INPUT
+
+  Export a clean .txt or .md prose twin alongside its sidecar manifest.
+
+Examples:
+  fledge twin export paper              Export paper/main.twin.txt and its sidecar manifest.
+  fledge twin export paper --format md  Export a Markdown twin for Superhuman Docs.
+
+Options:
+  -m, --main FILE                 Main .tex file of the document, relative to INPUT; needed when
+                                  INPUT holds several documents.
+  -f, --format [txt|md]           Output prose format: txt for TextEdit/Grammarly, md for Superhuman
+                                  Docs.  [default: txt]
+  -o, --output FILE               Destination twin file; defaults to
+                                  <project>/<main_stem>.twin.<format>.
+  --manifest FILE                 Explicit sidecar manifest path; defaults under .fledge-twin/.
+  --aux FILE                      Read section, float and citation numbers from this .aux file.
+  --no-aux                        Ignore sibling .aux files and use document order.
+  --include-captions / --no-captions
+                                  Include figure and table captions as editable blocks.  [default:
+                                  include-captions]
+  --include-footnotes / --no-footnotes
+                                  Detach footnotes into editable blocks below their paragraph.
+                                  [default: include-footnotes]
+  --include-headings / --no-headings
+                                  Include section and subsection headings.  [default: include-
+                                  headings]
+  --include-lists / --no-lists    Include itemize and enumerate list items.  [default: include-
+                                  lists]
+  --force                         Overwrite an existing twin file.
+  --json                          Print the export summary as JSON.
+  -q, --quiet                     Suppress progress messages on stderr; the final report is still
+                                  printed.
+  --config PATH                   Use this TOML settings file instead of discovering project
+                                  configuration.
+  --isolated                      Ignore discovered configuration and use defaults.
+  -h, --help                      Show this message and exit.

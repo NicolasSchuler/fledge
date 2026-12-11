@@ -1,0 +1,21 @@
+Usage: fledge twin status [OPTIONS] INPUT
+
+  Inspect source SHA-256 freshness and pending edits in the active prose twin.
+
+Examples:
+  fledge twin status paper  Show source freshness and pending twin edits.
+
+Options:
+  -m, --main FILE                 Main .tex file of the document, relative to INPUT; needed when
+                                  INPUT holds several documents.
+  --twin FILE                     Twin file to inspect; auto-discovered by default.
+  --manifest FILE                 Explicit sidecar manifest path.
+  --output-format [terminal|compact|json]
+                                  Report format printed on stdout.
+  --json                          Print status as JSON.
+  -q, --quiet                     Suppress progress messages on stderr; the final report is still
+                                  printed.
+  --config PATH                   Use this TOML settings file instead of discovering project
+                                  configuration.
+  --isolated                      Ignore discovered configuration and use defaults.
+  -h, --help                      Show this message and exit.

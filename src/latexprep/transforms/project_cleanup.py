@@ -71,6 +71,12 @@ def cleanup_reason(path: str) -> str | None:
     ):
         return "Rebuildable LaTeX auxiliary or diagnostic file."
     if (
+        ".fledge-twin" in directories
+        or name == ".fledge-twin"
+        or name.endswith((".twin.txt", ".twin.md", ".fledge-twin.json"))
+    ):
+        return "Fledge prose twin or sidecar file."
+    if (
         name.startswith(".#")
         or (name.startswith("#") and name.endswith("#"))
         or (name.startswith(".") and name.endswith((".swp", ".swo")))

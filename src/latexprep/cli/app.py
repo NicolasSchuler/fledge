@@ -86,6 +86,7 @@ from .rule_catalogue_view import print_rule_explanation, print_rule_table, rule_
 from .submission_text_command import submission_text_command
 from .terminal_console import stderr_console, stdout_console
 from .terminal_progress import TerminalProgress
+from .twin_command import twin_command
 
 __all__ = [
     "ADVANCED_OPTIONS",
@@ -107,6 +108,7 @@ COMMAND_ORDER = (
     "pdf",
     "fmt",
     "submission-text",
+    "twin",
     "rules",
     "rule",
     "doctor",
@@ -351,6 +353,7 @@ def pdf_check(**options) -> int:
 cli.add_command(init_command)
 cli.add_command(doctor_command)
 cli.add_command(submission_text_command)
+cli.add_command(twin_command)
 cli.add_command(lsp_command)
 
 

@@ -1,0 +1,11 @@
+Usage: fledge twin [OPTIONS] COMMAND [ARGS]...
+
+  Export clean prose twins (.txt or .md) and mirror edits back to LaTeX safely.
+
+Options:
+  -h, --help  Show this message and exit.
+
+Commands:
+  export  Export a LaTeX manuscript to an editable prose twin.
+  status  Show twin freshness, stale source files and pending edits.
+  sync    Reconcile prose twin edits back into LaTeX patches or updates.

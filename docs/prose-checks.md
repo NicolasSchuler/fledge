@@ -155,6 +155,52 @@ credentials are never sent there.
 chktex, the lint tool of TeX Live and MacTeX, reports LaTeX typing problems, such
 as a missing non-breaking space before a reference. Its findings are suggestions.
 
+(prose-twin)=
+## Edit prose in external tools with a prose twin
+
+`fledge twin` exports a natural-prose copy of your LaTeX manuscript (`.txt` for
+TextEdit and Grammarly for Mac, or `.md` for Superhuman Docs) and mirrors your
+edits back into the `.tex` files while protecting citations, references, math,
+macros, labels and comments.
+
+```sh
+fledge twin export paper
+fledge twin status paper
+fledge twin sync paper --diff
+fledge twin sync paper --apply
+```
+
+By default `fledge twin export` writes `<project>/<main_stem>.twin.txt` and stores
+the sidecar manifest under `<project>/.fledge-twin/`. When `fledge prepare` runs
+project cleanup, `.fledge-twin/`, `*.twin.txt`, `*.twin.md` and `*.fledge-twin.json`
+files are classified as working debris and excluded from submission ZIPs (unless the
+LaTeX build actually observes them as input dependencies). If you export a custom-named
+twin inside the project, keep one of those suffixes or write it outside the project so
+it is not shipped.
+
+- **Export options:** choose `--format txt` or `--format md`, set an explicit twin
+  path with `--output FILE` or sidecar path with `--manifest FILE`, select a document
+  with `--main FILE`, and pass `--force` to overwrite an existing twin. Numbering for
+  sections, figures, tables and citations comes from a sibling `.aux` file when
+  present; point to another file with `--aux FILE` or disable `.aux` reading with
+  `--no-aux`. Toggle block kinds with `--include-captions` / `--no-captions`,
+  `--include-footnotes` / `--no-footnotes`, `--include-headings` / `--no-headings`
+  and `--include-lists` / `--no-lists`.
+- **Sync and status options:** `fledge twin sync` is read-only by default; pass
+  `--diff` to view unified diffs, `--patch-out FILE` to save a `.patch` file,
+  `--output DIRECTORY` to write a patched copy outside the input folder, or
+  `--apply` to update the `.tex` files atomically (saving pre-apply backups under
+  `.fledge-twin/backups/` and refreshing the active manifest for repeated save
+  loops). Read a specific `.txt`, `.md` or Grammarly Web `.docx` file with
+  `--twin FILE`, apply clean blocks while leaving conflicts untouched with
+  `--skip-conflicts`, choose how full-block rewrites treat inline `%` comments with
+  `--comment-policy conflict` or `--comment-policy hoist`, and gate edits on a
+  full `fledge check` rebuild with `--verify-build`.
+- **Reports and configuration:** `fledge twin status` and `fledge twin sync` support
+  `--output-format terminal`, `--output-format compact` and `--output-format json`
+  (or `--json`). All three subcommands accept `--config`, `--isolated`, `--quiet`
+  and `--debug`.
+
 ```{toctree}
 :hidden:
 

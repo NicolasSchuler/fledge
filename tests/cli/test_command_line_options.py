@@ -442,6 +442,7 @@ class CommandShapeTests(ProjectTestCase):
                 "pdf",
                 "fmt",
                 "submission-text",
+                "twin",
                 "rules",
                 "rule",
                 "doctor",

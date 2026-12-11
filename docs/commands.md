@@ -105,6 +105,46 @@ Guide: [](submission-text.md).
 :language: text
 ```
 
+(command-twin)=
+## `fledge twin`
+
+The group of prose-twin commands: `fledge twin export`, `fledge twin sync` and
+`fledge twin status`. Guide: [](prose-checks.md#prose-twin).
+
+```{literalinclude} ../tests/golden/help/twin.txt
+:language: text
+```
+
+(command-twin-export)=
+## `fledge twin export`
+
+Export a clean `.txt` or `.md` prose twin alongside a hidden sidecar manifest so you
+can edit in external writing tools. Guide: [](prose-checks.md#prose-twin).
+
+```{literalinclude} ../tests/golden/help/twin-export.txt
+:language: text
+```
+
+(command-twin-sync)=
+## `fledge twin sync`
+
+Reconcile an edited `.txt`, `.md` or `.docx` prose twin back into verified LaTeX diffs
+or atomic updates. Guide: [](prose-checks.md#prose-twin).
+
+```{literalinclude} ../tests/golden/help/twin-sync.txt
+:language: text
+```
+
+(command-twin-status)=
+## `fledge twin status`
+
+Show source file freshness and pending edits in the active prose twin.
+Guide: [](prose-checks.md#prose-twin).
+
+```{literalinclude} ../tests/golden/help/twin-status.txt
+:language: text
+```
+
 (command-rules)=
 ## `fledge rules`
 

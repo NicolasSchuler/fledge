@@ -38,6 +38,14 @@ if TYPE_CHECKING:
         rule_commands,
     )
     from .task_findings import TASK_DETAIL, blocked_prerequisites, cancelled_task
+    from .twin import (
+        TwinExportRequest,
+        TwinStatusRequest,
+        TwinSyncRequest,
+        export_twin,
+        sync_twin,
+        twin_status,
+    )
 
 __all__ = [
     "ALWAYS",
@@ -50,12 +58,16 @@ __all__ = [
     "JobCommand",
     "JobRequest",
     "RuleActivation",
+    "TwinExportRequest",
+    "TwinStatusRequest",
+    "TwinSyncRequest",
     "activation_options",
     "blocked_prerequisites",
     "cancelled_task",
     "candidate_mains",
     "check_autodiscovered_config_safety",
     "command_runs_rule",
+    "export_twin",
     "guard_activation_options",
     "is_preparation_check",
     "load_settings",
@@ -66,6 +78,8 @@ __all__ = [
     "rule_commands",
     "run_doctor",
     "run_job",
+    "sync_twin",
+    "twin_status",
     "validate_destination",
 ]
 
@@ -80,6 +94,9 @@ _PUBLIC_EXPORTS: dict[str, tuple[str, str]] = {
     "JobCommand": ("latexprep.workflow.job_context", "JobCommand"),
     "JobRequest": ("latexprep.workflow.job_context", "JobRequest"),
     "RuleActivation": ("latexprep.workflow.rule_catalogue", "RuleActivation"),
+    "TwinExportRequest": ("latexprep.workflow.twin", "TwinExportRequest"),
+    "TwinStatusRequest": ("latexprep.workflow.twin", "TwinStatusRequest"),
+    "TwinSyncRequest": ("latexprep.workflow.twin", "TwinSyncRequest"),
     "activation_options": ("latexprep.workflow.rule_catalogue", "activation_options"),
     "blocked_prerequisites": ("latexprep.workflow.task_findings", "blocked_prerequisites"),
     "cancelled_task": ("latexprep.workflow.task_findings", "cancelled_task"),
@@ -89,6 +106,7 @@ _PUBLIC_EXPORTS: dict[str, tuple[str, str]] = {
         "check_autodiscovered_config_safety",
     ),
     "command_runs_rule": ("latexprep.workflow.rule_catalogue", "command_runs_rule"),
+    "export_twin": ("latexprep.workflow.twin", "export_twin"),
     "guard_activation_options": ("latexprep.workflow.rule_catalogue", "guard_activation_options"),
     "is_preparation_check": ("latexprep.workflow.rule_catalogue", "is_preparation_check"),
     "load_settings": ("latexprep.workflow.config_loader", "load_settings"),
@@ -99,6 +117,8 @@ _PUBLIC_EXPORTS: dict[str, tuple[str, str]] = {
     "rule_commands": ("latexprep.workflow.rule_catalogue", "rule_commands"),
     "run_doctor": ("latexprep.workflow.doctor", "run_doctor"),
     "run_job": ("latexprep.workflow.job_runner", "run_job"),
+    "sync_twin": ("latexprep.workflow.twin", "sync_twin"),
+    "twin_status": ("latexprep.workflow.twin", "twin_status"),
     "validate_destination": ("latexprep.workflow.publication", "validate_destination"),
 }
 

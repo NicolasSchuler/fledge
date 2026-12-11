@@ -47,11 +47,12 @@ The top-level package marker: version metadata, silent library logger and lazy p
 
 ## Core domain, options and rules
 
-Pure domain vocabulary, findings, reports, validated settings and option schemas, rule catalogues, limits, safety helpers and binary media readers. Imports only itself and the package root. (75 modules)
+Pure domain vocabulary, findings, reports, validated settings and option schemas, rule catalogues, limits, safety helpers and binary media readers. Imports only itself and the package root. (77 modules)
 
 | Module | Responsibility |
 | --- | --- |
 | `core.__init__` | Core domain models, findings, reports, safety guards and shared utilities |
+| `core._twin_reports` | Report and sync outcome records for `fledge twin` commands |
 | `core.cancellation` | Cooperative cancellation: owned workers that finish before a cancellation propagates |
 | `core.check_selection` | Validated public check selectors, independent of checker configuration |
 | `core.defects` | Telling expected failures from defects, and describing a defect without any paths |
@@ -126,6 +127,7 @@ Pure domain vocabulary, findings, reports, validated settings and option schemas
 | `core.settings` | Validated `Settings` schema, defaults and TOML table mapping |
 | `core.text_edits` | Offset-based text edits, byte-order-mark restoration and unified diffs of proposals |
 | `core.text_safety` | Making untrusted text harmless for one output channel |
+| `core.twin_model` | Versioned domain models, manifest JSON serialization and sync report records for prose twins |
 
 ## Workspace and archives
 
@@ -145,11 +147,13 @@ Project discovery, bounded snapshot import, ZIP validation, reproducible archive
 
 ## TeX and BibTeX source analysis
 
-Bounded TeX and BibTeX lexers, literal source graph, expanded document view, citation graph, literal metadata readers and shared `.bib` readers. Depends only on `core` (isolated from `workspace` and `runtime`). (32 modules)
+Bounded TeX and BibTeX lexers, literal source graph, expanded document view, citation graph, literal metadata readers and shared `.bib` readers. Depends only on `core` (isolated from `workspace` and `runtime`). (36 modules)
 
 | Module | Responsibility |
 | --- | --- |
 | `tex.__init__` | Bounded LaTeX and BibTeX source lexing, graph resolution and expansion |
+| `tex._twin_lex` | Low-level inline LaTeX scanning and escaping helpers for prose-twin projection |
+| `tex._twin_metadata` | Aux numbering, zero-argument macro and BibTeX author extraction for prose twins |
 | `tex.analysed_source` | One project's literal source analysis, built once and shared by the checks that read it |
 | `tex.bibliography_files` | Finding and reading the .bib files of a project, within byte and count budgets |
 | `tex.bibliography_preprints` | Whether a bibliography entry is a preprint, in the forms that common tools export |
@@ -180,6 +184,8 @@ Bounded TeX and BibTeX lexers, literal source graph, expanded document view, cit
 | `tex.tex_lexer` | Bounded lexical subset of LaTeX shared by source inspection, checks and transformations |
 | `tex.tex_protected_regions` | Regions of TeX source that a tool must leave exactly as written |
 | `tex.tex_spans` | Offset spans of the lexical subset: definitions, conditionals and where commands run |
+| `tex.twin_projection` | Lossless LaTeX-to-twin inline projection and character-level provenance maps for `.txt` and `.md` |
+| `tex.twin_segments` | Multi-file unmasked prose block segmentation and `.aux` numbering extraction over expanded TeX |
 | `tex.uncertainty_reasons` | Why a literal declaration may not take effect where it is written |
 
 ## Restricted runtime and sandboxes
@@ -340,7 +346,7 @@ Eight horizontally isolated check slices (`bibliography`, `manuscript`, `pdf`, `
 
 ## Copy-only transformations
 
-Copy-only source, bibliography, metadata, flat-layout and cleanup transformations over staged project copies. (10 modules)
+Copy-only source, bibliography, metadata, flat-layout, prose-twin and cleanup transformations over staged project copies. (16 modules)
 
 | Module | Responsibility |
 | --- | --- |
@@ -348,20 +354,27 @@ Copy-only source, bibliography, metadata, flat-layout and cleanup transformation
 | `transforms._edits` | Operations of a bibliography proposal that need only the .bib files |
 | `transforms._keys` | Operations of a bibliography proposal that depend on the manuscript's citations |
 | `transforms._proposal` | What a bibliography proposal is, and the helpers that its operations share |
+| `transforms._twin_alignment` | Paragraph-resilient block alignment handling splits, merges, insertions and deletions |
+| `transforms._twin_docx` | Bounded stdlib `.docx` XML paragraph reader for optional Grammarly Web export readback |
+| `transforms._twin_tier3` | Context-bound Tier-3 block rewrite reconstruction for twin reconciliation |
+| `transforms._twin_verify` | Post-patch verification of patched LaTeX sources in an independent snapshot |
 | `transforms.bibliography_transform` | Explicit, atomic bibliography proposals for a supported literal source graph |
 | `transforms.figure_optimization` | Copy-only figure optimization, SVG export and TikZ externalization in staging copies |
 | `transforms.flat_layout` | Planning a flat layout: every shipped file at the top level, references rewritten to match |
 | `transforms.metadata_source_edits` | Explicit literal metadata edits in copied TeX sources, and the final PDF recheck |
 | `transforms.project_cleanup` | Propose the debris of a staged project that a submission should not contain |
 | `transforms.source_transform` | Opt-in, copy-only source transformations for a bounded literal TeX subset |
+| `transforms.twin_export` | Build sidecar manifests with source SHA-256 digests and render `.txt` or `.md` prose twins |
+| `transforms.twin_sync` | Four-tier twin-to-LaTeX reconciliation, unified diffs and post-patch parse verification |
 
 ## Workflow orchestration
 
-Job lifecycle, task scheduler, multi-document runs, PDF pipeline, staging, verification, publication, settings loading, check/review policies and `doctor` diagnostics. Exposes a public package facade for `cli`. (27 modules)
+Job lifecycle, task scheduler, multi-document runs, PDF pipeline, staging, verification, publication, settings loading, check/review policies and `doctor` diagnostics. Exposes a public package facade for `cli`. (29 modules)
 
 | Module | Responsibility |
 | --- | --- |
 | `workflow.__init__` | Workflow orchestration facade: jobs, settings loading, diagnostics and rule metadata |
+| `workflow._twin_paths` | Path validation, symlink refusal, active-pointer confinement and atomic file writes |
 | `workflow.check_policy` | Project selected checks onto their activation options before dispatch |
 | `workflow.config_loader` | Loading and layering validated settings from presets, files, TOML text and overrides |
 | `workflow.coverage_hints` | Opt-in checks that a run did not perform because its settings left them off |
@@ -388,10 +401,11 @@ Job lifecycle, task scheduler, multi-document runs, PDF pipeline, staging, verif
 | `workflow.standalone_checks` | Checks of one aspect without the build workflow: a PDF, the bibliography or formatting |
 | `workflow.task_findings` | The findings that say how a scheduled task ended, and the contract readers rely on |
 | `workflow.task_reporting` | How the tasks, builds and input selections of one document enter its report |
+| `workflow.twin` | Job lifecycle for twin export, status, read-only patch, atomic apply, copies and build gating |
 
 ## Command line and report renderers
 
-The `fledge` CLI entry points, exit codes, option helpers, terminal/compact/HTML/CI renderers, diagnostic bundles and logging. The only layer that may import `click` or `rich`, calling `workflow` solely through its public facade. (29 modules)
+The `fledge` CLI entry points, exit codes, option helpers, terminal/compact/HTML/CI renderers, diagnostic bundles and logging. The only layer that may import `click` or `rich`, calling `workflow` solely through its public facade. (36 modules)
 
 | Module | Responsibility |
 | --- | --- |
@@ -430,3 +444,4 @@ The `fledge` CLI entry points, exit codes, option helpers, terminal/compact/HTML
 | `cli.terminal_console` | The Rich consoles every command prints through |
 | `cli.terminal_progress` | Progress on stderr: one live line on a terminal, phase-level lines when redirected |
 | `cli.terminal_report` | The Rich terminal report, and plain rendering of it for tests and embedding |
+| `cli.twin_command` | `fledge twin` CLI group (`export`, `sync`, `status`), diff rendering and exit codes |

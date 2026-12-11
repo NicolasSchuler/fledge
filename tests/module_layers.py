@@ -59,6 +59,7 @@ MODULES_BY_LAYER: dict[str, tuple[str, ...]] = {
     "root": ("__init__",),
     "core": (
         "core.__init__",
+        "core._twin_reports",
         "core.cancellation",
         "core.check_selection",
         "core.defects",
@@ -133,6 +134,7 @@ MODULES_BY_LAYER: dict[str, tuple[str, ...]] = {
         "core.settings",
         "core.text_edits",
         "core.text_safety",
+        "core.twin_model",
     ),
     "workspace": (
         "workspace.__init__",
@@ -147,6 +149,8 @@ MODULES_BY_LAYER: dict[str, tuple[str, ...]] = {
     ),
     "tex": (
         "tex.__init__",
+        "tex._twin_lex",
+        "tex._twin_metadata",
         "tex.analysed_source",
         "tex.bibliography_files",
         "tex.bibliography_preprints",
@@ -177,6 +181,8 @@ MODULES_BY_LAYER: dict[str, tuple[str, ...]] = {
         "tex.tex_lexer",
         "tex.tex_protected_regions",
         "tex.tex_spans",
+        "tex.twin_projection",
+        "tex.twin_segments",
         "tex.uncertainty_reasons",
     ),
     "runtime": (
@@ -325,15 +331,22 @@ MODULES_BY_LAYER: dict[str, tuple[str, ...]] = {
         "transforms._edits",
         "transforms._keys",
         "transforms._proposal",
+        "transforms._twin_alignment",
+        "transforms._twin_docx",
+        "transforms._twin_tier3",
+        "transforms._twin_verify",
         "transforms.bibliography_transform",
         "transforms.figure_optimization",
         "transforms.flat_layout",
         "transforms.metadata_source_edits",
         "transforms.project_cleanup",
         "transforms.source_transform",
+        "transforms.twin_export",
+        "transforms.twin_sync",
     ),
     "workflow": (
         "workflow.__init__",
+        "workflow._twin_paths",
         "workflow.check_policy",
         "workflow.config_loader",
         "workflow.coverage_hints",
@@ -360,6 +373,7 @@ MODULES_BY_LAYER: dict[str, tuple[str, ...]] = {
         "workflow.standalone_checks",
         "workflow.task_findings",
         "workflow.task_reporting",
+        "workflow.twin",
     ),
     "cli": (
         "__main__",
@@ -397,6 +411,7 @@ MODULES_BY_LAYER: dict[str, tuple[str, ...]] = {
         "cli.terminal_console",
         "cli.terminal_progress",
         "cli.terminal_report",
+        "cli.twin_command",
     ),
 }
 
